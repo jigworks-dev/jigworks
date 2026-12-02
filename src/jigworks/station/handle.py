@@ -6,6 +6,8 @@ interface over HTTP.
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -13,6 +15,78 @@ from typing import Any
 from jigworks.station.drivers import make_console, make_flash, make_power
 from jigworks.station.drivers.base import ActionLog, Console, DriverError, FlashImage
 from jigworks.station.inventory import Device, Station
+
+
+class _ConsoleAwarePower:
+    """Wraps a power driver so the console survives intentional power cycles.
+
+    On USB-powered boards (ESP32 DevKitC, ...) the USB-serial bridge loses power with the board,
+    so its port disappears. The console lets go of the port before power goes off and reattaches
+    once the port is back, instead of reporting the board as gone.
+    """
+
+    PORT_TIMEOUT_S = 15.0
+
+    def __init__(self, power: Any, node: Node):
+        self._power = power
+        self._node = node
+        self.name = getattr(power, "name", "power")
+
+    def __getattr__(self, item: str) -> Any:
+        return getattr(self._power, item)
+
+    def _console(self) -> Any:
+        c = self._node._console
+        if (
+            c is None
+            or not hasattr(c, "pause")
+            or getattr(c, "port", "").startswith(("socket://", "rfc2217://", "loop://"))
+        ):
+            return None
+        return c
+
+    def _release(self) -> Any:
+        c = self._console()
+        if c is not None and c.is_open and c._serial is not None:
+            c.pause()
+            return c
+        return None
+
+    def _reattach(self) -> None:
+        import os
+        import time
+
+        c = self._console()
+        if c is None or not c.is_open or c._serial is not None:
+            return
+        deadline = time.monotonic() + self.PORT_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if os.path.exists(c.port):
+                try:
+                    time.sleep(0.3)  # let udev finish with the new port
+                    c.resume()
+                    return
+                except DriverError:
+                    pass
+            time.sleep(0.2)
+        from jigworks.station.drivers.base import DeviceGone
+
+        err = DeviceGone(f"console port {c.port} did not come back after power on")
+        c._set_gone(err)
+        raise err
+
+    def on(self) -> None:
+        self._power.on()
+        self._reattach()
+
+    def off(self) -> None:
+        self._release()
+        self._power.off()
+
+    def cycle(self) -> None:
+        self._release()
+        self._power.cycle()
+        self._reattach()
 
 
 class Node:
@@ -31,7 +105,8 @@ class Node:
         self.role = role
         self.target = target
         self.labels = labels
-        self.power = power
+        has_power = power is not None and getattr(power, "name", "none") != "none"
+        self.power: Any = _ConsoleAwarePower(power, self) if has_power else power
         self._flash = flash_driver
         self._console = console
         self.actions = actions
@@ -49,24 +124,65 @@ class Node:
     def has_console(self) -> bool:
         return self._console is not None
 
+    def _shares_port(self) -> bool:
+        """True when the flash tool and the console use the same serial port (e.g. ESP32 + esptool)."""
+        import os
+
+        fp = getattr(self._flash, "port", None)
+        cp = getattr(self._console, "port", None)
+        if not fp or not cp:
+            return False
+        return os.path.realpath(fp) == os.path.realpath(cp)
+
+    @contextlib.contextmanager
+    def _port_handover(self) -> Iterator[bool]:
+        """Lend a shared port to the flash tool, then take it back. Yields whether it was shared."""
+        console = self._console
+        shared = (
+            console is not None
+            and console.is_open
+            and self._shares_port()
+            and hasattr(console, "pause")
+        )
+        if shared:
+            assert console is not None
+            console.pause()  # type: ignore[attr-defined]
+        try:
+            yield shared
+        finally:
+            if shared:
+                assert console is not None
+                console.resume()  # type: ignore[attr-defined]
+
     def flash(self, image: FlashImage) -> None:
         if self._console is not None and self._console.is_open:
             self._console.mark()  # expect() after flashing only sees new output
-        self._flash.flash(image)
+        shared = self._console is not None and self._console.is_open and self._shares_port()
+        if shared and hasattr(self._flash, "after"):
+            self._flash.after = "no_reset"
+        with self._port_handover() as handed_over:
+            self._flash.flash(image)
+        if handed_over and hasattr(self._console, "pulse_reset"):
+            self._console.pulse_reset()  # type: ignore[union-attr]
 
     def erase(self) -> None:
-        self._flash.erase()
+        with self._port_handover():
+            self._flash.erase()
 
     def reset(self) -> None:
         if self._console is not None and self._console.is_open:
             self._console.mark()
+            if self._shares_port() and hasattr(self._console, "pulse_reset"):
+                self._console.pulse_reset()  # type: ignore[attr-defined]
+                return
         self._flash.reset()
 
     @property
     def dut_id(self) -> str | None:
         if self._dut_id is None:
             try:
-                self._dut_id = self._flash.device_id()
+                with self._port_handover():
+                    self._dut_id = self._flash.device_id()
             except DriverError:
                 return None
         return self._dut_id

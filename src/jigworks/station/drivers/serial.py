@@ -28,8 +28,12 @@ class SerialConsole(Console):
         self.settings = settings
         self._serial: Any = None
         self._thread: threading.Thread | None = None
+        self._gen = 0
 
     def _open(self) -> None:
+        self._connect()
+
+    def _connect(self) -> None:
         import serial  # pyserial
 
         if not self.port.startswith(("socket://", "rfc2217://", "loop://")) and not os.path.exists(
@@ -37,29 +41,71 @@ class SerialConsole(Console):
         ):
             raise DeviceGone(f"serial port {self.port} does not exist")
         try:
-            self._serial = serial.serial_for_url(self.port, baudrate=self.baud, timeout=0.1)
+            ser = serial.serial_for_url(
+                self.port, baudrate=self.baud, timeout=0.1, do_not_open=True
+            )
+            # Boards like ESP32 DevKitC wire DTR/RTS to reset and boot-mode pins: set them before
+            # opening so opening the console doesn't glitch the chip into reset.
+            if self.settings.get("dtr") is not None:
+                ser.dtr = bool(self.settings["dtr"])
+            if self.settings.get("rts") is not None:
+                ser.rts = bool(self.settings["rts"])
+            ser.open()
+            self._serial = ser
         except serial.SerialException as e:
             if not os.path.exists(self.port):
                 raise DeviceGone(f"serial port {self.port} disappeared: {e}") from e
             raise DriverError(f"cannot open {self.port}: {e}", code="console_open_failed") from e
+        self._gen += 1
         self._thread = threading.Thread(
-            target=self._reader, name=f"serial:{self.port}", daemon=True
+            target=self._reader, args=(self._gen,), name=f"serial:{self.port}", daemon=True
         )
         self._thread.start()
 
-    def _reader(self) -> None:
+    def _reader(self, gen: int) -> None:
         import serial
 
-        while not self._closed:
+        ser = self._serial
+        while not self._closed and gen == self._gen:
             try:
-                data = self._serial.read(4096)
-            except (serial.SerialException, OSError, TypeError) as e:
-                if self._closed:
+                data = ser.read(4096)
+            except (serial.SerialException, OSError, TypeError, AttributeError) as e:
+                if self._closed or gen != self._gen:
                     return
                 self._set_gone(DeviceGone(f"serial port {self.port} lost: {e}"))
                 return
             if data:
                 self._feed(data)
+
+    # Sharing the port with a flash tool (ESP32: esptool and the console use one UART) ------------
+    def pause(self) -> None:
+        """Release the port (keeping the buffer and log) so another program can use it."""
+        with self.actions.track(self.name, "pause", self.port):
+            self._gen += 1
+            if self._serial is not None:
+                with contextlib.suppress(Exception):
+                    self._serial.close()
+            if self._thread is not None:
+                self._thread.join(timeout=2)
+            self._serial = None
+
+    def resume(self) -> None:
+        with self.actions.track(self.name, "resume", self.port):
+            self._connect()
+            with self._cond:
+                self._gone = None  # a port that went away during a handover or power cycle is back
+
+    def pulse_reset(self) -> None:
+        """Reset the chip through the DTR/RTS auto-reset circuit, like ``esptool --after hard_reset``."""
+        import time
+
+        with self.actions.track(self.name, "reset", "RTS pulse"):
+            if self._serial is None:
+                raise DriverError("console is not open", code="reset_failed")
+            self._serial.dtr = False
+            self._serial.rts = True
+            time.sleep(0.1)
+            self._serial.rts = False
 
     def _write(self, data: bytes) -> None:
         import serial

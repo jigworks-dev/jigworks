@@ -262,3 +262,49 @@ def test_uhubctl_found_in_sbin(monkeypatch):
     )
     assert uhubctl.uhubctl_path() == "/usr/sbin/uhubctl"
     assert UhubctlPower("1-1", 3)._argv("on")[0] == "/usr/sbin/uhubctl"
+
+
+def test_shared_port_is_handed_to_the_flash_tool(tmp_path):
+    """ESP32: esptool and the console share a UART. The console steps aside during the flash,
+    esptool doesn't reset, and the chip is reset through the console so the banner is caught."""
+    import os as _os
+
+    from jigworks.station.handle import Node
+
+    events: list[str] = []
+    master, slave = _os.openpty()
+    port = _os.ttyname(slave)
+
+    class Console(SerialConsole):
+        def pulse_reset(self):
+            events.append("pulse_reset")
+            _os.write(master, b"*** Booting Zephyr ***\r\n")
+
+    class Flash:
+        def __init__(self):
+            self.port = port
+            self.after = "hard_reset"
+
+        def flash(self, image):
+            events.append(f"flash(console_open={con._serial is not None}, after={self.after})")
+
+        def device_id(self):
+            events.append(f"device_id(console_open={con._serial is not None})")
+            return "efuse_mac:x"
+
+    con = Console(port).open()
+    try:
+        node = Node("dut", "esp32c3", {}, None, Flash(), con, ActionLog())
+        node.flash(FlashImage.from_file(tmp_path / "zephyr.bin"))
+        node.console.expect("Booting Zephyr", timeout=2)
+        assert node.dut_id == "efuse_mac:x"
+        assert events == [
+            "flash(console_open=False, after=no_reset)",
+            "pulse_reset",
+            "device_id(console_open=False)",
+        ]
+        assert con._serial is not None  # the console has the port back
+    finally:
+        con.close()
+        _os.close(master)
+        _os.close(slave)

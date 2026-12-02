@@ -35,6 +35,9 @@ class EsptoolFlash(ToolFlash):
         self.chip = chip
         self.baud = int(baud)
         self.offset = str(offset)
+        # The node sets "no_reset" when the console shares this port; it then resets the chip
+        # through the console so the boot output isn't lost while the port changes hands.
+        self.after = "hard_reset"
 
     def _base(self) -> list[str]:
         return [*esptool_argv(), "--chip", self.chip, "--port", self.port]
@@ -43,7 +46,16 @@ class EsptoolFlash(ToolFlash):
         binary = image.pick("zephyr.bin", ".bin")
         if binary is None:
             raise DriverError("no .bin file to flash", code="flash_failed")
-        argv = [*self._base(), "--baud", str(self.baud), "write_flash", self.offset, str(binary)]
+        argv = [
+            *self._base(),
+            "--baud",
+            str(self.baud),
+            "--after",
+            self.after,
+            "write_flash",
+            self.offset,
+            str(binary),
+        ]
         self.run("flash", argv, "flash_failed")
 
     def erase(self) -> None:
