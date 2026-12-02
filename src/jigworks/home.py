@@ -1,0 +1,117 @@
+"""The Jigworks home directory (decision D1) and its ``config.yaml`` (decision D3)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from jigworks.util.yamlio import load_yaml
+
+
+class RepoConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str
+    name: str | None = None
+    poll_interval: str | int = "60s"
+    plan: str = "jigworks.yaml"
+
+
+class HealthConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    canary_idle: str | int = "30m"
+    ewma_alpha: float = 0.3
+    quarantine_threshold: float = 0.5
+    quarantine_min_jobs: int = 4
+    retry_budget: int = 2
+    requalify_cycles: int = 3
+    notify_command: str | None = None
+
+
+class WorkerConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    host: int = 2
+    emulated: int = 2
+    build: int = 1
+
+
+class Config(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schema_version: Literal["1"] = "1"
+    inventory: str | None = None
+    repos: list[RepoConfig] = Field(default_factory=list)
+    workers: WorkerConfig = Field(default_factory=WorkerConfig)
+    health: HealthConfig = Field(default_factory=HealthConfig)
+    history_depth: int = 20
+    build_cache_size: int = 20
+
+
+def default_home() -> Path:
+    env = os.environ.get("JIGWORKS_HOME")
+    if env:
+        return Path(env).expanduser()
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+    return base / "jigworks"
+
+
+@dataclass
+class Home:
+    root: Path
+
+    @classmethod
+    def resolve(cls, root: Path | None = None) -> Home:
+        home = cls((root or default_home()).expanduser().resolve())
+        return home
+
+    def ensure(self) -> Home:
+        for p in (self.results, self.artifacts, self.locks, self.work, self.stations):
+            p.mkdir(parents=True, exist_ok=True)
+        return self
+
+    @property
+    def results(self) -> Path:
+        return self.root / "results"
+
+    @property
+    def runs(self) -> Path:
+        return self.results / "runs"
+
+    @property
+    def stations(self) -> Path:
+        return self.results / "stations"
+
+    @property
+    def artifacts(self) -> Path:
+        return self.root / "artifacts"
+
+    @property
+    def index_db(self) -> Path:
+        return self.root / "index.db"
+
+    @property
+    def locks(self) -> Path:
+        return self.root / "locks"
+
+    @property
+    def work(self) -> Path:
+        return self.root / "work"
+
+    @property
+    def socket(self) -> Path:
+        return self.root / "daemon.sock"
+
+    @property
+    def config_path(self) -> Path:
+        return self.root / "config.yaml"
+
+    def config(self) -> Config:
+        if not self.config_path.exists():
+            return Config()
+        loaded = load_yaml(self.config_path)
+        if loaded.lint:
+            raise ValueError("\n".join(str(e) for e in loaded.lint))
+        return Config.model_validate(loaded.data)

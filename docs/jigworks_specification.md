@@ -432,29 +432,34 @@ The test layer is a small Python **test kit**, modelled on OpenHTF's structure b
 ```python
 from jigworks import test, phase, measures, Measurement, units
 
+
 @phase(kind="setup")
 def flash_and_boot(t):
     t.dut.power.cycle()
     t.dut.flash(t.artifact)
     t.dut.console.expect(r"\*\*\* Booting Zephyr", timeout="5s")
 
+
 @phase
 @measures(Measurement("pair_time").with_unit(units.SECOND))
 def pair(t):
     t0 = t.clock()
-    t.dut.console.send(b"ble pair\n")     # pairs with the bench's BLE peer instrument
+    t.dut.console.send(b"ble pair\n")  # pairs with the bench's BLE peer instrument
     t.dut.console.expect("Connected", timeout="10s")
     t.measure("pair_time", t.clock() - t0)
+
 
 @phase
 @measures(Measurement("idle_current").with_unit(units.MICROAMP))
 def idle_power(t):
-    series = t.meter.sample(rate="10kHz", duration="5s")   # attached automatically
+    series = t.meter.sample(rate="10kHz", duration="5s")  # attached automatically
     t.measure("idle_current", series.mean())
+
 
 @phase(kind="teardown")
 def power_off(t):
     t.dut.power.off()
+
 
 ble_power = test("ble-power", phases=[flash_and_boot, pair, idle_power, power_off])
 ```

@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from jigworks.build import size
+from jigworks.build.artifacts import ArtifactStore
+from jigworks.build.provenance import check_toolchain
+from jigworks.build.runner import BuildContext, run_build
+from jigworks.plan.models import Build, Plan
+from tests.helpers.elf import write_elf
+
+MEMORY_REPORT = """\
+[150/150] Linking C executable zephyr/zephyr.elf
+Memory region         Used Size  Region Size  %age Used
+           FLASH:       19876 B         1 MB      1.90%
+             RAM:        4432 B       256 KB      1.69%
+        IDT_LIST:          0 GB        32 KB      0.00%
+Generating files from zephyr.elf
+"""
+
+
+def test_memory_report():
+    assert size.from_memory_report(MEMORY_REPORT) == (19876, 4432)
+    assert size.from_memory_report("nothing here") == (None, None)
+
+
+def test_elf_fallback(tmp_path):
+    elf = tmp_path / "z.elf"
+    write_elf(elf, text=1000, rodata=200, data=64, bss=512)
+    assert size.measure("", elf) == (1264, 576, "elf")
+
+
+def test_artifact_store_is_content_addressed(tmp_path):
+    store = ArtifactStore(tmp_path / "artifacts")
+    a = tmp_path / "a.bin"
+    a.write_bytes(b"hello")
+    h1 = store.put_file(a)
+    h2 = store.put_file(a)
+    assert h1 == h2 and store.path(h1).read_bytes() == b"hello"
+    art, _manifest = store.put_build({"zephyr/zephyr.bin": a})
+    art2, _ = store.put_build({"zephyr/zephyr.bin": a})
+    assert art == art2
+    assert store.file(art, "zephyr.bin").read_bytes() == b"hello"
+
+
+def test_toolchain_check():
+    assert check_toolchain(None, {}).ok
+    assert check_toolchain("zephyr-sdk@0.17.4", {"zephyr-sdk": "0.17.4"}).ok
+    bad = check_toolchain("zephyr-sdk@0.17.4", {"zephyr-sdk": "0.16.8"})
+    assert not bad.ok and "0.16.8" in bad.message
+    assert not check_toolchain("zephyr-sdk@0.17.4", {}).ok
+    assert check_toolchain("image@sha256:abc", {}).ok
+
+
+FAKE_BUILD = """\
+import os, sys
+from pathlib import Path
+sys.path.insert(0, {root!r})
+from tests.helpers.elf import write_elf
+out = Path(os.environ["JIGWORKS_BUILD_DIR"]) / "zephyr"
+out.mkdir(parents=True, exist_ok=True)
+write_elf(out / "zephyr.elf")
+(out / "zephyr.hex").write_text(":00000001FF\\n")
+print("built", os.environ["JIGWORKS_TARGET"])
+sys.exit(int(os.environ.get("FAKE_RC", "0")))
+"""
+
+
+def make_ctx(tmp_path: Path, plan: Plan) -> BuildContext:
+    attempt = tmp_path / "attempt"
+    return BuildContext(
+        plan=plan,
+        plan_root=tmp_path,
+        store=ArtifactStore(tmp_path / "artifacts"),
+        work=tmp_path / "work",
+        run_id="r_1",
+        job_id="j_1",
+        attempt=1,
+        attempt_dir=attempt,
+        environment={},
+        timeout_s=60,
+    )
+
+
+def fake_plan(tmp_path: Path, rc: int = 0) -> tuple[Plan, Build]:
+    script = tmp_path / "fake_build.py"
+    root = str(Path(__file__).parents[2])
+    script.write_text(FAKE_BUILD.format(root=root))
+    build = Build(
+        id="app", targets=["qemu_cortex_m3"], command=f"FAKE_RC={rc} {sys.executable} {script}"
+    )
+    return Plan(schema_version="1", name="demo", builds=[build]), build
+
+
+def test_run_build_success(tmp_path):
+    plan, build = fake_plan(tmp_path)
+    ctx = make_ctx(tmp_path, plan)
+    rec = run_build(ctx, build, "qemu_cortex_m3")
+    assert rec.status == "passed", rec.message
+    assert rec.artifact and rec.artifact.startswith("sha256:")
+    assert set(rec.artifacts) == {"zephyr/zephyr.elf", "zephyr/zephyr.hex"}
+    assert rec.measurement("build", "rom_bytes").value == 1264
+    assert rec.measurement("build", "ram_bytes").value == 576
+    assert Path(rec.environment["build_dir"]).is_dir()
+    assert "built qemu_cortex_m3" in (ctx.attempt_dir / "attachments" / "build.log").read_text()
+
+
+def test_run_build_failure_is_code_failure(tmp_path):
+    plan, build = fake_plan(tmp_path, rc=3)
+    rec = run_build(make_ctx(tmp_path, plan), build, "qemu_cortex_m3")
+    assert rec.status == "failed"
+    assert rec.diagnoses[0].code == "build_failed"

@@ -1,0 +1,61 @@
+[
+  {
+    "key": "build:app:nrf52840dk/nrf52840",
+    "depends_on": [],
+    "needs": [],
+    "timeout_s": 600.0
+  },
+  {
+    "key": "build:app:esp32s3_devkitc/esp32s3/procpu",
+    "depends_on": [],
+    "needs": [],
+    "timeout_s": 600.0
+  },
+  {
+    "key": "build:app:qemu_cortex_m3",
+    "depends_on": [],
+    "needs": [],
+    "timeout_s": 600.0
+  },
+  {
+    "key": "build:app:native_sim",
+    "depends_on": [],
+    "needs": [],
+    "timeout_s": 600.0
+  },
+  {
+    "key": "test:unit:host:native_sim",
+    "depends_on": [],
+    "needs": [],
+    "timeout_s": 600.0
+  },
+  {
+    "key": "test:smoke:emu:qemu_cortex_m3",
+    "depends_on": [
+      "build:app:qemu_cortex_m3"
+    ],
+    "needs": [],
+    "timeout_s": 600.0
+  },
+  {
+    "key": "test:smoke:hw:nrf52840dk/nrf52840",
+    "depends_on": [
+      "build:app:nrf52840dk/nrf52840"
+    ],
+    "needs": [],
+    "timeout_s": 600.0
+  },
+  {
+    "key": "test:ble-power:hw:nrf52840dk/nrf52840",
+    "depends_on": [
+      "build:app:nrf52840dk/nrf52840",
+      "test:smoke:emu:qemu_cortex_m3",
+      "test:smoke:hw:nrf52840dk/nrf52840"
+    ],
+    "needs": [
+      "test:smoke:emu:qemu_cortex_m3",
+      "test:smoke:hw:nrf52840dk/nrf52840"
+    ],
+    "timeout_s": 600.0
+  }
+]

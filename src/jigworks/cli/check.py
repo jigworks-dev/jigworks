@@ -1,0 +1,70 @@
+"""``jigworks check``: validate the plan and print the job graph."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from jigworks.cli import HomeOpt, JsonOpt, app
+from jigworks.cli.common import resolve_inventory
+from jigworks.cli.output import emit_json
+from jigworks.home import Home
+from jigworks.plan.check import check_plan
+from jigworks.plan.compile import CompileError, JobGraph, compile_plan
+from jigworks.plan.loader import load_plan
+
+
+def format_graph(graph: JobGraph) -> str:
+    lines = [f"event {graph.event}: {len(graph.jobs)} jobs"]
+    for job in graph.topo_order():
+        if job.kind == "build":
+            label = f"build  {job.build_id} @ {job.target}"
+        else:
+            target = job.target or "(resolved at schedule time)"
+            label = (
+                f"test   {job.test_id}:{job.variant} [{job.variant_kind}/{job.provider}] @ {target}"
+            )
+        lines.append(f"  {label}")
+        for dep in job.depends_on:
+            tag = "needs" if dep in job.needs else "after"
+            lines.append(f"      {tag} {dep}")
+    for note in graph.notes:
+        lines.append(f"  note: {note}")
+    return "\n".join(lines)
+
+
+@app.command()
+def check(
+    path: Annotated[Path, typer.Argument(help="Plan file or directory.")] = Path("."),
+    event: Annotated[str | None, typer.Option("--event", "-e", help="Only this event.")] = None,
+    inventory: Annotated[
+        Path | None, typer.Option("--inventory", "-i", help="Inventory file or directory.")
+    ] = None,
+    home: HomeOpt = None,
+    json_out: JsonOpt = False,
+) -> None:
+    """Validate the plan and print the job graph per event."""
+    lp = load_plan(path)
+    inv = resolve_inventory(inventory, Home.resolve(home), lp.root) if lp.plan else None
+    check_plan(lp, inv)
+    graphs: list[JobGraph] = []
+    if lp.ok and lp.plan is not None:
+        names = [event] if event else (list(lp.plan.events) or ["manual"])
+        for name in names:
+            try:
+                graphs.append(compile_plan(lp.plan, name, inv, plan_hash=lp.plan_hash))
+            except CompileError as e:
+                lp.diag("error", "compile", f"event {name!r}: {e}")
+    if json_out:
+        emit_json("check", {"diagnostics": lp.diagnostics, "graphs": graphs}, ok=lp.ok)
+    else:
+        for d in lp.diagnostics:
+            typer.echo(str(d), err=True)
+        for g in graphs:
+            typer.echo(format_graph(g))
+        if lp.ok:
+            n_warn = sum(d.severity == "warning" for d in lp.diagnostics)
+            typer.echo(f"plan ok ({n_warn} warning{'s' if n_warn != 1 else ''})")
+    raise typer.Exit(0 if lp.ok else 1)

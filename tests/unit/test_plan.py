@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from jigworks.plan.check import check_plan
+from jigworks.plan.compile import CompileError, Filters, compile_plan
+from jigworks.plan.loader import load_plan
+from jigworks.station.inventory import Inventory
+
+GOLDEN = Path(__file__).parent.parent / "fixtures" / "golden"
+
+BASE = """\
+schema_version: "1"
+name: demo
+defaults:
+  toolchain: "zephyr-sdk@0.17.4"
+builds:
+  - id: app
+    source: app
+    targets: [nrf52840dk/nrf52840, qemu_cortex_m3]
+tests:
+  - id: smoke
+    build: app
+    entry: tests/smoke.py:test
+    variants:
+      emu: { provider: qemu }
+      hw: { provider: lab, requires: { board: nrf52840dk } }
+"""
+
+
+def write_plan(tmp_path: Path, text: str) -> Path:
+    p = tmp_path / "jigworks.yaml"
+    p.write_text(text)
+    return p
+
+
+def codes(lp) -> list[str]:
+    return [d.code for d in lp.diagnostics if d.severity == "error"]
+
+
+def test_spec_example_checks_clean(spec_example):
+    lp = load_plan(spec_example)
+    check_plan(lp, Inventory.load(spec_example / "lab"))
+    assert lp.ok, [str(d) for d in lp.diagnostics]
+
+
+@pytest.mark.parametrize("event", ["pr", "push", "nightly"])
+def test_spec_example_job_graph_golden(spec_example, event):
+    lp = load_plan(spec_example)
+    graph = compile_plan(lp.plan, event, Inventory.load(spec_example / "lab"))
+    actual = [
+        {"key": j.key, "depends_on": j.depends_on, "needs": j.needs, "timeout_s": j.timeout_s}
+        for j in graph.topo_order()
+    ]
+    golden = GOLDEN / f"spec_example_{event}.json"
+    if not golden.exists():  # first run writes the golden file
+        golden.parent.mkdir(parents=True, exist_ok=True)
+        golden.write_text(json.dumps(actual, indent=2) + "\n")
+    assert actual == json.loads(golden.read_text())
+
+
+def test_pr_event_keeps_hardware_off(spec_example):
+    lp = load_plan(spec_example)
+    graph = compile_plan(lp.plan, "pr", Inventory.load(spec_example / "lab"))
+    assert not [j for j in graph.jobs if j.variant_kind == "hardware"]
+
+
+def test_lab_variant_without_inventory_is_unresolved(spec_example):
+    lp = load_plan(spec_example)
+    graph = compile_plan(lp.plan, "push", None)
+    hw = [j for j in graph.jobs if j.variant_kind == "hardware"]
+    assert hw and all(j.target is None for j in hw)
+
+
+def test_filters(spec_example):
+    lp = load_plan(spec_example)
+    inv = Inventory.load(spec_example / "lab")
+    g = compile_plan(lp.plan, "push", inv, Filters(kinds=["emulated"]))
+    assert [j.key for j in g.jobs if j.kind == "test"] == ["test:smoke:emu:qemu_cortex_m3"]
+    g = compile_plan(lp.plan, "push", inv, Filters(targets=["qemu_cortex_m3"]))
+    assert {j.target for j in g.jobs} == {"qemu_cortex_m3"}
+    with pytest.raises(CompileError, match="needs"):
+        compile_plan(lp.plan, "push", inv, Filters(tests=["ble-power"]))
+
+
+def test_qemu_variant_picks_qemu_targets(tmp_path):
+    lp = load_plan(write_plan(tmp_path, BASE))
+    g = compile_plan(lp.plan, "manual")
+    assert "test:smoke:emu:qemu_cortex_m3" in [j.key for j in g.jobs]
+
+
+@pytest.mark.parametrize(
+    ("patch", "code"),
+    [
+        (('schema_version: "1"', "schema_version: 1"), "schema"),
+        (('toolchain: "zephyr-sdk@0.17.4"', "toolchain: 0.17"), "schema"),
+        (("build: app", "build: nope"), "unknown_build"),
+        (("emu: { provider: qemu }", "emu: { provider: qemu, bogus: 1 }"), "schema"),
+        (("emu: { provider: qemu }", "emu: { provider: bsim }"), "unsupported"),
+        (("board: nrf52840dk }", 'board: nrf52840dk, rev: ">=x1" }'), "selector"),
+    ],
+)
+def test_check_errors(tmp_path, patch, code):
+    lp = load_plan(write_plan(tmp_path, BASE.replace(*patch)))
+    check_plan(lp)
+    assert code in codes(lp), [str(d) for d in lp.diagnostics]
+
+
+def test_check_reports_line_numbers(tmp_path):
+    lp = load_plan(write_plan(tmp_path, BASE.replace("build: app", "build: nope")))
+    check_plan(lp)
+    d = next(d for d in lp.diagnostics if d.code == "unknown_build")
+    assert d.line == 11
+
+
+def test_check_ambiguous_scalar_and_anchor(tmp_path):
+    text = (
+        BASE
+        + "events:\n  push:\n    branches: &b [main]\n  tag:\n    tags: *b\n    fail_fast: yes\n"
+    )
+    lp = load_plan(write_plan(tmp_path, text))
+    msgs = " ".join(d.message for d in lp.diagnostics)
+    assert "anchors" in msgs and "ambiguous" in msgs
+
+
+def test_check_needs_rules(tmp_path):
+    text = (
+        BASE
+        + """\
+  - id: power
+    build: app
+    entry: tests/p.py:test
+    needs: [smoke]
+    variants:
+      hw: { provider: lab, requires: { board: nrf52840dk } }
+events:
+  push:
+    run: [power]
+"""
+    )
+    lp = load_plan(write_plan(tmp_path, text))
+    check_plan(lp)
+    assert "needs_not_selected" in codes(lp)
+
+
+def test_check_needs_cycle(tmp_path):
+    text = BASE.replace(
+        "    variants:\n      emu", "    needs: [smoke]\n    variants:\n      emu", 1
+    )
+    lp = load_plan(write_plan(tmp_path, text))
+    check_plan(lp)
+    assert "needs_cycle" in codes(lp)
+
+
+def test_check_scheduled_event_needs_cron(tmp_path):
+    lp = load_plan(write_plan(tmp_path, BASE + "events:\n  nightly:\n    run: [smoke]\n"))
+    check_plan(lp)
+    assert "event_cron" in codes(lp)
+
+
+def test_check_gates(tmp_path):
+    text = (
+        BASE
+        + """\
+gates:
+  - id: size
+    measurement: build.rom_bytes
+    targets: [nrf52840dk/nrf52840, nope]
+    rule: "delta_pct <= 1.0"
+  - id: bad
+    tests: [smoke]
+    rule: "delta_pct <=="
+events:
+  pr:
+    run: ["smoke:emu"]
+  push:
+    run: []
+"""
+    )
+    lp = load_plan(write_plan(tmp_path, text))
+    check_plan(lp)
+    errs = codes(lp)
+    assert "gate_targets" in errs and "gate_rule" in errs
+
+
+def test_gate_scope_error(tmp_path):
+    text = (
+        BASE
+        + """\
+  - id: other
+    build: app
+    entry: tests/o.py:test
+    variants:
+      emu: { provider: qemu }
+gates:
+  - id: must-pass
+    tests: [smoke, other]
+    rule: passed
+events:
+  push:
+    run: [smoke]
+"""
+    )
+    lp = load_plan(write_plan(tmp_path, text))
+    check_plan(lp)
+    assert "gate_scope" in codes(lp)
+
+
+def test_lab_variant_with_no_matching_device(tmp_path, spec_example):
+    lp = load_plan(write_plan(tmp_path, BASE.replace("board: nrf52840dk }", "board: stm32 }")))
+    check_plan(lp, Inventory.load(spec_example / "lab"))
+    assert "lab_no_target" in codes(lp)
+
+
+def test_include_local_fragment(tmp_path):
+    (tmp_path / "shared.yaml").write_text(
+        "tests:\n  - id: extra\n    build: app\n    entry: t.py:x\n    variants:\n      emu: { provider: qemu }\n"
+    )
+    lp = load_plan(write_plan(tmp_path, BASE + "include: [shared.yaml]\n"))
+    assert lp.ok, [str(d) for d in lp.diagnostics]
+    assert lp.plan.test_by_id("extra") is not None
+
+
+def test_include_git_ref_rejected(tmp_path):
+    lp = load_plan(write_plan(tmp_path, BASE + 'include: ["git+https://x/y.yaml@v1"]\n'))
+    assert "unsupported" in codes(lp)

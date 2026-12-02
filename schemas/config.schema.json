@@ -1,0 +1,173 @@
+{
+  "$defs": {
+    "HealthConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "canary_idle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": "30m",
+          "title": "Canary Idle"
+        },
+        "ewma_alpha": {
+          "default": 0.3,
+          "title": "Ewma Alpha",
+          "type": "number"
+        },
+        "notify_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notify Command"
+        },
+        "quarantine_min_jobs": {
+          "default": 4,
+          "title": "Quarantine Min Jobs",
+          "type": "integer"
+        },
+        "quarantine_threshold": {
+          "default": 0.5,
+          "title": "Quarantine Threshold",
+          "type": "number"
+        },
+        "requalify_cycles": {
+          "default": 3,
+          "title": "Requalify Cycles",
+          "type": "integer"
+        },
+        "retry_budget": {
+          "default": 2,
+          "title": "Retry Budget",
+          "type": "integer"
+        }
+      },
+      "title": "HealthConfig",
+      "type": "object"
+    },
+    "RepoConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "plan": {
+          "default": "jigworks.yaml",
+          "title": "Plan",
+          "type": "string"
+        },
+        "poll_interval": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": "60s",
+          "title": "Poll Interval"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "title": "RepoConfig",
+      "type": "object"
+    },
+    "WorkerConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "default": 1,
+          "title": "Build",
+          "type": "integer"
+        },
+        "emulated": {
+          "default": 2,
+          "title": "Emulated",
+          "type": "integer"
+        },
+        "host": {
+          "default": 2,
+          "title": "Host",
+          "type": "integer"
+        }
+      },
+      "title": "WorkerConfig",
+      "type": "object"
+    }
+  },
+  "$id": "https://jigworks.dev/schemas/v1/config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "build_cache_size": {
+      "default": 20,
+      "title": "Build Cache Size",
+      "type": "integer"
+    },
+    "health": {
+      "$ref": "#/$defs/HealthConfig"
+    },
+    "history_depth": {
+      "default": 20,
+      "title": "History Depth",
+      "type": "integer"
+    },
+    "inventory": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Inventory"
+    },
+    "repos": {
+      "items": {
+        "$ref": "#/$defs/RepoConfig"
+      },
+      "title": "Repos",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "1",
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "workers": {
+      "$ref": "#/$defs/WorkerConfig"
+    }
+  },
+  "title": "Config",
+  "type": "object"
+}

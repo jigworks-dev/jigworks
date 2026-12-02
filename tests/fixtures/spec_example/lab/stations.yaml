@@ -1,0 +1,31 @@
+lab: oakland-bench
+
+stations:
+  - id: nrf52-a
+    host: bench-pi-1
+    labels: { board: nrf52840dk, rev: "B", radio: ble, meter: current }
+    canary: { image: canaries/nrf52840dk.hex, expect: "canary ok" }
+    devices:
+      - role: dut
+        target: nrf52840dk/nrf52840
+        serial: "000683123456"
+        flash: { driver: west, runner: nrfutil }
+        console: { driver: serial, port: /dev/serial/by-id/usb-SEGGER_J-Link_000683123456-if00, baud: 115200 }
+        power: { driver: uhubctl, hub: "1-1", port: 3 }
+  - id: nrf52-b
+    host: bench-pi-1
+    labels: { board: nrf52840dk, rev: "B", radio: ble }
+    devices:
+      - target: nrf52840dk/nrf52840
+        serial: "000683654321"
+        flash: { driver: west, runner: nrfutil }
+        console: { driver: serial, port: /dev/ttyACM1 }
+        power: { driver: uhubctl, hub: "1-1", port: 4 }
+  - id: esp32s3-a
+    host: bench-pi-1
+    labels: { board: esp32s3_devkitc }
+    devices:
+      - target: esp32s3_devkitc/esp32s3/procpu
+        flash: { driver: esptool, port: /dev/ttyUSB0 }
+        console: { driver: serial, port: /dev/ttyUSB0 }
+        power: { driver: uhubctl, hub: "1-1", port: 2 }

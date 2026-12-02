@@ -1,0 +1,259 @@
+{
+  "$defs": {
+    "Canary": {
+      "additionalProperties": false,
+      "properties": {
+        "expect": {
+          "title": "Expect",
+          "type": "string"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "default": "30s",
+          "title": "Timeout"
+        }
+      },
+      "required": [
+        "image",
+        "expect"
+      ],
+      "title": "Canary",
+      "type": "object"
+    },
+    "Device": {
+      "additionalProperties": false,
+      "properties": {
+        "console": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DriverConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "flash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DriverConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gpio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DriverConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "object"
+        },
+        "power": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DriverConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "default": "dut",
+          "title": "Role",
+          "type": "string"
+        },
+        "serial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Serial"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "Device",
+      "type": "object"
+    },
+    "DriverConfig": {
+      "additionalProperties": true,
+      "description": "A driver name plus its settings, e.g. ``{driver: west, runner: nrfutil}``.",
+      "properties": {
+        "driver": {
+          "title": "Driver",
+          "type": "string"
+        }
+      },
+      "required": [
+        "driver"
+      ],
+      "title": "DriverConfig",
+      "type": "object"
+    },
+    "Instrument": {
+      "additionalProperties": true,
+      "properties": {
+        "driver": {
+          "title": "Driver",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "wired_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wired To"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "driver"
+      ],
+      "title": "Instrument",
+      "type": "object"
+    },
+    "Station": {
+      "additionalProperties": false,
+      "properties": {
+        "canary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Canary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "devices": {
+          "items": {
+            "$ref": "#/$defs/Device"
+          },
+          "title": "Devices",
+          "type": "array"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "instruments": {
+          "items": {
+            "$ref": "#/$defs/Instrument"
+          },
+          "title": "Instruments",
+          "type": "array"
+        },
+        "lab": {
+          "default": "",
+          "title": "Lab",
+          "type": "string"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Labels",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "devices"
+      ],
+      "title": "Station",
+      "type": "object"
+    }
+  },
+  "$id": "https://jigworks.dev/schemas/v1/inventory.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "lab": {
+      "title": "Lab",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1",
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "stations": {
+      "items": {
+        "$ref": "#/$defs/Station"
+      },
+      "title": "Stations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "lab"
+  ],
+  "title": "InventoryFile",
+  "type": "object"
+}

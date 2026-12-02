@@ -1,0 +1,64 @@
+schema_version: "1"
+name: sensor-app
+
+defaults:
+  toolchain: "zephyr-sdk@0.17.4"
+  manifest: west.yml
+  timeout: 10m
+
+builds:
+  - id: app
+    source: app
+    targets: [nrf52840dk/nrf52840, esp32s3_devkitc/esp32s3/procpu, qemu_cortex_m3, native_sim]
+    artifacts: [zephyr/zephyr.elf, zephyr/zephyr.hex, zephyr/zephyr.map]
+
+tests:
+  - id: unit
+    runner: twister
+    args: ["-T", tests/unit]
+    variants:
+      host: { provider: native_sim, target: native_sim }
+
+  - id: smoke
+    build: app
+    runner: jigworks                # the native test kit
+    entry: tests/hil/smoke.py:test
+    owner: firmware-team
+    severity: critical
+    variants:
+      emu: { provider: qemu, target: qemu_cortex_m3 }
+      hw:
+        provider: lab
+        requires: { board: nrf52840dk, rev: ">=B" }
+
+  - id: ble-power                   # hardware only
+    build: app
+    runner: jigworks
+    entry: tests/hil/ble_power.py:ble_power
+    needs: [smoke]                  # optional: this team's choice
+    variants:
+      hw:
+        provider: lab
+        requires: { board: nrf52840dk, radio: ble, meter: current }
+    limits:                         # visible in review; applied as validators
+      idle_current: { max: 15uA, marginal_max: 12uA }
+      pair_time: { max: 2s }
+
+gates:
+  - id: rom-growth
+    measurement: build.rom_bytes
+    targets: [nrf52840dk/nrf52840, esp32s3_devkitc/esp32s3/procpu]
+    rule: "delta_pct <= 1.0"        # vs. the baseline, per target
+  - id: must-pass
+    tests: [unit, smoke]            # only the variants the event selected
+    rule: passed                    # broken = unknown, not failed
+
+events:
+  pr:
+    run: [unit, "smoke:emu"]        # this team keeps PRs off hardware
+    fail_fast: true
+  push:
+    branches: [main]
+    run: [unit, smoke, ble-power]   # both smoke variants; ble-power needs smoke
+  nightly:
+    cron: "0 3 * * *"               # run omitted: every test, every variant

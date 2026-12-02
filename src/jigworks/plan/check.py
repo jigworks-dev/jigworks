@@ -1,0 +1,395 @@
+"""``jigworks check``: every static rule over a plan (and, when given, an inventory)."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+from jigworks.plan.compile import CompileError, compile_plan, parse_selection, variant_targets
+from jigworks.plan.loader import LoadedPlan
+from jigworks.plan.models import BUILTIN_EVENTS, Plan
+from jigworks.plan.selectors import SelectorError, board_name, parse_requires, revision_scheme
+from jigworks.records.gate_rules import RuleError, parse_rule
+from jigworks.station.inventory import Inventory
+
+# What this version can execute. Everything else in the v1 schema is accepted but reported.
+SUPPORTED_PROVIDERS = {"lab", "qemu", "native_sim"}
+SUPPORTED_RUNNERS = {"jigworks", "twister", "command"}
+TRIGGERED_EVENTS = {"push", "tag", "manual"}
+
+
+def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
+    """Append diagnostics to ``lp.diagnostics``."""
+    plan = lp.plan
+    if plan is None:
+        return
+    _check_references(lp, plan)
+    _check_supported(lp, plan)
+    _check_selectors(lp, plan)
+    _check_events(lp, plan)
+    _check_gates(lp, plan)
+    if inventory is not None:
+        _check_inventory_revisions(lp, plan, inventory)
+        _check_lab_expansion(lp, plan, inventory)
+    else:
+        if any(v.provider == "lab" for t in plan.tests for v in t.variants.values()):
+            lp.diag(
+                "warning",
+                "no_inventory",
+                "no inventory given: lab variants are not expanded per target "
+                "(pass --inventory or set 'inventory' in config.yaml)",
+            )
+    if not any(d.severity == "error" for d in lp.diagnostics):
+        for name in _event_names(plan):
+            try:
+                compile_plan(plan, name, inventory)
+            except (CompileError, ValueError) as e:
+                lp.diag("error", "compile", f"event {name!r}: {e}", "events", name)
+
+
+def _event_names(plan: Plan) -> list[str]:
+    return list(plan.events) or ["manual"]
+
+
+def _check_references(lp: LoadedPlan, plan: Plan) -> None:
+    test_ids = {t.id for t in plan.tests}
+    for i, t in enumerate(plan.tests):
+        if t.build and plan.build_by_id(t.build) is None:
+            lp.diag(
+                "error",
+                "unknown_build",
+                f"test {t.id!r}: no build {t.build!r}",
+                "tests",
+                i,
+                "build",
+            )
+        for n in t.needs:
+            if n not in test_ids:
+                lp.diag(
+                    "error",
+                    "unknown_need",
+                    f"test {t.id!r} needs unknown test {n!r}",
+                    "tests",
+                    i,
+                    "needs",
+                )
+            if n == t.id:
+                lp.diag("error", "needs_cycle", f"test {t.id!r} needs itself", "tests", i, "needs")
+    # cycles
+    graph = {t.id: [n for n in t.needs if n in test_ids] for t in plan.tests}
+    state: dict[str, int] = {}
+
+    def visit(node: str, stack: list[str]) -> None:
+        state[node] = 1
+        for nxt in graph[node]:
+            if state.get(nxt) == 1:
+                cycle = [*stack[stack.index(nxt) :], nxt] if nxt in stack else [node, nxt]
+                lp.diag("error", "needs_cycle", f"needs cycle: {' -> '.join(cycle)}", "tests")
+            elif nxt not in state:
+                visit(nxt, [*stack, nxt])
+        state[node] = 2
+
+    for tid in graph:
+        if tid not in state:
+            visit(tid, [tid])
+    if not plan.defaults.toolchain:
+        lp.diag(
+            "warning",
+            "no_toolchain",
+            "defaults.toolchain is not set: builds are not pinned",
+            "defaults",
+        )
+
+
+def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
+    if plan.topologies:
+        lp.diag("error", "unsupported", "topologies are not supported yet (Phase 2b)", "topologies")
+    for i, b in enumerate(plan.builds):
+        if b.system != "zephyr":
+            lp.diag(
+                "error",
+                "unsupported",
+                f"build {b.id!r}: system {b.system!r} is not supported yet",
+                "builds",
+                i,
+            )
+    for i, t in enumerate(plan.tests):
+        if t.topology:
+            lp.diag(
+                "error",
+                "unsupported",
+                f"test {t.id!r}: topology is not supported yet",
+                "tests",
+                i,
+                "topology",
+            )
+        if t.runner not in SUPPORTED_RUNNERS:
+            lp.diag(
+                "error",
+                "unsupported",
+                f"test {t.id!r}: runner {t.runner!r} is not supported yet",
+                "tests",
+                i,
+                "runner",
+            )
+        if t.share_lease:
+            lp.diag(
+                "warning",
+                "unsupported",
+                f"test {t.id!r}: share_lease is ignored in this version",
+                "tests",
+                i,
+            )
+        if t.runner == "twister" and t.build:
+            lp.diag(
+                "warning",
+                "twister_build",
+                f"test {t.id!r}: twister builds for itself; 'build' is only used for ordering",
+                "tests",
+                i,
+                "build",
+            )
+        if t.runner != "twister" and not t.build and t.runner == "jigworks":
+            lp.diag(
+                "error", "no_build", f"test {t.id!r}: runner 'jigworks' needs 'build'", "tests", i
+            )
+        for vname, v in t.variants.items():
+            loc = ("tests", i, "variants", vname)
+            if v.provider not in SUPPORTED_PROVIDERS:
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: provider {v.provider!r} is not supported yet",
+                    *loc,
+                )
+            if v.provider == "native_sim" and t.runner != "twister":
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: native_sim supports only the twister runner for now",
+                    *loc,
+                )
+            if t.runner == "twister" and v.provider != "native_sim":
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: twister runs only on native_sim for now",
+                    *loc,
+                )
+            if v.impairments:
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: impairments are not supported yet",
+                    *loc,
+                )
+            if v.provider == "lab" and isinstance(v.requires, list) and len(v.requires) > 1:
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: multi-node lab variants are not supported yet",
+                    *loc,
+                )
+            if v.provider in ("qemu", "native_sim") and not v.target and t.runner == "twister":
+                lp.diag("error", "no_target", f"{t.id}:{vname}: set 'target' on this variant", *loc)
+
+
+def _check_selectors(lp: LoadedPlan, plan: Plan) -> None:
+    for i, t in enumerate(plan.tests):
+        for vname, v in t.variants.items():
+            if v.provider != "lab":
+                if v.requires:
+                    lp.diag(
+                        "warning",
+                        "requires_ignored",
+                        f"{t.id}:{vname}: 'requires' only applies to lab variants",
+                        "tests",
+                        i,
+                        "variants",
+                        vname,
+                    )
+                continue
+            try:
+                parse_requires(v.requires)
+            except SelectorError as e:
+                lp.diag(
+                    "error",
+                    "selector",
+                    f"{t.id}:{vname}: {e}",
+                    "tests",
+                    i,
+                    "variants",
+                    vname,
+                    "requires",
+                )
+
+
+def _check_events(lp: LoadedPlan, plan: Plan) -> None:
+    for name, ev in plan.events.items():
+        loc = ("events", name)
+        if name not in BUILTIN_EVENTS and not ev.cron:
+            lp.diag(
+                "error",
+                "event_cron",
+                f"event {name!r} is not built in ({', '.join(BUILTIN_EVENTS)}) and needs 'cron'",
+                *loc,
+            )
+        if name in BUILTIN_EVENTS and ev.cron:
+            lp.diag("error", "event_cron", f"built-in event {name!r} can't have 'cron'", *loc)
+        if name not in TRIGGERED_EVENTS:
+            lp.diag(
+                "warning",
+                "not_triggered",
+                f"event {name!r} is validated but not triggered automatically in this version; use 'jigworks run --event {name}'",
+                *loc,
+            )
+        if ev.fail_fast:
+            lp.diag(
+                "warning",
+                "unsupported",
+                f"event {name!r}: fail_fast is not implemented yet and is ignored",
+                *loc,
+            )
+        try:
+            selection = parse_selection(plan, ev.run)
+        except CompileError as e:
+            lp.diag("error", "event_run", f"event {name!r}: {e}", *loc, "run")
+            continue
+        for test_id in selection:
+            test = plan.test_by_id(test_id)
+            assert test is not None
+            for need in test.needs:
+                if need not in selection:
+                    lp.diag(
+                        "error",
+                        "needs_not_selected",
+                        f"event {name!r} selects {test_id!r} but not {need!r}, which it needs; add it to 'run'",
+                        *loc,
+                        "run",
+                    )
+
+
+def _check_gates(lp: LoadedPlan, plan: Plan) -> None:
+    all_targets = {t for b in plan.builds for t in b.targets}
+    for i, g in enumerate(plan.gates):
+        loc = ("gates", i)
+        try:
+            rule = parse_rule(g.rule)
+        except RuleError as e:
+            lp.diag("error", "gate_rule", f"gate {g.id!r}: {e}", *loc, "rule")
+            continue
+        if g.tests is not None:
+            if not rule.passed:
+                lp.diag(
+                    "error",
+                    "gate_rule",
+                    f"gate {g.id!r}: a 'tests' gate supports only rule 'passed'",
+                    *loc,
+                    "rule",
+                )
+            for t in g.tests:
+                if plan.test_by_id(t.split(":")[0]) is None:
+                    lp.diag("error", "gate_tests", f"gate {g.id!r}: no test {t!r}", *loc, "tests")
+            for name, ev in plan.events.items():
+                try:
+                    selection = parse_selection(plan, ev.run)
+                except CompileError:
+                    continue
+                for t in g.tests:
+                    if t.split(":")[0] not in selection:
+                        lp.diag(
+                            "error",
+                            "gate_scope",
+                            f"gate {g.id!r} lists {t!r} but event {name!r} selects none of its variants",
+                            *loc,
+                            "tests",
+                        )
+        else:
+            assert g.measurement is not None
+            if rule.passed:
+                lp.diag(
+                    "error",
+                    "gate_rule",
+                    f"gate {g.id!r}: a measurement gate needs a comparison rule",
+                    *loc,
+                    "rule",
+                )
+            phase = g.measurement.split(".", 1)[0]
+            if phase != "build":
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"gate {g.id!r}: only build.* measurement gates are supported yet",
+                    *loc,
+                    "measurement",
+                )
+            for t in g.targets:
+                if t not in all_targets:
+                    lp.diag(
+                        "error",
+                        "gate_targets",
+                        f"gate {g.id!r}: no build has target {t!r}",
+                        *loc,
+                        "targets",
+                    )
+
+
+def _check_inventory_revisions(lp: LoadedPlan, plan: Plan, inventory: Inventory) -> None:
+    schemes: dict[str, set[str]] = defaultdict(set)
+    for st in inventory.stations:
+        for d in st.devices:
+            rev = st.device_labels(d).get("rev")
+            if rev:
+                schemes[board_name(d.target)].add(revision_scheme(rev))
+    for board, s in schemes.items():
+        if len(s) > 1:
+            lp.diag(
+                "error",
+                "rev_scheme",
+                f"inventory mixes revision schemes for board {board!r}: {sorted(s)}",
+            )
+    for i, t in enumerate(plan.tests):
+        for vname, v in t.variants.items():
+            if v.provider != "lab":
+                continue
+            try:
+                selectors = parse_requires(v.requires)
+            except SelectorError:
+                continue
+            for sel in selectors:
+                c = sel.get("rev")
+                board = sel.get("board")
+                if c is None or c.kind != "compare" or board is None or board.kind != "exact":
+                    continue
+                inv_schemes = schemes.get(board.values[0], set())
+                want = revision_scheme(c.values[0])
+                if inv_schemes and want not in inv_schemes:
+                    lp.diag(
+                        "error",
+                        "rev_scheme",
+                        f"{t.id}:{vname}: rev {c.op}{c.values[0]} is {want} but {board.values[0]} revisions in inventory are {sorted(inv_schemes)}",
+                        "tests",
+                        i,
+                        "variants",
+                        vname,
+                    )
+
+
+def _check_lab_expansion(lp: LoadedPlan, plan: Plan, inventory: Inventory) -> None:
+    for i, t in enumerate(plan.tests):
+        for vname, v in t.variants.items():
+            if v.provider != "lab":
+                continue
+            try:
+                targets = variant_targets(plan, t, v, inventory, None)
+            except SelectorError:
+                continue
+            if not targets:
+                lp.diag(
+                    "error",
+                    "lab_no_target",
+                    f"{t.id}:{vname}: no build target has a matching device in the inventory",
+                    "tests",
+                    i,
+                    "variants",
+                    vname,
+                )

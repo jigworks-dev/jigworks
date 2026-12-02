@@ -1,0 +1,46 @@
+"""The ``jigworks`` command line."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from jigworks import __version__
+
+app = typer.Typer(
+    name="jigworks",
+    help="CI/CD for embedded software: plans, stations, hardware tests and reports.",
+    no_args_is_help=True,
+    pretty_exceptions_enable=False,
+    add_completion=False,
+)
+
+HomeOpt = Annotated[
+    Path | None,
+    typer.Option("--home", envvar="JIGWORKS_HOME", help="Jigworks home directory."),
+]
+JsonOpt = Annotated[bool, typer.Option("--json", help="Machine-readable output.")]
+
+
+def _version(value: bool) -> None:
+    if value:
+        print(f"jigworks {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def _root(
+    version: Annotated[
+        bool, typer.Option("--version", callback=_version, is_eager=True, help="Print the version.")
+    ] = False,
+) -> None:
+    pass
+
+
+from jigworks.cli import check as _check  # noqa: E402,F401
+
+
+def main() -> None:
+    app()
