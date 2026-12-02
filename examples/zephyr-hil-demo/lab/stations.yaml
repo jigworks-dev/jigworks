@@ -1,0 +1,40 @@
+# Reference bench: one Linux host, 2x nRF52840 DK, 1x ESP32-S3 DevKitC, a uhubctl-capable hub.
+# Replace serials, ports and hub locations with yours (`uhubctl` lists hubs and ports;
+# /dev/serial/by-id/ names are stable across replugs).
+lab: reference-bench
+
+stations:
+  - id: nrf52-a
+    host: bench-1
+    labels: { board: nrf52840dk, rev: "3.0.0", radio: ble, loopback: true }
+    canary: { image: canaries/nrf52840dk.hex, expect: "Hello World", timeout: 20s }
+    devices:
+      - role: dut
+        target: nrf52840dk/nrf52840
+        serial: "000683000001"
+        flash: { driver: west, runner: nrfutil }
+        console: { driver: serial, port: /dev/serial/by-id/usb-SEGGER_J-Link_000683000001-if00, baud: 115200 }
+        power: { driver: uhubctl, hub: "1-1", port: 1 }
+
+  - id: nrf52-b
+    host: bench-1
+    labels: { board: nrf52840dk, rev: "3.0.0", radio: ble, loopback: true }
+    canary: { image: canaries/nrf52840dk.hex, expect: "Hello World", timeout: 20s }
+    devices:
+      - role: dut
+        target: nrf52840dk/nrf52840
+        serial: "000683000002"
+        flash: { driver: west, runner: nrfutil }
+        console: { driver: serial, port: /dev/serial/by-id/usb-SEGGER_J-Link_000683000002-if00, baud: 115200 }
+        power: { driver: uhubctl, hub: "1-1", port: 2 }
+
+  - id: esp32s3-a
+    host: bench-1
+    labels: { board: esp32s3_devkitc }
+    canary: { image: canaries/esp32s3_devkitc.bin, expect: "Hello World", timeout: 30s }
+    devices:
+      - role: dut
+        target: esp32s3_devkitc/esp32s3/procpu
+        flash: { driver: esptool, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, chip: esp32s3 }
+        console: { driver: serial, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, baud: 115200 }
+        power: { driver: uhubctl, hub: "1-1", port: 3 }

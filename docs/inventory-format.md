@@ -1,0 +1,49 @@
+# Inventory format (`lab/*.yaml`, v1)
+
+The inventory belongs to whoever runs the hardware; plans never reference it. Jigworks finds it
+via `--inventory`, then `inventory:` in `config.yaml`, then `./lab/`. Every `*.yaml` in the
+directory is loaded. JSON Schema: [`schemas/inventory.schema.json`](../schemas/inventory.schema.json).
+
+```yaml
+lab: oakland-bench
+stations:
+  - id: nrf52-a
+    host: bench-pi-1
+    labels: { board: nrf52840dk, rev: "B", radio: ble }
+    canary: { image: canaries/nrf52840dk.hex, expect: "Hello World", timeout: 20s }
+    devices:
+      - role: dut
+        target: nrf52840dk/nrf52840
+        serial: "000683123456"          # probe serial; passed to flash drivers
+        flash: { driver: west, runner: nrfutil }
+        console: { driver: serial, port: /dev/serial/by-id/usb-SEGGER_J-Link_000683123456-if00, baud: 115200 }
+        power: { driver: uhubctl, hub: "1-1", port: 3 }
+    instruments:
+      - { id: ppk2-a, kind: meter, driver: ppk2, wired_to: dut }
+```
+
+Station ids are qualified by the lab: `oakland-bench/nrf52-a`. `canary.image` is relative to
+the inventory file.
+
+## Drivers
+
+| Capability | Driver | Settings |
+| --- | --- | --- |
+| power | `uhubctl` | `hub`, `port`, `sudo` (bool), `off_time` (seconds) |
+| power | `none` | No power control (station teardown resets instead) |
+| flash | `west` | `runner` (`nrfutil`, `jlink`, `nrfjprog`, `pyocd`, `openocd`), `extra_args`; `serial` from the device |
+| flash | `esptool` | `port`, `chip` (default `auto`), `baud`, `offset` (default `0x0`) |
+| flash | `pyocd` | `target`; `serial` from the device |
+| console | `serial` | `port` (prefer `/dev/serial/by-id/...`; `socket://host:port` also works), `baud` |
+| any | `fake` | `board`, `state_dir`: scriptable fake for tests (see `station/drivers/fake.py`) |
+
+`dut_id` is board-intrinsic when the flash driver can read it (nRF FICR via `nrfjprog`, ESP32
+eFuse MAC), otherwise the probe serial.
+
+## Station states
+
+`ready` → `leased` → `resetting` → `ready`. A station diagnosis or failed reset makes it
+`suspect`; a suspect station runs its canary as soon as it's free (pass → `ready`, fail →
+`quarantined`). Two failed canaries in a row, or a station-diagnosis rate above
+`health.quarantine_threshold`, quarantines it. `jigworks lab requalify <station>` runs
+`health.requalify_cycles` canary cycles that must all pass to return it to `ready`.

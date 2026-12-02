@@ -209,3 +209,20 @@ def _job_running(h: Home, job_dir: Path) -> bool:
     except FileNotFoundError:
         return False
     return any(j.job_id == job_dir.name and j.status in ("queued", "running") for j in run.jobs)
+
+
+@app.command()
+def githook(
+    install: Annotated[
+        Path | None, typer.Option("--install", help="Bare repo to install post-receive into.")
+    ] = None,
+    home: HomeOpt = None,
+) -> None:
+    """Print (or install) a post-receive hook that enqueues a run for each pushed branch or tag."""
+    from jigworks.triggers.githook import install as do_install
+    from jigworks.triggers.githook import render
+
+    if install is None:
+        typer.echo(render(home), nl=False)
+        return
+    typer.echo(f"installed {do_install(install.resolve(), home)}")

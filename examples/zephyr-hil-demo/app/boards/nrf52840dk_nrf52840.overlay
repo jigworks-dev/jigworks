@@ -1,0 +1,7 @@
+/* GPIO loopback: wire a jumper between P0.03 and P0.04 on the DK header. */
+/ {
+	zephyr,user {
+		loopback-out-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		loopback-in-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>;
+	};
+};

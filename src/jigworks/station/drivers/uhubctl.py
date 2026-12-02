@@ -77,8 +77,13 @@ class UhubctlPower:
         if shutil.which("uhubctl") is None:
             return [(False, "uhubctl is not installed")]
         res = self.exec(self._argv(None), 20)
-        if res.returncode != 0:
-            return [(False, f"uhubctl cannot see hub {self.hub}: {res.output.strip()[-200:]}")]
+        if res.returncode != 0 or "No compatible devices" in res.output:
+            hint = ""
+            if "ermission" in res.output or "No compatible devices" in res.output:
+                hint = " (needs root or a udev rule for the hub, or sudo: true with passwordless sudo for uhubctl)"
+            return [
+                (False, f"uhubctl cannot see hub {self.hub}: {res.output.strip()[-200:]}{hint}")
+            ]
         if self._parse_state(res.output) is None:
             return [(False, f"hub {self.hub} has no port {self.port}")]
         return [(True, f"power via uhubctl hub {self.hub} port {self.port}")]

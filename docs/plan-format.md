@@ -1,0 +1,96 @@
+# Plan format (`jigworks.yaml`, v1)
+
+The plan is the public contract between a project and Jigworks. It lives at the repo root, names
+what to build, which tests to run and what hardware they need, and never names a lab, station or
+serial number. JSON Schema: [`schemas/plan.schema.json`](../schemas/plan.schema.json).
+`jigworks check` validates everything below and prints the job graph per event.
+
+## YAML rules
+
+YAML 1.2, safe loader. Anchors and aliases are rejected. Unquoted `yes`, `no`, `on`, `off`,
+`y`, `n` are rejected (quote them). Quote version-like strings: `schema_version: "1"`,
+`toolchain: "zephyr-sdk@0.17.4"`, `rev: "B"`.
+
+## Top level
+
+| Key | Meaning |
+| --- | --- |
+| `schema_version` | `"1"` (required, quoted) |
+| `name` | Project name (letters, digits, `.`, `_`, `-`) |
+| `include` | Local YAML fragments merged into the plan (`builds`, `tests`, `gates`, `events`, `defaults`). Git refs: not yet |
+| `defaults` | `toolchain`, `manifest`, `timeout` (default `10m`), `env` |
+| `builds`, `tests`, `gates`, `events` | Below |
+
+`toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
+`sdk_version`, or the run fails. `image@sha256:...` is recorded (container builds: later).
+
+## `builds[]`
+
+One build job per target. Built-in measurements of phase `build`: `rom_bytes`, `ram_bytes`,
+`build_time`.
+
+| Key | Meaning |
+| --- | --- |
+| `id` | Build id |
+| `source` | App directory, relative to the plan (default `.`) |
+| `targets` | Zephyr board targets, e.g. `nrf52840dk/nrf52840`, `qemu_cortex_m3` |
+| `extra_args`, `snippets` | Passed to `west build` (`-- ...`, `-S ...`) |
+| `artifacts` | Globs relative to the build dir (default `zephyr/zephyr.{elf,hex,bin}`) |
+| `command` | Replace `west build` with a shell command. It gets `JIGWORKS_TARGET`, `JIGWORKS_BUILD_DIR`, `JIGWORKS_SOURCE`. It may write `qemu-command.json` (argv with `{kernel}`/`{workdir}`) for the QEMU provider |
+
+## `tests[]`
+
+| Key | Meaning |
+| --- | --- |
+| `id` | Test id |
+| `build` | The build whose artifact the test uses (required for `runner: jigworks`) |
+| `runner` | `jigworks` (test kit), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`) |
+| `entry` | `path/to/file.py:name` for the test kit |
+| `args` | Twister arguments, or the command to run |
+| `variants` | Map of name → variant (below); at least one |
+| `needs` | Tests that must pass first (each of their selected variants) |
+| `targets` | Narrow the targets this test runs on |
+| `timeout`, `retries` | Per attempt; `retries` re-runs `failed` attempts (pass after fail = flaky) |
+| `owner`, `severity` | Labels on the record (`blocker`, `critical`, `normal`, `minor`, `trivial`) |
+| `limits` | Measurement name → `min`, `max`, `marginal_min`, `marginal_max`, `equals`, `regex`. Overrides the test's own limits; units in the values (`15uA`, `2s`) must match the declared unit |
+
+### Variants
+
+| Key | Meaning |
+| --- | --- |
+| `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (host; twister and command runners) |
+| `target` | For `qemu`/`native_sim`, the target to run. For `lab`, narrows the expansion |
+| `requires` | `lab` only: a selector (below) |
+
+A `lab` variant expands to one job per build target for which at least one inventory device has
+a matching `target` and satisfies the selector. A `qemu` variant without `target` runs on the
+build's `qemu_*` targets.
+
+### Selectors
+
+A map of label → constraint, matched against a device's labels merged over its station's:
+exact value (`board: nrf52840dk`), set (`board: [a, b]`), revision comparison
+(`rev: ">=B"`; letters compare alphabetically, numbers and dotted numbers numerically), presence
+(`meter: true`) or absence (`meter: false`). Every device also has `target` and one label per
+instrument kind wired to it.
+
+## `gates[]`
+
+| Key | Meaning |
+| --- | --- |
+| `id` | Gate id |
+| `tests` + `rule: passed` | Every job of these tests (or `test:variant`) the event selected must pass. `broken` makes the gate `unknown`, not `failed` |
+| `measurement` + `rule` | `build.rom_bytes` / `build.ram_bytes` per target, e.g. `"delta_pct <= 1.0"`, `"value < 256KiB"`, `"delta <= 2KiB and delta_pct <= 1"` |
+| `targets` | Limit a measurement gate to these targets |
+| `baseline` | A ref, commit or run id to compare with (default: last completed run on the same branch) |
+
+Run outcome: `failed` if any gate failed, `incomplete` if any is `unknown`, otherwise `passed`.
+Without gates, one implicit gate covers every job.
+
+## `events`
+
+`push` (with `branches` globs), `tag` (with `tags` globs), `manual`, and `pr` (validated, not
+triggered yet). Any other name is a scheduled event and needs `cron` (validated; run it with
+`jigworks run --event <name>` until schedules arrive). `run` lists tests or `test:variant`;
+omitted means every test and variant. An event that selects a test without the tests it `needs`
+is an error. `targets` narrows the whole event. `fail_fast` is accepted and ignored for now.

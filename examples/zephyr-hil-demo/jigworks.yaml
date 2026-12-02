@@ -1,0 +1,61 @@
+# Jigworks plan for the HIL demo: unit tests on native_sim, a smoke test on QEMU and on boards,
+# and a hardware-only timing test with limits.
+schema_version: "1"
+name: zephyr-hil-demo
+
+defaults:
+  toolchain: "zephyr-sdk@0.17.4"
+  timeout: 10m
+
+builds:
+  - id: app
+    source: app
+    targets: [nrf52840dk/nrf52840, esp32s3_devkitc/esp32s3/procpu, qemu_cortex_m3]
+    artifacts: [zephyr/zephyr.elf, zephyr/zephyr.hex, zephyr/zephyr.bin, zephyr/zephyr.map]
+
+tests:
+  - id: unit
+    runner: twister
+    args: ["-T", tests/unit]
+    variants:
+      host: { provider: native_sim, target: native_sim }
+
+  - id: smoke
+    build: app
+    runner: jigworks
+    entry: tests/hil/smoke.py:test
+    owner: firmware-team
+    severity: critical
+    timeout: 3m
+    variants:
+      emu: { provider: qemu, target: qemu_cortex_m3 }
+      hw: { provider: lab, requires: { board: [nrf52840dk, esp32s3_devkitc] } }
+
+  - id: timing
+    build: app
+    runner: jigworks
+    entry: tests/hil/timing.py:test
+    needs: [smoke]
+    timeout: 3m
+    retries: 1
+    variants:
+      hw: { provider: lab, requires: { board: nrf52840dk, loopback: true } }
+    limits:
+      ping_rtt_p50: { max: 30ms }
+
+gates:
+  - id: rom-growth
+    measurement: build.rom_bytes
+    targets: [nrf52840dk/nrf52840, esp32s3_devkitc/esp32s3/procpu]
+    rule: "delta_pct <= 1.0"
+  - id: must-pass
+    tests: [unit, smoke]
+    rule: passed
+
+events:
+  push:
+    branches: [main]
+    run: [unit, smoke, timing]
+  tag:
+    tags: ["v*"]
+  manual: {}

@@ -260,3 +260,24 @@ def test_init_scaffold_checks_clean(tmp_path):
     lp = load_plan(tmp_path)
     check_plan(lp)
     assert lp.ok, [str(d) for d in lp.diagnostics]
+
+
+def test_example_project_checks_clean():
+    from tests.conftest import FIXTURES
+
+    example = FIXTURES.parents[1] / "examples" / "zephyr-hil-demo"
+    lp = load_plan(example)
+    check_plan(lp, Inventory.load(example / "lab"))
+    assert lp.ok, [str(d) for d in lp.diagnostics]
+
+
+def test_githook_enqueues(tmp_path):
+    import subprocess
+
+    from jigworks.triggers.githook import install
+
+    bare = tmp_path / "repo.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    hook = install(bare)
+    text = hook.read_text()
+    assert hook.stat().st_mode & 0o111 and "enqueue" in text and "refs/tags/*) event=tag" in text

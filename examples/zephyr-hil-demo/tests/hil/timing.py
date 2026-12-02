@@ -1,0 +1,49 @@
+"""Timing: shell round-trip latency with a limit, plus the GPIO loopback on hardware."""
+
+import statistics
+
+from jigworks import Measurement, measures, phase, test, units
+
+ROUNDS = 20
+
+
+@phase(kind="setup")
+def flash_and_boot(t):
+    t.dut.power.cycle()
+    t.dut.flash(t.artifact)
+    t.dut.console.expect("app ready", timeout="10s")
+
+
+@phase
+@measures(
+    Measurement("ping_rtt_p50").with_unit(units.MILLISECOND).in_range(maximum="50ms"),
+    Measurement("ping_rtt_max")
+    .with_unit(units.MILLISECOND)
+    .in_range(maximum="200ms", marginal_max="100ms"),
+)
+def ping_rtt(t):
+    samples = []
+    for _ in range(ROUNDS):
+        t0 = t.clock()
+        t.dut.console.send(b"ping\r\n")
+        t.dut.console.expect("pong", timeout="2s")
+        samples.append(t.clock() - t0)
+    t.attach("rtt.csv", "seconds\n" + "\n".join(f"{s:.6f}" for s in samples))
+    t.measure("ping_rtt_p50", statistics.median(samples))
+    t.measure("ping_rtt_max", max(samples))
+
+
+@phase
+@measures(Measurement("loopback").equals("ok"))
+def gpio_loopback(t):
+    t.dut.console.send(b"loopback\r\n")
+    m = t.dut.console.expect(r"loopback (ok|fail[^\r\n]*|unsupported)", timeout="3s")
+    t.measure("loopback", m.group(1))
+
+
+@phase(kind="teardown")
+def power_off(t):
+    t.dut.power.off()
+
+
+test = test("timing", phases=[flash_and_boot, ping_rtt, gpio_loopback, power_off])
