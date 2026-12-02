@@ -1,4 +1,4 @@
-# Reference bench: one Linux host, 2x nRF52840 DK, 1x ESP32-S3 DevKitC, a uhubctl-capable hub.
+# Reference bench: one Linux host, 2x nRF52840 DK, 1x ESP32-C3 DevKitC, a uhubctl-capable hub.
 # Replace serials, ports and hub locations with yours (`uhubctl` lists hubs and ports;
 # /dev/serial/by-id/ names are stable across replugs).
 lab: reference-bench
@@ -28,13 +28,14 @@ stations:
         console: { driver: serial, port: /dev/serial/by-id/usb-SEGGER_J-Link_000683000002-if00, baud: 115200 }
         power: { driver: uhubctl, hub: "1-1", port: 2 }
 
-  - id: esp32s3-a
+  - id: esp32c3-a
     host: bench-1
-    labels: { board: esp32s3_devkitc }
-    canary: { image: canaries/esp32s3_devkitc.bin, expect: "Hello World", timeout: 30s }
+    labels: { board: esp32c3_devkitc }
+    canary: { image: canaries/esp32c3_devkitc.bin, expect: "Hello World", timeout: 20s }
     devices:
       - role: dut
-        target: esp32s3_devkitc/esp32s3/procpu
-        flash: { driver: esptool, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, chip: esp32s3 }
-        console: { driver: serial, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, baud: 115200 }
+        target: esp32c3_devkitc/esp32c3
+        # esptool and the console share this UART; dtr/rts low keep the auto-reset circuit quiet
+        flash: { driver: esptool, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, chip: esp32c3 }
+        console: { driver: serial, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, baud: 115200, dtr: false, rts: false }
         power: { driver: uhubctl, hub: "1-1", port: 3 }

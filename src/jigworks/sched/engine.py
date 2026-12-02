@@ -22,7 +22,14 @@ from jigworks.build.artifacts import ArtifactStore
 from jigworks.build.runner import BuildContext, prune_build_dirs, run_build
 from jigworks.home import Config, Home
 from jigworks.plan.check import check_plan
-from jigworks.plan.compile import CompileError, Filters, Job, JobGraph, compile_plan
+from jigworks.plan.compile import (
+    CompileError,
+    Filters,
+    Job,
+    JobGraph,
+    compile_plan,
+    parse_selection,
+)
 from jigworks.plan.loader import LoadedPlan, load_plan
 from jigworks.plan.models import Plan
 from jigworks.records.models import DiagnosisRecord, JobSummary, Provenance, RunRecord, TestRecord
@@ -153,8 +160,12 @@ class Engine:
         if lp.plan is not None:
             check_plan(lp, self.inventory)
         errors = [d for d in lp.diagnostics if d.severity == "error"]
-        if errors or lp.plan is None:
-            raise RunError("plan has errors:\n" + "\n".join(str(d) for d in errors))
+        # "No device for this lab variant" only blocks a run that selects that variant: a bench
+        # may lack hardware for tests this run doesn't ask for.
+        per_variant = [d for d in errors if d.code == "lab_no_target" and d.subject]
+        hard = [d for d in errors if d not in per_variant]
+        if hard or lp.plan is None:
+            raise RunError("plan has errors:\n" + "\n".join(str(d) for d in hard))
         plan = lp.plan
         try:
             graph = compile_plan(
@@ -162,6 +173,20 @@ class Engine:
             )
         except CompileError as e:
             raise RunError(str(e)) from e
+        selection = parse_selection(plan, plan.event(req.event).run)
+        if req.filters.tests:
+            selection = {t: v for t, v in selection.items() if t in req.filters.tests}
+        selected = {
+            f"{t}:{v}"
+            for t, vs in selection.items()
+            for v in vs
+            if not req.filters.variants or v in req.filters.variants
+        }
+        blocking = [d for d in per_variant if d.subject in selected]
+        if blocking:
+            raise RunError("plan has errors:\n" + "\n".join(str(d) for d in blocking))
+        for d in per_variant:
+            self.listener("warning", {"message": f"{d} (not selected by this run)"})
         if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
             raise RunError(
                 "the selected jobs need hardware but no inventory is configured (--inventory)"

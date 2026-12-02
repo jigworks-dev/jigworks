@@ -393,7 +393,7 @@ def _check_lab_expansion(lp: LoadedPlan, plan: Plan, inventory: Inventory) -> No
                     i,
                     "variants",
                     vname,
-                )
+                ).subject = f"{t.id}:{vname}"
 
 
 def check_limits(lp: LoadedPlan) -> None:

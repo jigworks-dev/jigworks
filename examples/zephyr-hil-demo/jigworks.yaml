@@ -4,13 +4,13 @@ schema_version: "1"
 name: zephyr-hil-demo
 
 defaults:
-  toolchain: "zephyr-sdk@0.17.4"
+  toolchain: "zephyr-sdk@0.17.2"
   timeout: 10m
 
 builds:
   - id: app
     source: app
-    targets: [nrf52840dk/nrf52840, esp32s3_devkitc/esp32s3/procpu, qemu_cortex_m3]
+    targets: [nrf52840dk/nrf52840, esp32c3_devkitc/esp32c3, qemu_cortex_m3]
     artifacts: [zephyr/zephyr.elf, zephyr/zephyr.hex, zephyr/zephyr.bin, zephyr/zephyr.map]
 
 tests:
@@ -18,7 +18,7 @@ tests:
     runner: twister
     args: ["-T", tests/unit]
     variants:
-      host: { provider: native_sim, target: native_sim }
+      host: { provider: native_sim, target: native_sim/native/64 }   # 64-bit: runs on x86-64 and aarch64 hosts
 
   - id: smoke
     build: app
@@ -29,7 +29,7 @@ tests:
     timeout: 3m
     variants:
       emu: { provider: qemu, target: qemu_cortex_m3 }
-      hw: { provider: lab, requires: { board: [nrf52840dk, esp32s3_devkitc] } }
+      hw: { provider: lab, requires: { board: [nrf52840dk, esp32c3_devkitc] } }
 
   - id: timing
     build: app
@@ -46,7 +46,7 @@ tests:
 gates:
   - id: rom-growth
     measurement: build.rom_bytes
-    targets: [nrf52840dk/nrf52840, esp32s3_devkitc/esp32s3/procpu]
+    targets: [nrf52840dk/nrf52840, esp32c3_devkitc/esp32c3]
     rule: "delta_pct <= 1.0"
   - id: must-pass
     tests: [unit, smoke]

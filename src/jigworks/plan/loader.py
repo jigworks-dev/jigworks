@@ -23,6 +23,7 @@ class Diagnostic(BaseModel):
     message: str
     file: str | None = None
     line: int | None = None
+    subject: str | None = None  # e.g. "test:variant" when the problem is about one variant
 
     def __str__(self) -> str:
         where = ""

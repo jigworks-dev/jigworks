@@ -215,3 +215,17 @@ def test_killed_test_process_is_broken_and_station_torn_down(
     assert first.status == "broken" and [d.code for d in first.diagnoses] == ["executor_lost"]
     assert FakeBoard(first.station_id.split("/")[1]).read()["powered"] is False
     assert hw.status == "passed" and hw.attempts == 2 and attempts[1].station_id != first.station_id
+
+
+def test_missing_hardware_blocks_only_runs_that_select_it(project, home, fake_lab):
+    from jigworks.sched.engine import RunError
+
+    plan = project / "jigworks.yaml"
+    plan.write_text(
+        plan.read_text()
+        + "  - id: needs-jumper\n    build: app\n    entry: tests/smoke.py:test\n    variants:\n      hw: { provider: lab, requires: { board: nrf52840dk, loopback: true } }\n"
+    )
+    record, _, _ = run(project, home, fake_lab, filters=Filters(tests=["unit"]))
+    assert record.outcome == "passed"
+    with pytest.raises(RunError, match="needs-jumper:hw"):
+        run(project, home, fake_lab, filters=Filters(tests=["needs-jumper"]))
