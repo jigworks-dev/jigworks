@@ -74,6 +74,11 @@ class EsptoolFlash(ToolFlash):
 
             ok_tool = importlib.util.find_spec("esptool") is not None
         return [
-            (ok_tool, "esptool available (pip install 'jigworks[esptool]')"),
+            (
+                ok_tool,
+                "esptool available"
+                if ok_tool
+                else "esptool missing (pip install 'jigworks[esptool]')",
+            ),
             (os.path.exists(self.port), f"port {self.port}"),
         ]
