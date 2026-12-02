@@ -6,6 +6,7 @@ if it doesn't. It does not install toolchains.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import platform
 import re
@@ -60,10 +61,8 @@ def find_zephyr_sdk() -> tuple[str | None, Path | None]:
     reg = Path.home() / ".cmake" / "packages" / "Zephyr-sdk"
     if reg.exists():
         for entry in reg.iterdir():
-            try:
+            with contextlib.suppress(OSError):
                 candidates.append(Path(entry.read_text().strip()).parent.parent)
-            except OSError:
-                pass
     for c in candidates:
         vf = c / "sdk_version"
         if vf.exists():
@@ -116,7 +115,9 @@ def check_toolchain(spec: str | None, versions: dict[str, str]) -> ToolchainChec
     if name == "zephyr-sdk":
         found = versions.get("zephyr-sdk")
         if found is None:
-            return ToolchainCheck(False, f"toolchain {spec} required but no Zephyr SDK was found", spec)
+            return ToolchainCheck(
+                False, f"toolchain {spec} required but no Zephyr SDK was found", spec
+            )
         if found != want:
             return ToolchainCheck(
                 False, f"toolchain {spec} required but zephyr-sdk {found} is installed", spec, found
@@ -125,7 +126,9 @@ def check_toolchain(spec: str | None, versions: dict[str, str]) -> ToolchainChec
     if name in versions:
         found = versions[name]
         return ToolchainCheck(found == want, f"{name} {found} (want {want})", spec, found)
-    return ToolchainCheck(False, f"unknown toolchain {spec!r}; use zephyr-sdk@X.Y.Z or image@sha256:...", spec)
+    return ToolchainCheck(
+        False, f"unknown toolchain {spec!r}; use zephyr-sdk@X.Y.Z or image@sha256:...", spec
+    )
 
 
 def collect(repo: Path, toolchain: str | None, manifest: str | None) -> Provenance:

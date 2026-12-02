@@ -6,7 +6,9 @@ import re
 from pathlib import Path
 
 _UNIT = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3}
-_ROW_RE = re.compile(r"^\s*([A-Za-z0-9_]+):\s+(\d+)\s+(B|KB|MB|GB)\s+(\d+)\s+(B|KB|MB|GB)\s+[\d.]+%\s*$")
+_ROW_RE = re.compile(
+    r"^\s*([A-Za-z0-9_]+):\s+(\d+)\s+(B|KB|MB|GB)\s+(\d+)\s+(B|KB|MB|GB)\s+[\d.]+%\s*$"
+)
 ROM_REGIONS = ("FLASH", "ROM", "IROM", "FLASH_CODE")
 RAM_REGIONS = ("RAM", "SRAM", "DRAM", "IRAM", "DRAM0_0_SEG", "IRAM0_0_SEG")
 

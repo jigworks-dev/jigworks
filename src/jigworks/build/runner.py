@@ -83,8 +83,11 @@ def prune_build_dirs(work: Path, keep: int) -> None:
     root = work / "builds"
     if not root.exists():
         return
-    dirs = sorted((d for d in root.iterdir() if d.is_dir() and not d.name.startswith("tmp-")),
-                  key=lambda d: d.stat().st_mtime, reverse=True)
+    dirs = sorted(
+        (d for d in root.iterdir() if d.is_dir() and not d.name.startswith("tmp-")),
+        key=lambda d: d.stat().st_mtime,
+        reverse=True,
+    )
     for d in dirs[keep:]:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -156,7 +159,9 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
             diag = DiagnosisRecord(code="build_timeout", kind="code", message=msg, phase="build")
         elif rc == 127:
             msg = "build command not found (is west on PATH?)"
-            diag = DiagnosisRecord(code="build_tool_missing", kind="test", message=msg, phase="build")
+            diag = DiagnosisRecord(
+                code="build_tool_missing", kind="test", message=msg, phase="build"
+            )
         else:
             msg = f"build failed with exit code {rc}"
             diag = DiagnosisRecord(code="build_failed", kind="code", message=msg, phase="build")
@@ -185,7 +190,9 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
         msg = f"build produced none of the declared artifacts {build.artifacts}"
         record.status = "broken"
         record.message = msg
-        record.diagnoses.append(DiagnosisRecord(code="no_artifacts", kind="test", message=msg, phase="build"))
+        record.diagnoses.append(
+            DiagnosisRecord(code="no_artifacts", kind="test", message=msg, phase="build")
+        )
         phase.result = "fail"
         phase.message = msg
     else:

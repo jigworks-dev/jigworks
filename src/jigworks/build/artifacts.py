@@ -46,10 +46,14 @@ class ArtifactStore:
     def get_json(self, digest: str) -> Any:
         return json.loads(self.path(digest).read_text())
 
-    def put_build(self, files: dict[str, Path], meta: dict[str, Any] | None = None) -> tuple[str, dict[str, str]]:
+    def put_build(
+        self, files: dict[str, Path], meta: dict[str, Any] | None = None
+    ) -> tuple[str, dict[str, str]]:
         """Store every file; return (artifact id, manifest)."""
         manifest = {rel: self.put_file(p) for rel, p in sorted(files.items())}
-        artifact = self.put_json({"kind": "jigworks.artifact/1", "files": manifest, "meta": meta or {}})
+        artifact = self.put_json(
+            {"kind": "jigworks.artifact/1", "files": manifest, "meta": meta or {}}
+        )
         return artifact, manifest
 
     def manifest(self, artifact: str) -> dict[str, Any]:
