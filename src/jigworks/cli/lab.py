@@ -122,7 +122,8 @@ def lab_check(
 ) -> None:
     """Driver self-check per station, then (by default) power-cycle, flash the canary and expect its banner."""
     from jigworks.station.canary import run_canary
-    from jigworks.station.handle import open_station
+    from jigworks.station.drivers.base import DriverError
+    from jigworks.station.handle import _power_up_for_console, open_station
     from jigworks.station.lock import StationBusy, StationLock
 
     h, inv = _inventory(inventory, home)
@@ -137,6 +138,18 @@ def lab_check(
                 handle = open_station(st, open_consoles=False)
                 try:
                     for node in handle.nodes.values():
+                        # A board left off by station teardown has no console port until powered.
+                        try:
+                            _power_up_for_console(node)
+                        except DriverError as e:
+                            res["checks"].append(
+                                {
+                                    "node": node.role,
+                                    "capability": "power",
+                                    "ok": False,
+                                    "message": str(e),
+                                }
+                            )
                         for cap, ok, msg in node.self_check():
                             res["checks"].append(
                                 {"node": node.role, "capability": cap, "ok": ok, "message": msg}

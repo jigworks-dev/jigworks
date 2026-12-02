@@ -558,7 +558,10 @@ class Engine:
                 artifact, build_dir = dep.artifact, dep.build_dir
                 target = target or dep.job.target
                 manifest = self.store.manifest(dep.artifact)
-                files = {rel: str(self.store.path(h)) for rel, h in manifest["files"].items()}
+                laid_out = self.store.materialize(
+                    dep.artifact, self.home.work / "attempts" / f"{js.job_id}-{n}" / "artifact"
+                )
+                files = {rel: str(path) for rel, path in laid_out.items()}
                 qemu_cmd = manifest.get("meta", {}).get("qemu_command")
         variant = test.variants[js.job.variant or ""]
         attempt_dir = self.results.attempt_dir(p.run.run_id, js.job_id, n)

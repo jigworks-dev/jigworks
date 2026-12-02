@@ -75,3 +75,24 @@ class ArtifactStore:
                 if rel.endswith(suffix):
                     return self.path(h)
         return None
+
+    def materialize(self, artifact: str, dest: Path) -> dict[str, Path]:
+        """Lay the artifact's files out under ``dest`` with their original names.
+
+        Stored blobs are named by hash, without extensions, and tools such as nrfutil pick the
+        file format from the extension. Hard links (or copies across filesystems) keep the store
+        untouched: tools that write scratch files next to an image write them in ``dest``.
+        """
+        import os
+
+        out: dict[str, Path] = {}
+        for rel, digest in self.manifest(artifact)["files"].items():
+            target = dest / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                try:
+                    os.link(self.path(digest), target)
+                except OSError:
+                    shutil.copyfile(self.path(digest), target)
+            out[rel] = target
+        return out

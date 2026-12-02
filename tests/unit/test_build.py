@@ -111,3 +111,15 @@ def test_run_build_failure_is_code_failure(tmp_path):
     rec = run_build(make_ctx(tmp_path, plan), build, "qemu_cortex_m3")
     assert rec.status == "failed"
     assert rec.diagnoses[0].code == "build_failed"
+
+
+def test_materialize_keeps_names_and_store_clean(tmp_path):
+    store = ArtifactStore(tmp_path / "artifacts")
+    hexf = tmp_path / "zephyr.hex"
+    hexf.write_text(":00000001FF\n")
+    art, _ = store.put_build({"zephyr/zephyr.hex": hexf})
+    files = store.materialize(art, tmp_path / "attempt" / "artifact")
+    path = files["zephyr/zephyr.hex"]
+    assert path.name == "zephyr.hex" and path.read_text() == ":00000001FF\n"
+    (path.parent / "scratch.json").write_text("{}")  # a flash tool writing next to the image
+    assert not list((tmp_path / "artifacts").rglob("scratch.json"))
