@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from jigworks.home import Home
+from jigworks.home import Config, HealthConfig, Home
 from jigworks.plan.compile import Filters
 from jigworks.records.writer import ResultsTree
 from jigworks.sched.engine import Engine, RunRequest
@@ -13,8 +13,12 @@ from jigworks.station.drivers.fake import FakeBoard
 from tests.conftest import FIXTURES
 
 
-def run(project: Path, home: Home, fake_lab, **kw):
-    engine = Engine(home, inventory=fake_lab)
+def no_idle_canary() -> Config:
+    return Config(health=HealthConfig(canary_idle=None))
+
+
+def run(project: Path, home: Home, fake_lab, config: Config | None = None, **kw):
+    engine = Engine(home, config or no_idle_canary(), inventory=fake_lab)
     events: list[tuple[str, dict]] = []
     engine.listener = lambda k, d: events.append((k, d))
     prepared = engine.prepare(RunRequest(plan_root=project, **kw))
@@ -75,7 +79,7 @@ def test_unplugged_board_is_broken_then_retried_on_sibling(project, home, fake_l
     first = next(r for r in attempts if r.attempt == 1)
     assert first.status == "broken" and first.station_id == "fake-bench/nrf-a"
     assert any(d.kind == "station" for d in first.diagnoses)
-    assert engine.stations.state("fake-bench/nrf-a") == "suspect"
+    assert engine.stations.state("fake-bench/nrf-a") in ("suspect", "quarantined")
     assert FakeBoard("nrf-a").read()["powered"] is False  # port off after teardown
     assert any(k == "job_retry" for k, _ in events)
 

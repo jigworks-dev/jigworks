@@ -35,6 +35,8 @@ _T: dict[tuple[str, str], StationState] = {
     ("leased", "end_lease"): "resetting",
     ("leased", "revoke"): "resetting",
     ("leased", "reset_failed"): "suspect",
+    ("leased", "canary_fail"): "suspect",  # canary before the job, on a station just leased
+    ("leased", "canary_fail_twice"): "quarantined",
     ("resetting", "reset_ok"): "ready",
     ("resetting", "reset_failed"): "suspect",
     ("resetting", "station_diagnosis"): "suspect",

@@ -178,3 +178,72 @@ def lab_check(
     if json_out:
         emit_json("lab.check", results, ok=all_ok)
     raise typer.Exit(0 if all_ok else 1)
+
+
+@lab_app.command("requalify")
+def lab_requalify(
+    station: str,
+    cycles: Annotated[
+        int | None, typer.Option("--cycles", help="Canary cycles that must all pass.")
+    ] = None,
+    inventory: InvOpt = None,
+    home: HomeOpt = None,
+    json_out: JsonOpt = False,
+) -> None:
+    """Return a quarantined (or suspect) station to ready after repeated canary cycles pass."""
+    from jigworks.records.index import Index
+    from jigworks.records.writer import ResultsTree
+    from jigworks.sched.client import DaemonClient
+    from jigworks.sched.daemon import WriterBusy, WriterLock
+    from jigworks.sched.health import HealthKeeper
+    from jigworks.sched.stations import StationBook
+
+    h, inv = _inventory(inventory, home)
+    h.ensure()
+    sid = inv.get(station).qualified_id
+    client = DaemonClient(h)
+    if client.alive():
+        res = client.post(f"/stations/{sid.replace('/', '~')}/requalify", {})
+    else:
+        try:
+            writer = WriterLock(h).acquire("lab requalify")
+        except WriterBusy as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(2) from e
+        try:
+            cfg = h.config()
+            index = Index(h.index_db)
+            book = StationBook(
+                inv,
+                h.locks,
+                ResultsTree(h.results),
+                persist=index.save_station,
+                record_event=index.station_event,
+                initial=index.station_states(),
+            )
+            keeper = HealthKeeper(book, inv, h, cfg.health)
+            if not book.acquire(
+                sid, "requalify", allow_states={"ready", "suspect", "quarantined", "drained"}
+            ):
+                typer.echo(f"{sid} is busy", err=True)
+                raise typer.Exit(2)
+            try:
+                r = keeper.requalify(sid, cycles)
+            finally:
+                book.release(sid)
+            res = {
+                "ok": r.ok,
+                "state": book.state(sid),
+                "cycles": [{"ok": c.ok, "message": c.message} for c in r.cycles],
+            }
+        finally:
+            writer.release()
+    if json_out:
+        emit_json("lab.requalify", res, ok=res["ok"])
+    else:
+        for i, c in enumerate(res.get("cycles", []), 1):
+            typer.echo(f"  cycle {i}: {'ok' if c['ok'] else 'FAILED'}  {c['message']}")
+        typer.echo(
+            f"{sid}: {'requalified, now ' if res['ok'] else 'not requalified, still '}{res.get('state')}"
+        )
+    raise typer.Exit(0 if res["ok"] else 1)

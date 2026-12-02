@@ -22,7 +22,7 @@ class RepoConfig(BaseModel):
 
 class HealthConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    canary_idle: str | int = "30m"
+    canary_idle: str | int | None = "30m"  # null disables canaries before a lease
     ewma_alpha: float = 0.3
     quarantine_threshold: float = 0.5
     quarantine_min_jobs: int = 4

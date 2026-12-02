@@ -31,6 +31,7 @@ class StationInfo:
     last_used: float = 0.0
     last_canary: float = 0.0
     canary_failures: int = 0
+    last_canary_ok: float = 0.0
     owner: str | None = None
     lock: StationLock | None = None
     detail: str = ""
@@ -59,6 +60,7 @@ class StationBook:
         self.q_min_jobs = quarantine_min_jobs
         self._persist = persist
         self._record_event = record_event
+        self.on_state_change: Callable[[str, str, str, str], None] | None = None
         self._lock = threading.RLock()
         self._waiters: dict[str, dict[str, tuple[int, float]]] = {}
         self.info: dict[str, StationInfo] = {}
@@ -171,6 +173,7 @@ class StationBook:
             i.last_canary = time.time()
             if ok:
                 i.canary_failures = 0
+                i.last_canary_ok = time.time()
                 if i.state != "ready":
                     self._set(sid, "canary_pass", None, detail)
             else:
@@ -192,7 +195,7 @@ class StationBook:
     def _set(self, sid: str, event: str, job_id: str | None, detail: str) -> None:
         i = self.info[sid]
         new = transition(i.state, event)
-        if new != i.state or event in ("lease", "canary_fail", "canary_pass"):
+        if new != i.state or event in ("lease", "canary_fail", "canary_pass", "requalify_fail"):
             entry = {
                 "at": iso(),
                 "kind": event,
@@ -201,7 +204,10 @@ class StationBook:
                 "job_id": job_id,
                 "detail": detail,
             }
+            old = i.state
             i.state = new
+            if self.on_state_change is not None and old != new:
+                self.on_state_change(sid, old, new, detail)
             if self.results is not None:
                 self.results.append_station_event(sid, entry)
             if self._record_event is not None:

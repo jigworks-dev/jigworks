@@ -29,6 +29,7 @@ from jigworks.records.models import DiagnosisRecord, JobSummary, Provenance, Run
 from jigworks.records.writer import ResultsTree
 from jigworks.runners.spec import AttemptSpec
 from jigworks.sched.executor import run_attempt
+from jigworks.sched.health import HealthKeeper
 from jigworks.sched.matcher import Candidate, choose, could_match
 from jigworks.sched.stations import StationBook
 from jigworks.station.inventory import Inventory
@@ -43,6 +44,10 @@ PRIORITY_VALUE: dict[str, int] = {
     "nightly": 20,
     "background": 10,
 }
+
+
+# Station-kind diagnoses that a firmware that doesn't boot also produces.
+BOOT_FAILURE_CODES = {"boot_banner_missing", "console_silent"}
 
 
 class RunError(Exception):
@@ -79,6 +84,9 @@ class JobState:
     build_dir: str | None = None
     first_seen_fail: bool = False
     queued_at: float = field(default_factory=time.time)
+    waiting_since: float | None = None
+    boot_failures: list[tuple[str, float]] = field(default_factory=list)  # (station, when)
+    confirming: bool = False
 
     @property
     def done(self) -> bool:
@@ -109,6 +117,7 @@ class Engine:
         index: Any = None,
         listener: Listener | None = None,
         stations: StationBook | None = None,
+        health: HealthKeeper | None = None,
     ):
         self.home = home.ensure()
         self.config = config or Config()
@@ -130,8 +139,12 @@ class Engine:
             initial=index.station_states() if index is not None else None,
         )
         self._cv = threading.Condition()
-        # States a station can leave on its own (e.g. suspect, once a canary runs).
-        self.recoverable_states: tuple[str, ...] = ()
+        # With a health keeper, suspect stations come back (or go to quarantine) on their own.
+        self._own_health = health is None and stations is None and inventory is not None
+        self.health = health or (
+            HealthKeeper(self.stations, inventory, home, h) if self._own_health else None
+        )
+        self.recoverable_states: tuple[str, ...] = ("suspect",) if self.health is not None else ()
         self._cancel = threading.Event()
 
     # ------------------------------------------------------------------ prepare
@@ -229,6 +242,15 @@ class Engine:
             self._cv.notify_all()
 
     def execute(self, p: PreparedRun) -> RunRecord:
+        if self._own_health and self.health is not None:
+            self.health.start()
+        try:
+            return self._execute(p)
+        finally:
+            if self._own_health and self.health is not None:
+                self.health.stop()
+
+    def _execute(self, p: PreparedRun) -> RunRecord:
         run = p.run
         run.outcome = "running"
         run.started_at = iso()
@@ -258,6 +280,9 @@ class Engine:
                 progressed = False
                 for js in pending:
                     if js.status != "queued" or time.monotonic() < js.not_before:
+                        continue
+                    if js.confirming:
+                        self._check_confirm(p, js)
                         continue
                     blocked = self._blocked(p, js)
                     if blocked == "wait":
@@ -337,27 +362,77 @@ class Engine:
             PRIORITY_VALUE.get(p.request.priority, 50),
             js.queued_at,
         )
-        others = [c for c in cands if c.station.qualified_id not in js.excluded_stations]
+        alive = ("ready", "leased", "resetting", *self.recoverable_states)
+        # Prefer stations this job hasn't failed on; fall back to the same station once its
+        # canary has passed if no other matching station can ever free up.
+        others = [
+            c
+            for c in cands
+            if c.station.qualified_id not in js.excluded_stations
+            and self.stations.state(c.station.qualified_id) in alive
+        ]
         pool = others if others else cands
-        # A retry with no other matching station waits for the same station's canary.
-        if not others and js.attempts and js.excluded_stations:
-            pool = cands
         for _ in range(len(pool)):
             c = choose(
                 pool,
                 is_available=self.stations.available,
                 health=self.stations.health,
                 last_used=self.stations.last_used,
-                exclude=js.excluded_stations if others else set(),
             )
             if c is None:
                 break
             if self.stations.acquire(c.station.qualified_id, js.job_id):
+                js.waiting_since = None
                 return c
             pool = [x for x in pool if x is not c]
         if self._unrecoverable(js, cands):
             self._finish(p, js, "broken", reason="no_healthy_station")
+            return None
+        now = time.monotonic()
+        if js.waiting_since is None:
+            js.waiting_since = now
+        elif js.attempts and now - js.waiting_since > js.job.timeout_s:
+            self._finish(p, js, "broken", reason="no healthy station before the job timeout")
         return None
+
+    def _check_confirm(self, p: PreparedRun, js: JobState) -> None:
+        """Two boot failures where every station involved then passed its canary: the image
+        doesn't boot, so it's the code, not the lab (decision D12). Any involved station
+        quarantined instead: the lab."""
+        record = js.attempts[-1]
+        involved = {sid for sid, _ in js.boot_failures}
+        if any(self.stations.state(sid) in ("quarantined", "drained") for sid in involved):
+            js.confirming = False
+            self._finish(
+                p,
+                js,
+                "broken",
+                record=record,
+                reason="boot failures on stations that then failed their canary",
+            )
+            return
+        if all(self.stations.info[sid].last_canary_ok > when for sid, when in js.boot_failures):
+            js.confirming = False
+            record.status = "failed"
+            record.diagnoses.append(
+                DiagnosisRecord(
+                    code="boot_failure_confirmed",
+                    kind="code",
+                    message=f"the image failed to boot {len(js.boot_failures)} times on stations whose canary then passed: {', '.join(sorted(involved))}",
+                )
+            )
+            self.results.write_record(record)
+            self._finish(p, js, "failed", record=record)
+            return
+        if js.waiting_since is not None and time.monotonic() - js.waiting_since > js.job.timeout_s:
+            js.confirming = False
+            self._finish(
+                p,
+                js,
+                "broken",
+                record=record,
+                reason="station canaries did not finish before the job timeout",
+            )
 
     def _unrecoverable(self, js: JobState, cands: list[Candidate]) -> bool:
         """True when no matching station is ready, leased or resetting (so none will free up)."""
@@ -500,6 +575,22 @@ class Engine:
             js.summary.target = spec.target
         self.listener("job_started", {"job": js.job.key, "attempt": n, "station": js.station_id})
         station = self.inventory.get(js.station_id) if (js.station_id and self.inventory) else None
+        if (
+            station is not None
+            and self.health is not None
+            and self.health.needs_canary(station.qualified_id)
+        ):
+            self.listener("canary", {"station": station.qualified_id, "why": "idle"})
+            res = self.health.pre_lease_canary(station.qualified_id)
+            if not res.ok:
+                # The station failed its canary before the job touched it: not the job's attempt.
+                self.stations.release(station.qualified_id)
+                with self._cv:
+                    js.excluded_stations.add(station.qualified_id)
+                    self._requeue(
+                        p, js, f"station {station.qualified_id} failed its canary: {res.message}"
+                    )
+                return
         env = {"JIGWORKS_ARTIFACTS": str(self.home.artifacts)}
         heartbeat: Callable[[], bool] | None = None
         lease_id = None
@@ -531,6 +622,22 @@ class Engine:
             self._after_attempt(p, js, record)
 
     def _after_attempt(self, p: PreparedRun, js: JobState, record: TestRecord) -> None:
+        if record.station_id and any(d.code in BOOT_FAILURE_CODES for d in record.diagnoses):
+            js.boot_failures.append((record.station_id, time.time()))
+        if len(js.boot_failures) >= 2 and self.health is not None:
+            # Wait for the involved stations' canaries before deciding lab vs. code.
+            js.confirming = True
+            js.status = "queued"
+            js.summary.status = "queued"
+            js.waiting_since = time.monotonic()
+            self.listener(
+                "job_retry",
+                {
+                    "job": js.job.key,
+                    "why": "boot failed twice; waiting for station canaries to decide lab vs. code",
+                },
+            )
+            return
         station_diag = any(d.kind == "station" for d in record.diagnoses)
         if record.status == "broken" and station_diag and js.broken_retries_left > 0:
             js.broken_retries_left -= 1

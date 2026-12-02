@@ -26,6 +26,7 @@ from jigworks.records.index import Index
 from jigworks.records.models import RunRecord
 from jigworks.records.writer import ResultsTree
 from jigworks.sched.engine import PRIORITY_VALUE, Engine, RunError, RunRequest
+from jigworks.sched.health import HealthKeeper
 from jigworks.sched.stations import StationBook
 from jigworks.station.inventory import Inventory
 from jigworks.triggers.git import GitError, Mirror
@@ -151,6 +152,7 @@ class Daemon:
         self.running: dict[str, threading.Thread] = {}
         self.engines: dict[str, Engine] = {}
         self.stations: StationBook | None = None
+        self.health: HealthKeeper | None = None
         self._lock = threading.Lock()
         self._server: socketserver.BaseServer | None = None
         self._threads: list[threading.Thread] = []
@@ -174,6 +176,9 @@ class Daemon:
             record_event=self.index.station_event,
             initial=self.index.station_states(),
         )
+        self.health = HealthKeeper(
+            self.stations, self.inventory, self.home, self.config.health
+        ).start()
         self._start_server()
         for target, name in (
             (self._dispatch_loop, "dispatch"),
@@ -190,6 +195,8 @@ class Daemon:
             eng.cancel()
         for t in list(self.running.values()):
             t.join(timeout=60)
+        if self.health is not None:
+            self.health.stop()
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()
@@ -237,6 +244,23 @@ class Daemon:
                 for sid, i in self.stations.info.items()
             },
             "leases": self.index.active_leases(),
+        }
+
+    def requalify(self, station: str) -> dict[str, Any]:
+        assert self.stations is not None and self.health is not None and self.inventory is not None
+        sid = self.inventory.get(station).qualified_id
+        if not self.stations.acquire(
+            sid, "requalify", allow_states={"ready", "suspect", "quarantined", "drained"}
+        ):
+            return {"ok": False, "message": f"{sid} is busy"}
+        try:
+            res = self.health.requalify(sid)
+        finally:
+            self.stations.release(sid)
+        return {
+            "ok": res.ok,
+            "state": self.stations.state(sid),
+            "cycles": [{"ok": c.ok, "message": c.message} for c in res.cycles],
         }
 
     # ------------------------------------------------------------------ loops
@@ -287,6 +311,7 @@ class Daemon:
                 index=self.index,
                 listener=events.add,
                 stations=self.stations if inventory is self.inventory else None,
+                health=self.health if inventory is self.inventory else None,
             )
             self.engines[run_id] = engine
             prepared = engine.prepare(req)
@@ -427,6 +452,8 @@ class Daemon:
                 try:
                     if parts == ["runs"]:
                         return self._send(201, {"run_id": daemon.submit(self._body())})
+                    if len(parts) == 3 and parts[0] == "stations" and parts[2] == "requalify":
+                        return self._send(200, daemon.requalify(parts[1].replace("~", "/")))
                     if parts == ["shutdown"]:
                         self._send(202, {"ok": True})
                         daemon.stop_event.set()
