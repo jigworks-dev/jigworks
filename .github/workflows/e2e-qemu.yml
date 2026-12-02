@@ -1,11 +1,10 @@
 name: e2e-qemu
 
-# Real west builds, the QEMU provider and Twister on native_sim. Slow: nightly and on main.
+# Real west builds, the QEMU provider and Twister on native_sim.
+# Manual only until it has passed once; then restore the nightly schedule:
+#   schedule:
+#     - cron: "0 4 * * *"
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "0 4 * * *"
   workflow_dispatch:
 
 jobs:

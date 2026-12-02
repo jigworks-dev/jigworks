@@ -13,7 +13,9 @@ diagnoses, and tells you whether a failure is **your code** (`failed`) or **the 
 * **Trustworthy signal.** A lab failure never turns a run red on its own.
 
 > **Status: proof of concept.** Zephyr only, single machine, trusted lab (see
-> [docs/security.md](docs/security.md)). The full design is in
+> [docs/security.md](docs/security.md)). Tested so far against fake boards and a fake QEMU only:
+> the hardware drivers (west/nrfutil, esptool, uhubctl, serial) and the example app in
+> `examples/` have not yet been run on real devices or compiled with a Zephyr SDK. The full design is in
 > [docs/jigworks_specification.md](docs/jigworks_specification.md); the build-out plan is in
 > [docs/implementation_plan.md](docs/implementation_plan.md).
 
