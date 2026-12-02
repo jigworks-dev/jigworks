@@ -63,9 +63,14 @@ def ping(t):
 
 @phase
 def maybe_hang(t):
-    import os
+    import os, signal
+    from pathlib import Path
     if os.environ.get("FAKE_HANG"):
         time.sleep(60)
+    marker = os.environ.get("FAKE_DIE_ONCE")
+    if marker and not Path(marker).exists():
+        Path(marker).touch()
+        os.kill(os.getpid(), signal.SIGKILL)
 
 
 @phase(kind="teardown")

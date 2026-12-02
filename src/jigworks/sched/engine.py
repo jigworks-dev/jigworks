@@ -78,6 +78,7 @@ class JobState:
     artifact: str | None = None
     build_dir: str | None = None
     first_seen_fail: bool = False
+    queued_at: float = field(default_factory=time.time)
 
     @property
     def done(self) -> bool:
@@ -330,6 +331,12 @@ class Engine:
                 ),
             )
             return None
+        self.stations.want(
+            js.job_id,
+            [c.station.qualified_id for c in cands],
+            PRIORITY_VALUE.get(p.request.priority, 50),
+            js.queued_at,
+        )
         others = [c for c in cands if c.station.qualified_id not in js.excluded_stations]
         pool = others if others else cands
         # A retry with no other matching station waits for the same station's canary.
@@ -566,6 +573,7 @@ class Engine:
         reason: str | None = None,
         diagnosis: DiagnosisRecord | None = None,
     ) -> None:
+        self.stations.unwant(js.job_id)
         js.status = status
         s = js.summary
         s.status = status  # type: ignore[assignment]
@@ -591,7 +599,7 @@ class Engine:
         self._save_run(p)
         if self.index is not None:
             for rec in js.attempts:
-                self.index.ingest_record(rec)
+                self.index.ingest_record(rec, commit=p.run.commit)
             self.index.upsert_run(p.run)
         self.listener(
             "job_finished",

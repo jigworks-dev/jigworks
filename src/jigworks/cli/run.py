@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import signal
-import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -112,30 +111,49 @@ def run(
                 emit_json("run", outcome)
             raise typer.Exit(_exit_code(outcome.get("outcome")))
 
-    inv = resolve_inventory(
-        inventory, h, req.plan_root if req.plan_root.is_dir() else req.plan_root.parent
-    )
-    index = _open_index(h)
-    engine = Engine(
-        h, config, inv, index=index, listener=(lambda k, d: None) if json_out else human_listener
-    )
+    from jigworks.sched.client import DaemonClient
+    from jigworks.sched.daemon import WriterBusy, WriterLock
+
+    if local and DaemonClient(h).alive():
+        typer.echo("a daemon is running for this home; drop --local to submit to it", err=True)
+        raise typer.Exit(2)
     try:
-        prepared = engine.prepare(req)
-    except RunError as e:
+        writer = WriterLock(h).acquire("jigworks run")
+    except WriterBusy as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
-
-    def on_signal(signum: int, frame: Any) -> None:
-        typer.echo(
-            "\ninterrupted: cancelling queued jobs; running jobs finish their teardown", err=True
-        )
-        engine.cancel()
-
-    old = signal.signal(signal.SIGINT, on_signal)
     try:
-        record = engine.execute(prepared)
+        inv = resolve_inventory(
+            inventory, h, req.plan_root if req.plan_root.is_dir() else req.plan_root.parent
+        )
+        index = _open_index(h)
+        engine = Engine(
+            h,
+            config,
+            inv,
+            index=index,
+            listener=(lambda k, d: None) if json_out else human_listener,
+        )
+        try:
+            prepared = engine.prepare(req)
+        except RunError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(2) from e
+
+        def on_signal(signum: int, frame: Any) -> None:
+            typer.echo(
+                "\ninterrupted: cancelling queued jobs; running jobs finish their teardown",
+                err=True,
+            )
+            engine.cancel()
+
+        old = signal.signal(signal.SIGINT, on_signal)
+        try:
+            record = engine.execute(prepared)
+        finally:
+            signal.signal(signal.SIGINT, old)
     finally:
-        signal.signal(signal.SIGINT, old)
+        writer.release()
     if json_out:
         emit_json("run", record)
     else:
@@ -148,12 +166,6 @@ def _exit_code(outcome: str | None) -> int:
 
 
 def _open_index(h: Home) -> Any:
-    try:
-        from jigworks.records.index import Index  # pyright: ignore[reportMissingImports]
-    except ImportError:
-        return None
+    from jigworks.records.index import Index
+
     return Index(h.index_db)
-
-
-if __name__ == "__main__":  # pragma: no cover
-    sys.exit(0)

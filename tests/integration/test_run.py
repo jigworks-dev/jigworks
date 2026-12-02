@@ -196,3 +196,18 @@ def test_unknown_event(project, home, fake_lab, bad_event):
 
     with pytest.raises(RunError):
         run(project, home, fake_lab, event=bad_event)
+
+
+def test_killed_test_process_is_broken_and_station_torn_down(
+    project, home, fake_lab, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("FAKE_DIE_ONCE", str(tmp_path / "died"))
+    record, _, _ = run(project, home, fake_lab, filters=Filters(kinds=["hardware"]))
+    hw = job(record, "test:smoke:hw")
+    attempts = sorted(
+        (r for r in records(home, record.run_id) if r.job_id == hw.job_id), key=lambda r: r.attempt
+    )
+    first = attempts[0]
+    assert first.status == "broken" and [d.code for d in first.diagnoses] == ["executor_lost"]
+    assert FakeBoard(first.station_id.split("/")[1]).read()["powered"] is False
+    assert hw.status == "passed" and hw.attempts == 2 and attempts[1].station_id != first.station_id

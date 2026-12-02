@@ -60,6 +60,7 @@ class StationBook:
         self._persist = persist
         self._record_event = record_event
         self._lock = threading.RLock()
+        self._waiters: dict[str, dict[str, tuple[int, float]]] = {}
         self.info: dict[str, StationInfo] = {}
         for st in inventory.stations if inventory else []:
             init = (initial or {}).get(st.qualified_id, {})
@@ -87,12 +88,33 @@ class StationBook:
             i = self.info.get(sid)
             return i is not None and i.state in SCHEDULABLE and i.owner is None
 
+    # priority arbitration -----------------------------------------------------------------------
+    def want(self, owner: str, sids: list[str], priority: int, since: float) -> None:
+        """Register a waiting job so higher-priority (then older) jobs get a free station first."""
+        with self._lock:
+            for sid in sids:
+                self._waiters.setdefault(sid, {})[owner] = (priority, -since)
+
+    def unwant(self, owner: str) -> None:
+        with self._lock:
+            for w in self._waiters.values():
+                w.pop(owner, None)
+
+    def _outranked(self, sid: str, owner: str) -> bool:
+        waiters = self._waiters.get(sid, {})
+        mine = waiters.get(owner)
+        if mine is None:
+            return False
+        return any(k > mine for o, k in waiters.items() if o != owner)
+
     # ownership ----------------------------------------------------------------------------------
     def acquire(self, sid: str, owner: str, *, allow_states: set[str] | None = None) -> bool:
-        """Take a station for ``owner`` (a job id): state check plus the per-station OS lock."""
+        """Take a station for ``owner`` (a job id): state, priority and the per-station OS lock."""
         with self._lock:
             i = self.info[sid]
             if i.owner is not None or i.state not in (allow_states or SCHEDULABLE):
+                return False
+            if self._outranked(sid, owner):
                 return False
             lock = StationLock(self.locks_dir, sid)
             try:
@@ -101,6 +123,7 @@ class StationBook:
                 i.detail = str(e)
                 return False
             i.owner, i.lock = owner, lock
+            self.unwant(owner)
             if i.state == "ready":
                 self._set(sid, "lease", owner, f"leased to {owner}")
             return True

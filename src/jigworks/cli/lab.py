@@ -35,7 +35,7 @@ def _inventory(inventory: Path | None, home: Path | None):
 def station_states(h: Home) -> dict[str, dict]:
     """Current state per station from the index, if one exists."""
     try:
-        from jigworks.records.index import Index  # pyright: ignore[reportMissingImports]
+        from jigworks.records.index import Index
     except ImportError:  # pragma: no cover
         return {}
     if not h.index_db.exists():
@@ -84,7 +84,7 @@ def lab_show(
     state = station_states(h).get(st.qualified_id, {})
     events: list[dict] = []
     if h.index_db.exists():
-        from jigworks.records.index import Index  # pyright: ignore[reportMissingImports]
+        from jigworks.records.index import Index
 
         events = Index(h.index_db).station_events(st.qualified_id, limit=20)
     data = {"station": st.model_dump(), "state": state, "events": events}

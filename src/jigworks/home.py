@@ -102,7 +102,17 @@ class Home:
 
     @property
     def socket(self) -> Path:
-        return self.root / "daemon.sock"
+        """The daemon's Unix socket. Unix socket paths are limited to ~104 bytes, so long homes
+        use a short path under /tmp derived from the home path."""
+        path = self.root / "daemon.sock"
+        if len(str(path)) <= 100:
+            return path
+        import hashlib
+
+        return (
+            Path("/tmp")
+            / f"jigworks-{hashlib.sha256(str(self.root).encode()).hexdigest()[:12]}.sock"
+        )
 
     @property
     def config_path(self) -> Path:

@@ -1,0 +1,446 @@
+"""``jigworks daemon``: the queue, scheduler, workers, poller and a local API on a Unix socket.
+
+The daemon is the only writer to the index while it runs (it holds ``writer.lock``); a
+``jigworks run`` while it's up submits to it instead of driving hardware itself.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import logging
+import os
+import socketserver
+import threading
+import time
+import traceback
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from jigworks.home import Config, Home
+from jigworks.plan.compile import Filters
+from jigworks.records.index import Index
+from jigworks.records.models import RunRecord
+from jigworks.records.writer import ResultsTree
+from jigworks.sched.engine import PRIORITY_VALUE, Engine, RunError, RunRequest
+from jigworks.sched.stations import StationBook
+from jigworks.station.inventory import Inventory
+from jigworks.triggers.git import GitError, Mirror
+from jigworks.util.ids import new_id
+from jigworks.util.timefmt import parse_duration
+
+log = logging.getLogger("jigworks.daemon")
+
+
+class WriterBusy(Exception):
+    pass
+
+
+class WriterLock:
+    """Exactly one writer to the index per home: the daemon or a daemon-less ``jigworks run``."""
+
+    def __init__(self, home: Home):
+        self.path = home.root / "writer.lock"
+        self.fd: int | None = None
+
+    def acquire(self, who: str) -> WriterLock:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = os.read(fd, 200).decode(errors="replace").strip()
+            os.close(fd)
+            raise WriterBusy(
+                f"another Jigworks process is writing to this home ({holder or 'unknown'})"
+            ) from None
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{who} pid {os.getpid()}".encode())
+        self.fd = fd
+        return self
+
+    def release(self) -> None:
+        if self.fd is not None:
+            fcntl.flock(self.fd, fcntl.LOCK_UN)
+            os.close(self.fd)
+            self.fd = None
+
+
+@dataclass
+class EventLog:
+    events: list[dict[str, Any]] = field(default_factory=list)
+    done: bool = False
+    cond: threading.Condition = field(default_factory=threading.Condition)
+
+    def add(self, kind: str, data: dict[str, Any]) -> None:
+        with self.cond:
+            self.events.append({"seq": len(self.events), "kind": kind, "data": data})
+            if kind == "run_finished":
+                self.done = True
+            self.cond.notify_all()
+
+    def since(self, after: int, wait: float) -> tuple[list[dict[str, Any]], bool]:
+        deadline = time.monotonic() + wait
+        with self.cond:
+            while len(self.events) <= after and not self.done:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.cond.wait(remaining)
+            return self.events[after:], self.done
+
+
+def request_to_json(req: RunRequest, **extra: Any) -> dict[str, Any]:
+    f = req.filters
+    return {
+        "plan_root": str(req.plan_root) if req.plan_root else None,
+        "event": req.event,
+        "filters": {
+            "tests": f.tests,
+            "variants": f.variants,
+            "kinds": f.kinds,
+            "targets": f.targets,
+            "builds_only": f.builds_only,
+        },
+        "station": req.station,
+        "trigger": req.trigger,
+        "priority": req.priority,
+        "repo": req.repo,
+        "ref": req.ref,
+        "commit": req.commit,
+        **extra,
+    }
+
+
+def request_from_json(d: dict[str, Any], plan_root: Path) -> RunRequest:
+    return RunRequest(
+        plan_root=plan_root,
+        event=d.get("event") or "manual",
+        filters=Filters(**(d.get("filters") or {})),
+        station=d.get("station"),
+        trigger=d.get("trigger") or "api",
+        priority=d.get("priority") or "interactive",
+        repo=d.get("repo"),
+        ref=d.get("ref"),
+        commit=d.get("commit"),
+    )
+
+
+class Daemon:
+    def __init__(
+        self,
+        home: Home,
+        config: Config,
+        inventory: Inventory | None,
+        *,
+        max_runs: int = 4,
+        poll: bool = True,
+    ):
+        self.home = home.ensure()
+        self.config = config
+        self.inventory = inventory
+        self.max_runs = max_runs
+        self.poll_enabled = poll
+        self.index: Index | None = None
+        self.writer = WriterLock(home)
+        self.stop_event = threading.Event()
+        self.logs: dict[str, EventLog] = {}
+        self.running: dict[str, threading.Thread] = {}
+        self.engines: dict[str, Engine] = {}
+        self.stations: StationBook | None = None
+        self._lock = threading.Lock()
+        self._server: socketserver.BaseServer | None = None
+        self._threads: list[threading.Thread] = []
+
+    # ------------------------------------------------------------------ lifecycle
+    def start(self) -> None:
+        self.writer.acquire("daemon")
+        self.index = Index(self.home.index_db)
+        n = self.index.requeue_running()
+        if n:
+            log.info("requeued %d runs left running by a previous daemon", n)
+        h = self.config.health
+        self.stations = StationBook(
+            self.inventory,
+            self.home.locks,
+            ResultsTree(self.home.results),
+            ewma_alpha=h.ewma_alpha,
+            quarantine_threshold=h.quarantine_threshold,
+            quarantine_min_jobs=h.quarantine_min_jobs,
+            persist=self.index.save_station,
+            record_event=self.index.station_event,
+            initial=self.index.station_states(),
+        )
+        self._start_server()
+        for target, name in (
+            (self._dispatch_loop, "dispatch"),
+            (self._lease_sweeper, "leases"),
+            (self._poll_loop, "poller"),
+        ):
+            t = threading.Thread(target=target, name=name, daemon=True)
+            t.start()
+            self._threads.append(t)
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        for eng in list(self.engines.values()):
+            eng.cancel()
+        for t in list(self.running.values()):
+            t.join(timeout=60)
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+        self.home.socket.unlink(missing_ok=True)
+        self.writer.release()
+
+    def serve_forever(self) -> None:
+        self.start()
+        try:
+            while not self.stop_event.wait(0.5):
+                pass
+        finally:
+            self.stop()
+
+    # ------------------------------------------------------------------ API
+    def submit(self, body: dict[str, Any]) -> str:
+        assert self.index is not None
+        run_id = new_id("run")
+        priority = body.get("priority") or "interactive"
+        self.index.enqueue(run_id, PRIORITY_VALUE.get(priority, 50), body)
+        # A placeholder run record so `status` shows it before it starts.
+        ResultsTree(self.home.results).write_run(
+            RunRecord(
+                run_id=run_id,
+                project=body.get("project") or "?",
+                repo=body.get("repo") or body.get("plan_root"),
+                ref=body.get("ref"),
+                event=body.get("event") or "manual",
+                trigger=body.get("trigger") or "api",
+                priority=priority,
+                outcome="queued",
+            )
+        )
+        with self._lock:
+            self.logs[run_id] = EventLog()
+        return run_id
+
+    def status(self) -> dict[str, Any]:
+        assert self.index is not None and self.stations is not None
+        return {
+            "queue": self.index.queue(),
+            "running": sorted(self.running),
+            "stations": {
+                sid: {"state": i.state, "health": round(i.health, 3), "owner": i.owner}
+                for sid, i in self.stations.info.items()
+            },
+            "leases": self.index.active_leases(),
+        }
+
+    # ------------------------------------------------------------------ loops
+    def _dispatch_loop(self) -> None:
+        assert self.index is not None
+        while not self.stop_event.is_set():
+            with self._lock:
+                self.running = {k: t for k, t in self.running.items() if t.is_alive()}
+                free = self.max_runs - len(self.running)
+            if free > 0:
+                claimed = self.index.claim_next()
+                if claimed is not None:
+                    run_id, body = claimed
+                    with self._lock:
+                        self.logs.setdefault(run_id, EventLog())
+                    t = threading.Thread(
+                        target=self._run, args=(run_id, body), name=f"run:{run_id}", daemon=True
+                    )
+                    with self._lock:
+                        self.running[run_id] = t
+                    t.start()
+                    continue
+            self.stop_event.wait(0.2)
+
+    def _run(self, run_id: str, body: dict[str, Any]) -> None:
+        assert self.index is not None
+        events = self.logs[run_id]
+        checkout: Path | None = None
+        mirror: Mirror | None = None
+        try:
+            if body.get("repo") and not body.get("plan_root"):
+                mirror = Mirror(self.home.work / "repos", body["repo"]).fetch()
+                sha = body.get("commit") or mirror.resolve(body.get("ref") or "HEAD")
+                body["commit"] = sha
+                checkout = mirror.checkout(sha, self.home.work / "checkouts" / run_id)
+                plan_root = checkout
+            else:
+                plan_root = Path(body["plan_root"])
+            req = request_from_json(body, plan_root)
+            req.run_id = run_id
+            inventory = self.inventory
+            if body.get("inventory"):
+                inventory = Inventory.load(Path(body["inventory"]))
+            engine = Engine(
+                self.home,
+                self.config,
+                inventory,
+                index=self.index,
+                listener=events.add,
+                stations=self.stations if inventory is self.inventory else None,
+            )
+            self.engines[run_id] = engine
+            prepared = engine.prepare(req)
+            engine.execute(prepared)
+        except (RunError, GitError) as e:
+            self._fail_run(run_id, body, str(e))
+            events.add("error", {"error": str(e)})
+            events.add("run_finished", {"run_id": run_id, "outcome": "error"})
+        except Exception:
+            msg = traceback.format_exc()
+            log.error("run %s crashed: %s", run_id, msg)
+            self._fail_run(run_id, body, msg)
+            events.add("error", {"error": msg})
+            events.add("run_finished", {"run_id": run_id, "outcome": "error"})
+        finally:
+            self.engines.pop(run_id, None)
+            self.index.queue_done(run_id)
+            if mirror is not None and checkout is not None:
+                mirror.remove_checkout(checkout)
+
+    def _fail_run(self, run_id: str, body: dict[str, Any], message: str) -> None:
+        tree = ResultsTree(self.home.results)
+        try:
+            run = tree.read_run(run_id)
+        except FileNotFoundError:
+            run = RunRecord(run_id=run_id, project="?", event=body.get("event") or "manual")
+        run.outcome = "error"
+        run.message = message[-2000:]
+        tree.write_run(run)
+        assert self.index is not None
+        self.index.upsert_run(run)
+
+    def _lease_sweeper(self) -> None:
+        assert self.index is not None
+        while not self.stop_event.wait(5):
+            for lid in self.index.revoke_stale_leases():
+                log.warning("lease %s revoked: no heartbeat", lid)
+
+    def _poll_loop(self) -> None:
+        from jigworks.triggers.poller import poll_repo
+
+        assert self.index is not None
+        next_poll: dict[str, float] = {}
+        while not self.stop_event.wait(1):
+            if not self.poll_enabled:
+                continue
+            for repo in self.config.repos:
+                now = time.monotonic()
+                if now < next_poll.get(repo.url, 0):
+                    continue
+                next_poll[repo.url] = now + parse_duration(repo.poll_interval)
+                seen = self.index.poll_seen(repo.url)
+                idx = self.index
+                try:
+                    triggers = poll_repo(
+                        repo,
+                        self.home.work / "repos",
+                        seen,
+                        lambda ref, sha, u=repo.url, i=idx: i.poll_set(u, ref, sha),
+                        first_poll=not seen,
+                    )
+                except Exception:
+                    log.error("poll %s crashed: %s", repo.url, traceback.format_exc())
+                    continue
+                for t in triggers:
+                    rid = self.submit(
+                        {
+                            "repo": t.repo,
+                            "ref": t.ref,
+                            "commit": t.sha,
+                            "event": t.event,
+                            "trigger": "poller",
+                            "priority": t.priority,
+                        }
+                    )
+                    log.info("%s %s@%s -> run %s (%s)", t.event, t.ref, t.sha[:10], rid, t.priority)
+
+    # ------------------------------------------------------------------ HTTP over a Unix socket
+    def _start_server(self) -> None:
+        daemon = self
+        sock = self.home.socket
+        sock.unlink(missing_ok=True)
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def address_string(self) -> str:
+                return "unix"
+
+            def log_message(self, format: str, *args: Any) -> None:
+                log.debug("api: " + format, *args)
+
+            def _send(self, code: int, obj: Any) -> None:
+                data = json.dumps(obj, default=str).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _body(self) -> dict[str, Any]:
+                n = int(self.headers.get("Content-Length") or 0)
+                return json.loads(self.rfile.read(n) or b"{}")
+
+            def do_GET(self) -> None:
+                url = urlparse(self.path)
+                q = parse_qs(url.query)
+                parts = [p for p in url.path.split("/") if p]
+                try:
+                    if parts == ["status"]:
+                        return self._send(200, daemon.status())
+                    if len(parts) == 2 and parts[0] == "runs":
+                        path = daemon.home.results / "runs" / parts[1] / "run.json"
+                        if not path.exists():
+                            return self._send(404, {"error": "no such run"})
+                        return self._send(200, json.loads(path.read_text()))
+                    if len(parts) == 3 and parts[0] == "runs" and parts[2] == "events":
+                        ev = daemon.logs.get(parts[1])
+                        if ev is None:
+                            return self._send(
+                                404,
+                                {
+                                    "error": "no events for this run (finished before this daemon started?)"
+                                },
+                            )
+                        after = int(q.get("after", ["0"])[0])
+                        wait = min(float(q.get("wait", ["10"])[0]), 30)
+                        items, done = ev.since(after, wait)
+                        return self._send(
+                            200, {"events": items, "next": after + len(items), "done": done}
+                        )
+                    return self._send(404, {"error": "not found"})
+                except Exception as e:
+                    return self._send(500, {"error": str(e)})
+
+            def do_POST(self) -> None:
+                parts = [p for p in urlparse(self.path).path.split("/") if p]
+                try:
+                    if parts == ["runs"]:
+                        return self._send(201, {"run_id": daemon.submit(self._body())})
+                    if parts == ["shutdown"]:
+                        self._send(202, {"ok": True})
+                        daemon.stop_event.set()
+                        return None
+                    return self._send(404, {"error": "not found"})
+                except Exception as e:
+                    return self._send(500, {"error": str(e)})
+
+        class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads = True
+            allow_reuse_address = True
+
+        self._server = Server(str(sock), Handler)
+        os.chmod(sock, 0o600)
+        t = threading.Thread(target=self._server.serve_forever, name="api", daemon=True)
+        t.start()
+        self._threads.append(t)

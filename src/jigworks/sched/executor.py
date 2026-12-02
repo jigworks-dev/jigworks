@@ -138,7 +138,7 @@ def run_attempt(
             record.diagnoses.append(
                 DiagnosisRecord(
                     code="executor_lost",
-                    kind="test",
+                    kind="station",
                     message=f"test process exited {proc.returncode} without a record; see runner.log",
                 )
             )
