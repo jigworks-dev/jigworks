@@ -47,6 +47,5 @@ class PyocdFlash(ToolFlash):
         return f"probe:{self.serial}" if self.serial else None
 
     def self_check(self) -> list[tuple[bool, str]]:
-        return [
-            (shutil.which("pyocd") is not None, "pyocd on PATH (pip install 'jigworks[pyocd]')")
-        ]
+        ok = shutil.which("pyocd") is not None
+        return [(ok, "pyocd on PATH" if ok else "pyocd missing (pip install 'jigworks[pyocd]')")]
