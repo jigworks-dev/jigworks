@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -26,8 +27,17 @@ def publish(repo: Path, run: RunRecord) -> bool:
     """Add (or replace) this commit's note. False when there's no commit to annotate."""
     if not run.commit or not (repo / ".git").exists():
         return False
+    # Notes are commits on refs/notes/jigworks; write them as Jigworks so hosts without a git
+    # identity (CI runners, bench hosts) can still publish.
+    ident = {
+        "GIT_AUTHOR_NAME": "Jigworks",
+        "GIT_AUTHOR_EMAIL": "jigworks@localhost",
+        "GIT_COMMITTER_NAME": "Jigworks",
+        "GIT_COMMITTER_EMAIL": "jigworks@localhost",
+    }
     subprocess.run(
         ["git", "notes", f"--ref={NOTES_REF}", "add", "-f", "-m", summary(run), run.commit],
+        env={**os.environ, **ident},
         cwd=repo,
         check=True,
         capture_output=True,
