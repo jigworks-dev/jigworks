@@ -19,6 +19,7 @@ from jigworks.station.drivers.base import (
     NotSupported,
     default_exec,
 )
+from jigworks.util.tools import tool, which
 
 # Nordic FICR DEVICEID (two 32-bit words) on nRF52 series.
 NRF_FICR_DEVICEID = "0x10000060"
@@ -45,7 +46,7 @@ class WestFlash(ToolFlash):
         hex_file = image.pick(".hex")
         if image.build_dir is not None and image.build_dir.exists():
             argv = [
-                "west",
+                tool("west"),
                 "flash",
                 "-d",
                 str(image.build_dir),
@@ -127,7 +128,7 @@ class WestFlash(ToolFlash):
         return f"probe:{self.serial}" if self.serial else None
 
     def self_check(self) -> list[tuple[bool, str]]:
-        checks = [(shutil.which("west") is not None, "west on PATH")]
+        checks = [(which("west") is not None, "west found")]
         tool = {
             "nrfutil": "nrfutil",
             "jlink": "JLinkExe",

@@ -21,6 +21,7 @@ from jigworks.records.models import (
     TestRecord,
 )
 from jigworks.util.timefmt import iso
+from jigworks.util.tools import tool
 
 
 @dataclass
@@ -41,7 +42,7 @@ def build_command(build: Build, target: str, build_dir: Path, source: Path) -> l
     """``west build`` for the target, or the plan's ``build.command`` (run through the shell)."""
     if build.command is not None:
         return build.command
-    argv = ["west", "build", "-b", target, "-d", str(build_dir), "--pristine", "auto"]
+    argv = [tool("west"), "build", "-b", target, "-d", str(build_dir), "--pristine", "auto"]
     for s in build.snippets:
         argv += ["-S", s]
     argv.append(str(source))

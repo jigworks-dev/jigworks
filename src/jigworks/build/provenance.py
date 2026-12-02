@@ -18,10 +18,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from jigworks.records.models import Provenance
+from jigworks.util.tools import tool
 
 
 def _run(argv: list[str], cwd: Path | None = None, timeout: float = 30) -> str | None:
-    if shutil.which(argv[0]) is None:
+    if shutil.which(argv[0]) is None and not Path(argv[0]).is_file():
         return None
     try:
         out = subprocess.run(
@@ -73,7 +74,7 @@ def find_zephyr_sdk() -> tuple[str | None, Path | None]:
 def tool_versions() -> dict[str, str]:
     versions: dict[str, str] = {}
     for name, argv in {
-        "west": ["west", "--version"],
+        "west": [tool("west"), "--version"],
         "cmake": ["cmake", "--version"],
         "ninja": ["ninja", "--version"],
         "dtc": ["dtc", "--version"],
@@ -100,7 +101,7 @@ def west_workspace(start: Path) -> Path | None:
     for base in bases:
         if not base.exists():
             continue
-        out = _run(["west", "topdir"], cwd=base, timeout=30)
+        out = _run([tool("west"), "topdir"], cwd=base, timeout=30)
         if out:
             return Path(out.strip())
     return None
@@ -108,7 +109,7 @@ def west_workspace(start: Path) -> Path | None:
 
 def west_lock(workspace: Path) -> str | None:
     """``west manifest --freeze`` output, or None when not in a west workspace."""
-    return _run(["west", "manifest", "--freeze"], cwd=workspace, timeout=120)
+    return _run([tool("west"), "manifest", "--freeze"], cwd=workspace, timeout=120)
 
 
 @dataclass

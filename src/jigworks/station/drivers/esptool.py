@@ -8,12 +8,14 @@ import sys
 
 from jigworks.station.drivers._flashcommon import ToolFlash
 from jigworks.station.drivers.base import ActionLog, DriverError, Exec, FlashImage, default_exec
+from jigworks.util.tools import which
 
 
 def esptool_argv() -> list[str]:
     for exe in ("esptool", "esptool.py"):
-        if shutil.which(exe):
-            return [exe]
+        found = which(exe)
+        if found:
+            return [found]
     return [sys.executable, "-m", "esptool"]
 
 

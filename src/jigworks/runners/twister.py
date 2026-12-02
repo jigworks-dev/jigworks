@@ -19,6 +19,7 @@ from jigworks.records.models import CaseRecord, DiagnosisRecord, PhaseRecord, Te
 from jigworks.runners.caseutil import rollup
 from jigworks.runners.spec import AttemptSpec
 from jigworks.util.timefmt import iso
+from jigworks.util.tools import tool
 
 STATUS = {
     "passed": "passed",
@@ -46,7 +47,7 @@ def command(test: Test, platform: str, outdir: Path, plan_root: Path | None = No
                 and not Path(args[i + 1]).is_absolute()
             ):
                 args[i + 1] = str((plan_root / args[i + 1]).resolve())
-    argv = ["west", "twister", *args]
+    argv = [tool("west"), "twister", *args]
     if "-p" not in test.args and "--platform" not in test.args:
         argv += ["-p", platform]
     return [*argv, "--outdir", str(outdir), "--inline-logs", "--no-clean"]

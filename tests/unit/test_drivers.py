@@ -127,8 +127,8 @@ def test_west_flash_with_build_dir(tmp_path):
     hexf = tmp_path / "zephyr.hex"
     image = FlashImage("sha256:x", {"zephyr/zephyr.hex": hexf}, build_dir=tmp_path)
     WestFlash(runner="nrfutil", serial="683", exec_=rec).flash(image)
-    assert rec.calls[0] == [
-        "west",
+    assert rec.calls[0][0].endswith("west")
+    assert rec.calls[0][1:] == [
         "flash",
         "-d",
         str(tmp_path),
