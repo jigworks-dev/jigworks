@@ -35,8 +35,18 @@ STATUS = {
 }
 
 
-def command(test: Test, platform: str, outdir: Path) -> list[str]:
-    argv = ["west", "twister", *test.args]
+def command(test: Test, platform: str, outdir: Path, plan_root: Path | None = None) -> list[str]:
+    """``west twister`` with the test's args; path arguments are made absolute so twister can
+    run from the west workspace."""
+    args = list(test.args)
+    if plan_root is not None:
+        for i, a in enumerate(args[:-1]):
+            if (
+                a in ("-T", "--testsuite-root", "--alt-config-root")
+                and not Path(args[i + 1]).is_absolute()
+            ):
+                args[i + 1] = str((plan_root / args[i + 1]).resolve())
+    argv = ["west", "twister", *args]
     if "-p" not in test.args and "--platform" not in test.args:
         argv += ["-p", platform]
     return [*argv, "--outdir", str(outdir), "--inline-logs", "--no-clean"]
@@ -81,7 +91,11 @@ def run(spec: AttemptSpec, record: TestRecord, store: ArtifactStore | None) -> T
     outdir = Path(spec.work_dir or attempt_dir) / "twister-out"
     log_path = attempt_dir / "attachments" / "twister.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    argv = command(test, spec.target or "native_sim", outdir)
+    from jigworks.build.provenance import west_workspace
+
+    plan_root = Path(spec.plan_root)
+    argv = command(test, spec.target or "native_sim", outdir, plan_root)
+    cwd = west_workspace(plan_root) or plan_root
     phase = PhaseRecord(name="run", started_at=iso())
     record.phases.append(phase)
     record.attachments.append("attachments/twister.log")
@@ -91,7 +105,7 @@ def run(spec: AttemptSpec, record: TestRecord, store: ArtifactStore | None) -> T
         try:
             proc = subprocess.run(
                 argv,
-                cwd=spec.plan_root,
+                cwd=cwd,
                 env={**os.environ, **spec.env},
                 stdout=log,
                 stderr=subprocess.STDOUT,

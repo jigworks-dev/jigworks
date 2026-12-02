@@ -88,6 +88,24 @@ def tool_versions() -> dict[str, str]:
     return versions
 
 
+def west_workspace(start: Path) -> Path | None:
+    """The west workspace to run west in: the one containing ``start``, else ``$ZEPHYR_BASE``'s.
+
+    ``west build`` and ``west twister`` are workspace extension commands, so they fail when run
+    from an app checked out outside the workspace.
+    """
+    bases = [start]
+    if os.environ.get("ZEPHYR_BASE"):
+        bases.append(Path(os.environ["ZEPHYR_BASE"]))
+    for base in bases:
+        if not base.exists():
+            continue
+        out = _run(["west", "topdir"], cwd=base, timeout=30)
+        if out:
+            return Path(out.strip())
+    return None
+
+
 def west_lock(workspace: Path) -> str | None:
     """``west manifest --freeze`` output, or None when not in a west workspace."""
     return _run(["west", "manifest", "--freeze"], cwd=workspace, timeout=120)
@@ -134,7 +152,8 @@ def check_toolchain(spec: str | None, versions: dict[str, str]) -> ToolchainChec
 def collect(repo: Path, toolchain: str | None, manifest: str | None) -> Provenance:
     commit, ref, dirty = git_info(repo)
     versions = tool_versions()
-    lock = west_lock(repo) if manifest is not None or (repo / "west.yml").exists() else None
+    ws = west_workspace(repo)
+    lock = west_lock(ws) if ws is not None else None
     return Provenance(
         commit=commit,
         ref=ref,

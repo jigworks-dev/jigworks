@@ -33,4 +33,4 @@ jobs:
         run: |
           uv sync --group dev
           uv pip install -r ../zephyr/scripts/requirements-base.txt
-          ZEPHYR_BASE=$GITHUB_WORKSPACE/zephyr uv run pytest -m e2e_qemu -v
+          ZEPHYR_BASE=$GITHUB_WORKSPACE/zephyr uv run pytest -m e2e_qemu -v -s

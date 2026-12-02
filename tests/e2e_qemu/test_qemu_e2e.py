@@ -82,4 +82,11 @@ def test_qemu_hello_world(tmp_path: Path):
     engine = Engine(Home.resolve(tmp_path / "home"))
     prepared = engine.prepare(RunRequest(plan_root=proj, filters=Filters()))
     record = engine.execute(prepared)
+    if record.outcome != "passed":
+        # print what the jobs saw: this test runs in CI, where the results tree is gone afterwards
+        for log in sorted((tmp_path / "home" / "results").rglob("attempts/*/attachments/*.log")):
+            print(f"===== {log.relative_to(tmp_path)}")
+            print("\n".join(log.read_text(errors="replace").splitlines()[-80:]))
+        for rec in sorted((tmp_path / "home" / "results").rglob("record.json")):
+            print(f"===== {rec.relative_to(tmp_path)}\n{rec.read_text()[:3000]}")
     assert record.outcome == "passed", [(j.key, j.status, j.reason) for j in record.jobs]

@@ -128,6 +128,11 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
     phase = PhaseRecord(name="build", started_at=started)
     record.phases.append(phase)
 
+    cwd = ctx.plan_root
+    if build.command is None:
+        from jigworks.build.provenance import west_workspace
+
+        cwd = west_workspace(ctx.plan_root) or ctx.plan_root
     shell = isinstance(cmd, str)
     printable = cmd if shell else shlex.join(cmd)
     with log_path.open("w") as log:
@@ -137,7 +142,7 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
             proc = subprocess.run(
                 cmd,
                 shell=shell,
-                cwd=ctx.plan_root,
+                cwd=cwd,
                 env=env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
