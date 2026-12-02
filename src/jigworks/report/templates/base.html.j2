@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · Jigworks</title>
+<style>
+:root {
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e2e2de;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
+  --series-1: #257de0;
+  --good: #0aac23; --warning: #b77d00; --critical: #dc3c3d; --neutral: #8a8a86;
+  --link: #1b64be;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+    --series-1: #338ced;
+    --good: #0aac23; --warning: #fbb315; --critical: #eb6263; --neutral: #9c9c9c;
+    --link: #6aabf1;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
+header { background: var(--surface-1); border-bottom: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 20px; align-items: baseline; flex-wrap: wrap; }
+header .brand { font-weight: 650; }
+header nav a { margin-right: 14px; color: var(--text-secondary); }
+main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 20px; margin: 4px 0 12px; } h2 { font-size: 16px; margin: 24px 0 8px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; overflow-x: auto; }
+.muted { color: var(--text-secondary); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-weight: 600; color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.st { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; white-space: nowrap; }
+.st::before { font-size: 12px; }
+.st-passed { color: var(--good); } .st-passed::before { content: "✓"; }
+.st-failed { color: var(--critical); } .st-failed::before { content: "✕"; }
+.st-broken, .st-incomplete, .st-unknown { color: var(--warning); } .st-broken::before, .st-incomplete::before, .st-unknown::before { content: "⚠"; }
+.st-skipped, .st-queued, .st-running, .st-error { color: var(--neutral); } .st-skipped::before { content: "–"; } .st-running::before { content: "…"; }
+.tag { display: inline-block; border: 1px solid var(--border); border-radius: 10px; padding: 0 7px; font-size: 12px; color: var(--text-secondary); margin: 1px 2px 1px 0; }
+.counts { display: flex; gap: 16px; flex-wrap: wrap; }
+.counts div { min-width: 90px; } .counts b { font-size: 22px; display: block; }
+.strip { display: inline-flex; gap: 2px; vertical-align: middle; }
+.strip a { width: 10px; height: 16px; border-radius: 2px; display: inline-block; background: var(--neutral); }
+.strip .s-passed { background: var(--good); } .strip .s-failed { background: var(--critical); } .strip .s-broken { background: var(--warning); }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; white-space: nowrap; }
+.chart .tip strong { display: block; font-size: 13px; }
+details summary { cursor: pointer; color: var(--text-secondary); }
+pre { white-space: pre-wrap; word-break: break-word; margin: 4px 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Jigworks</span>
+  <nav>
+    <a href="{{ root }}index.html">Runs</a>
+    <a href="{{ root }}tests.html">Tests</a>
+    <a href="{{ root }}stations.html">Stations</a>
+    <a href="{{ root }}trends.html">Size trends</a>
+  </nav>
+  <span class="muted">generated {{ generated }}</span>
+</header>
+<main>
+{% block body %}{% endblock %}
+</main>
+<script>
+// Hover crosshair + tooltip for line charts. Values are also in the table under each chart.
+document.querySelectorAll(".chart[data-points]").forEach(function (el) {
+  var pts = JSON.parse(el.getAttribute("data-points"));
+  var svg = el.querySelector("svg"), tip = el.querySelector(".tip"), hair = el.querySelector(".hair");
+  if (!svg || !pts.length) return;
+  function show(evt) {
+    var r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+    var x = (evt.clientX - r.left) * vb.width / r.width;
+    var best = pts[0];
+    pts.forEach(function (p) { if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p; });
+    hair.setAttribute("x1", best.x); hair.setAttribute("x2", best.x); hair.style.display = "block";
+    tip.textContent = "";
+    var s = document.createElement("strong"); s.textContent = best.label; tip.appendChild(s);
+    var m = document.createElement("span"); m.textContent = best.meta; tip.appendChild(m);
+    tip.style.display = "block";
+    var left = best.x * r.width / vb.width + 12;
+    if (left + tip.offsetWidth > r.width) left = best.x * r.width / vb.width - tip.offsetWidth - 12;
+    tip.style.left = left + "px"; tip.style.top = "8px";
+  }
+  svg.addEventListener("pointermove", show);
+  svg.addEventListener("pointerleave", function () { tip.style.display = "none"; hair.style.display = "none"; });
+});
+</script>
+</body>
+</html>

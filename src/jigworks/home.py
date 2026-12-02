@@ -38,6 +38,18 @@ class WorkerConfig(BaseModel):
     build: int = 1
 
 
+class AdaptersConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    git_notes: bool = False
+
+
+class ReportConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    auto: bool = True  # regenerate after every run
+    out: str | None = None  # default <home>/report
+    history: int = 20
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["1"] = "1"
@@ -45,7 +57,8 @@ class Config(BaseModel):
     repos: list[RepoConfig] = Field(default_factory=list)
     workers: WorkerConfig = Field(default_factory=WorkerConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
-    history_depth: int = 20
+    adapters: AdaptersConfig = Field(default_factory=AdaptersConfig)
+    report: ReportConfig = Field(default_factory=ReportConfig)
     build_cache_size: int = 20
 
 
@@ -113,6 +126,10 @@ class Home:
             Path("/tmp")
             / f"jigworks-{hashlib.sha256(str(self.root).encode()).hexdigest()[:12]}.sock"
         )
+
+    @property
+    def report_dir(self) -> Path:
+        return self.root / "report"
 
     @property
     def config_path(self) -> Path:

@@ -1,5 +1,17 @@
 {
   "$defs": {
+    "AdaptersConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "git_notes": {
+          "default": false,
+          "title": "Git Notes",
+          "type": "boolean"
+        }
+      },
+      "title": "AdaptersConfig",
+      "type": "object"
+    },
     "HealthConfig": {
       "additionalProperties": false,
       "properties": {
@@ -102,6 +114,35 @@
       "title": "RepoConfig",
       "type": "object"
     },
+    "ReportConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "auto": {
+          "default": true,
+          "title": "Auto",
+          "type": "boolean"
+        },
+        "history": {
+          "default": 20,
+          "title": "History",
+          "type": "integer"
+        },
+        "out": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Out"
+        }
+      },
+      "title": "ReportConfig",
+      "type": "object"
+    },
     "WorkerConfig": {
       "additionalProperties": false,
       "properties": {
@@ -129,6 +170,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "adapters": {
+      "$ref": "#/$defs/AdaptersConfig"
+    },
     "build_cache_size": {
       "default": 20,
       "title": "Build Cache Size",
@@ -136,11 +180,6 @@
     },
     "health": {
       "$ref": "#/$defs/HealthConfig"
-    },
-    "history_depth": {
-      "default": 20,
-      "title": "History Depth",
-      "type": "integer"
     },
     "inventory": {
       "anyOf": [
@@ -153,6 +192,9 @@
       ],
       "default": null,
       "title": "Inventory"
+    },
+    "report": {
+      "$ref": "#/$defs/ReportConfig"
     },
     "repos": {
       "items": {

@@ -1,0 +1,27 @@
+{% extends "base.html.j2" %}{% from "macros.html.j2" import status, strip, line_chart %}
+{% block body %}
+<h1>{{ key.label }}</h1>
+<div class="card">
+  <div>History (oldest → newest): {{ strip(history, '../') }}</div>
+  {% if flaky %}<div><span class="tag">flaky</span> <span class="muted">{{ flaky }}</span></div>{% endif %}
+  {% if labels %}<div>{% for k, v in labels.items() %}<span class="tag">{{ k }}: {{ v }}</span>{% endfor %}</div>{% endif %}
+</div>
+{% for c in charts %}<h2>{{ c.title }}</h2><div class="card">{{ line_chart(c) }}</div>{% endfor %}
+{% if latest %}
+<h2>Latest attempt · run <a href="../runs/{{ latest.run_id }}.html" class="mono">{{ latest.run_id }}</a> · attempt {{ latest.attempt }} · {{ status(latest.status) }}</h2>
+<div class="card">
+  <div class="muted">{% if latest.station_id %}station {{ latest.station_id }} · {% endif %}{% if latest.dut_id %}DUT {{ latest.dut_id }} · {% endif %}{{ latest.target or '' }} · {{ latest.duration_ms }} ms{% if latest.artifact %} · <span class="mono">{{ latest.artifact[:19] }}</span>{% endif %}</div>
+  {% if latest.message %}<pre class="mono">{{ latest.message }}</pre>{% endif %}
+  {% if repro %}<div class="muted">Reproduce: <span class="mono">{{ repro }}</span></div>{% endif %}
+</div>
+{% if latest.diagnoses %}<h2>Diagnoses</h2><div class="card"><table><tr><th>Code</th><th>Kind</th><th>Phase</th><th>Message</th></tr>
+{% for d in latest.diagnoses %}<tr><td class="mono">{{ d.code }}</td><td>{{ d.kind }}</td><td>{{ d.phase or '' }}</td><td><pre class="mono">{{ d.message }}</pre></td></tr>{% endfor %}</table></div>{% endif %}
+{% if latest.phases %}<h2>Phases</h2><div class="card"><table><tr><th>Phase</th><th>Result</th><th class="num">ms</th><th>Measurements</th><th>Attachments</th></tr>
+{% for p in latest.phases %}<tr><td>{{ p.name }} <span class="muted">{{ p.kind }}</span></td><td>{{ p.result }}{% if p.message %}<div class="muted">{{ p.message }}</div>{% endif %}</td><td class="num">{{ p.duration_ms }}</td>
+<td>{% for m in p.measurements %}<div>{{ m.name }} = <b>{{ fmt(m) }}</b> {% if m.validators %}<span class="muted">[{{ bounds(m) }}] {{ m.limit_source }}</span>{% endif %} {{ status('passed' if m.outcome == 'pass' else ('failed' if m.outcome == 'fail' else 'skipped')) }}{% if m.is_marginal %} <span class="tag">marginal</span>{% endif %}</div>{% endfor %}</td>
+<td>{% for a in p.attachments %}<div><a href="{{ attach_root }}{{ a }}">{{ a.split('/')[-1] }}</a></div>{% endfor %}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if latest.cases %}<h2>Cases</h2><div class="card"><table><tr><th>Case</th><th>Status</th><th class="num">ms</th><th>Message</th></tr>
+{% for path, c in leaves %}<tr><td class="mono">{{ path }}</td><td>{{ status(c.status or 'skipped') }}</td><td class="num">{{ c.duration_ms }}</td><td class="muted">{{ c.message or '' }}</td></tr>{% endfor %}</table></div>{% endif %}
+<h2>Attachments</h2><div class="card">{% for a in latest.attachments %}<div><a href="{{ attach_root }}{{ a }}">{{ a }}</a></div>{% else %}<span class="muted">none</span>{% endfor %}</div>
+{% endif %}
+{% endblock %}

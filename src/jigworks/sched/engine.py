@@ -754,23 +754,44 @@ class Engine:
         self.results.write_run(p.run)
 
     def _complete(self, p: PreparedRun) -> None:
+        from jigworks.records.gates import evaluate_gates
+
         run = p.run
         run.finished_at = iso()
-        try:
-            from jigworks.records.gates import evaluate_gates  # pyright: ignore[reportMissingImports]
-
-            evaluate_gates(self, p)
-        except ImportError:
-            statuses = {js.status for js in p.jobs.values()}
-            run.outcome = (
-                "failed"
-                if "failed" in statuses
-                else ("incomplete" if "broken" in statuses else "passed")
-            )
+        if self._cancel.is_set() and any(
+            js.summary.reason == "cancelled" for js in p.jobs.values()
+        ):
+            run.message = "cancelled"
+        evaluate_gates(self, p)
         self._save_run(p)
         if self.index is not None:
             self.index.upsert_run(run)
         self.listener("run_finished", {"run_id": run.run_id, "outcome": run.outcome})
+        self._after_run(p)
+
+    def _after_run(self, p: PreparedRun) -> None:
+        """Report and adapters; failures here never change the run's outcome."""
+        if self.config.adapters.git_notes:
+            try:
+                from jigworks.adapters.gitnotes import publish
+
+                publish(p.loaded.root, p.run)
+            except Exception as e:
+                self.listener("error", {"error": f"git notes adapter: {e}"})
+        if self.config.report.auto and self.index is not None:
+            try:
+                from jigworks.report.generate import generate
+
+                generate(
+                    self.home,
+                    self.index,
+                    self.config,
+                    out=Path(self.config.report.out).expanduser()
+                    if self.config.report.out
+                    else None,
+                )
+            except Exception as e:
+                self.listener("error", {"error": f"report: {e}"})
 
 
 def describe_job(js: JobState) -> str:

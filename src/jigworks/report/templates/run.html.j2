@@ -1,0 +1,40 @@
+{% extends "base.html.j2" %}{% from "macros.html.j2" import status, strip %}
+{% block body %}
+<h1>Run <span class="mono">{{ run.run_id }}</span> {{ status(run.outcome) }}</h1>
+<div class="card counts">
+  {% for k in ['passed','failed','broken','skipped'] %}<div><b>{{ counts.get(k, 0) }}</b>{{ status(k) }}</div>{% endfor %}
+  <div><b>{{ run.event }}</b><span class="muted">event · {{ run.trigger }}</span></div>
+  <div><b class="mono">{{ (run.commit or '–')[:10] }}</b><span class="muted">{{ run.ref or '' }}</span></div>
+  <div><b class="mono">{% if run.baseline_run %}<a href="{{ run.baseline_run }}.html">{{ run.baseline_run[-8:] }}</a>{% else %}–{% endif %}</b><span class="muted">baseline</span></div>
+</div>
+{% if run.outcome == 'incomplete' %}<div class="card"><span class="st st-incomplete">lab failure, re-run needed</span> <span class="muted">No gate failed, but some jobs are broken (station, infrastructure or test defect). The code wasn't proven wrong; it wasn't proven right either.</span></div>{% endif %}
+{% if run.message %}<div class="card"><pre class="mono">{{ run.message }}</pre></div>{% endif %}
+
+<h2>Gates</h2>
+<div class="card"><table><tr><th>Gate</th><th>Result</th><th>Details</th></tr>
+{% for g in run.gates %}<tr><td>{{ g.id }}</td><td>{{ status(g.result) }}</td><td>{% for d in g.details %}<div>{{ d }}</div>{% endfor %}{% for n in g.notes %}<div class="muted">{{ n }}</div>{% endfor %}</td></tr>{% endfor %}
+</table></div>
+
+{% if categories %}<h2>Failures by cause</h2>
+<div class="card"><table><tr><th>Cause</th><th class="num">Jobs</th><th>Examples</th></tr>
+{% for c in categories %}<tr><td>{{ c.name }}</td><td class="num">{{ c.jobs|length }}</td><td>{% for j in c.jobs[:4] %}<span class="tag">{{ j }}</span>{% endfor %}</td></tr>{% endfor %}
+</table></div>{% endif %}
+
+{% if sizes %}<h2>Size</h2>
+<div class="card"><table><tr><th>Build</th><th class="num">ROM</th><th class="num">Δ ROM</th><th class="num">RAM</th><th class="num">Δ RAM</th></tr>
+{% for s in sizes %}<tr><td>{{ s.label }}</td><td class="num">{{ s.rom }}</td><td class="num">{{ s.drom }}</td><td class="num">{{ s.ram }}</td><td class="num">{{ s.dram }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+
+<h2>Jobs</h2>
+<div class="card"><table>
+<tr><th>Job</th><th>Status</th><th>Where</th><th>History</th><th>Notes</th></tr>
+{% for j in jobs %}<tr>
+<td>{% if j.page %}<a href="../{{ j.page }}">{{ j.label }}</a>{% else %}{{ j.label }}{% endif %}<div class="muted mono">{{ j.job_id }}</div></td>
+<td>{{ status(j.status) }}</td>
+<td>{% if j.station_page %}<a href="../{{ j.station_page }}">{{ j.station_id }}</a>{% else %}<span class="muted">{{ j.variant_kind or 'build' }}</span>{% endif %}<div class="muted">{{ j.target or '' }}</div></td>
+<td>{{ strip(j.history, '../') }}</td>
+<td>{% if j.novelty %}<span class="tag">{{ j.novelty }}</span>{% endif %}{% if j.flaky %}<span class="tag">flaky</span>{% endif %}{% if j.marginal %}<span class="tag">marginal</span>{% endif %}{% if j.attempts > 1 %}<span class="tag">{{ j.attempts }} attempts</span>{% endif %}
+{% for d in j.diagnoses %}<span class="tag mono">{{ d }}</span>{% endfor %}{% if j.reason and j.status != 'passed' %}<div class="muted">{{ j.reason }}</div>{% endif %}</td>
+</tr>{% endfor %}
+</table></div>
+{% endblock %}

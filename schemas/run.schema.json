@@ -103,6 +103,18 @@
           "title": "Marginal",
           "type": "boolean"
         },
+        "novelty": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Novelty"
+        },
         "reason": {
           "anyOf": [
             {

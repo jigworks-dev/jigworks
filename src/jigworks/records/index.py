@@ -235,6 +235,8 @@ HEARTBEAT_TIMEOUT_S = 60.0
 
 class Index:
     def __init__(self, path: Path | str):
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
         url = "sqlite://" if str(path) == ":memory:" else f"sqlite:///{path}"
         self.path = path
         self.engine: SAEngine = create_engine(
@@ -496,6 +498,88 @@ class Index:
                     q.order_by(attempt_t.c.run_id.desc(), attempt_t.c.n.desc()).limit(limit)
                 )
             ]
+
+    def job_history(
+        self,
+        test_id: str | None,
+        variant: str | None,
+        target: str | None,
+        kind: str = "test",
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Final job statuses for one history key, newest first, with run info."""
+        q = (
+            select(job_t, run_t.c.commit, run_t.c.ref, run_t.c.started_at, run_t.c.event)
+            .join(run_t, run_t.c.id == job_t.c.run_id)
+            .where(job_t.c.kind == kind)
+            .order_by(job_t.c.run_id.desc())
+            .limit(limit)
+        )
+        q = (
+            q.where(job_t.c.test_id == test_id)
+            if kind == "test"
+            else q.where(job_t.c.build_id == test_id)
+        )
+        q = (
+            q.where(job_t.c.variant == variant)
+            if variant is not None
+            else q.where(job_t.c.variant.is_(None))
+        )
+        q = (
+            q.where(job_t.c.target == target)
+            if target is not None
+            else q.where(job_t.c.target.is_(None))
+        )
+        with self.engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(q)]
+
+    def history_keys(self) -> list[dict[str, Any]]:
+        q = select(
+            job_t.c.kind, job_t.c.test_id, job_t.c.build_id, job_t.c.variant, job_t.c.target
+        ).distinct()
+        with self.engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(q)]
+
+    def artifact_sizes(self, build_id: str, target: str, limit: int = 50) -> list[dict[str, Any]]:
+        """ROM/RAM per run for one build target, oldest first."""
+        q = (
+            select(
+                measurement_t.c.run_id,
+                measurement_t.c.name,
+                measurement_t.c.value,
+                run_t.c.commit,
+                run_t.c.ref,
+                run_t.c.started_at,
+            )
+            .join(run_t, run_t.c.id == measurement_t.c.run_id)
+            .join(job_t, job_t.c.id == measurement_t.c.job_id)
+            .where(
+                and_(
+                    job_t.c.kind == "build",
+                    job_t.c.build_id == build_id,
+                    job_t.c.target == target,
+                    measurement_t.c.phase == "build",
+                    measurement_t.c.name.in_(["rom_bytes", "ram_bytes"]),
+                    job_t.c.status == "passed",
+                )
+            )
+            .order_by(measurement_t.c.run_id.desc())
+            .limit(limit * 2)
+        )
+        rows: dict[str, dict[str, Any]] = {}
+        with self.engine.connect() as c:
+            for r in c.execute(q):
+                d = rows.setdefault(
+                    r.run_id,
+                    {
+                        "run_id": r.run_id,
+                        "commit": r.commit,
+                        "ref": r.ref,
+                        "started_at": r.started_at,
+                    },
+                )
+                d[r.name] = r.value
+        return sorted(rows.values(), key=lambda d: d["run_id"])[-limit:]
 
     def diagnoses(self, job_id: str) -> list[dict[str, Any]]:
         with self.engine.connect() as c:

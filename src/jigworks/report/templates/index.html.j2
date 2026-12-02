@@ -1,0 +1,12 @@
+{% extends "base.html.j2" %}{% from "macros.html.j2" import status %}
+{% block body %}
+<h1>Runs</h1>
+<div class="card"><table>
+<tr><th>Run</th><th>Outcome</th><th>Project</th><th>Event</th><th>Ref</th><th>Commit</th><th class="num">Jobs</th><th>Started</th></tr>
+{% for r in runs %}<tr>
+<td class="mono"><a href="runs/{{ r.run_id }}.html">{{ r.run_id }}</a></td><td>{{ status(r.outcome) }}{% if r.override %} <span class="tag">overridden</span>{% endif %}</td>
+<td>{{ r.project }}</td><td>{{ r.event }}</td><td>{{ r.ref or '' }}</td><td class="mono">{{ (r.commit or '')[:10] }}</td>
+<td class="num">{{ r.jobs|length }}</td><td class="muted">{{ r.started_at or '' }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No runs yet.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

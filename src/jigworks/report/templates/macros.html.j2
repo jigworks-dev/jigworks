@@ -1,0 +1,15 @@
+{% macro status(s) %}<span class="st st-{{ s }}">{{ s }}</span>{% endmacro %}
+{% macro strip(items, root) %}<span class="strip" aria-label="history, oldest to newest">{% for h in items %}<a class="s-{{ h.status }}" href="{{ root }}runs/{{ h.run_id }}.html" title="{{ h.status }} · {{ h.run_id }} · {{ (h.commit or '')[:10] }}"></a>{% endfor %}</span>{% endmacro %}
+{% macro line_chart(c) %}
+<div class="chart" data-points='{{ c.points_json }}'>
+  <svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ c.title }}">
+    {% for g in c.grid %}<line x1="{{ c.left }}" x2="{{ c.w - c.right }}" y1="{{ g.y }}" y2="{{ g.y }}" stroke="var(--grid)" stroke-width="1"/>
+    <text x="{{ c.left - 6 }}" y="{{ g.y + 4 }}" text-anchor="end" font-size="11" fill="var(--text-secondary)">{{ g.label }}</text>{% endfor %}
+    <polyline points="{{ c.polyline }}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    {% for p in c.points %}<circle cx="{{ p.x }}" cy="{{ p.y }}" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>{% endfor %}
+    <line class="hair" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.h - c.bottom }}" stroke="var(--text-secondary)" stroke-width="1" style="display:none"/>
+    {% if c.points %}<text x="{{ c.points[-1].x }}" y="{{ c.points[-1].y - 9 }}" text-anchor="end" font-size="11" fill="var(--text-primary)">{{ c.points[-1].label }}</text>{% endif %}
+  </svg>
+  <div class="tip"></div>
+</div>
+{% endmacro %}

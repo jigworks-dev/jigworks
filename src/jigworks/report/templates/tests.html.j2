@@ -1,0 +1,7 @@
+{% extends "base.html.j2" %}{% from "macros.html.j2" import status, strip %}
+{% block body %}
+<h1>Tests</h1>
+<div class="card"><table><tr><th>Test</th><th>Latest</th><th>History</th><th>Notes</th></tr>
+{% for t in tests %}<tr><td><a href="{{ t.page }}">{{ t.label }}</a></td><td>{{ status(t.latest) }}</td><td>{{ strip(t.history, '') }}</td><td>{% if t.flaky %}<span class="tag">flaky</span>{% endif %}{% if t.owner %}<span class="tag">{{ t.owner }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html.j2" %}
+{% block body %}
+<h1>Station {{ s.id }}</h1>
+<div class="card counts"><div><b>{{ s.state }}</b><span class="muted">state</span></div><div><b>{{ '%.2f'|format(s.health) }}</b><span class="muted">health</span></div><div><b>{{ s.jobs_seen }}</b><span class="muted">jobs</span></div></div>
+<h2>Events</h2>
+<div class="card"><table><tr><th>When</th><th>Event</th><th>Job</th><th>Detail</th></tr>
+{% for e in events %}<tr><td class="muted">{{ e.at }}</td><td class="mono">{{ e.kind }}</td><td class="mono">{{ e.job_id or '' }}</td><td>{{ e.detail or '' }}</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

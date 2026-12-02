@@ -1,0 +1,9 @@
+{% extends "base.html.j2" %}{% from "macros.html.j2" import line_chart %}
+{% block body %}
+<h1>Size trends</h1>
+{% for t in trends %}
+<h2>{{ t.label }}</h2>
+<div class="grid2">{% for c in t.charts %}<div class="card"><div class="muted">{{ c.title }}</div>{{ line_chart(c) }}
+<details><summary>Data</summary><table><tr><th>Run</th><th>Commit</th><th class="num">{{ c.metric }}</th></tr>{% for p in c.points %}<tr><td class="mono">{{ p.run_id }}</td><td class="mono">{{ p.commit }}</td><td class="num">{{ p.label }}</td></tr>{% endfor %}</table></details></div>{% endfor %}</div>
+{% else %}<div class="card muted">No successful builds yet.</div>{% endfor %}
+{% endblock %}

@@ -163,6 +163,7 @@ class JobSummary(_Model):
     attempts: int = 0
     reason: str | None = None
     diagnoses: list[str] = Field(default_factory=list)
+    novelty: str | None = None  # failures: new | persistent | new (no baseline)
 
 
 class RunRecord(_Model):
