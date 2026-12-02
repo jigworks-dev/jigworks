@@ -1,0 +1,31 @@
+name: e2e-qemu
+
+# Real west builds, the QEMU provider and Twister on native_sim. Slow: nightly and on main.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: jigworks
+      - name: Set up a Zephyr workspace and SDK
+        uses: zephyrproject-rtos/action-zephyr-setup@v1
+        with:
+          app-path: jigworks
+          manifest-file-name: tests/e2e_qemu/west.yml
+          toolchains: arm-zephyr-eabi
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-arm
+      - uses: astral-sh/setup-uv@v5
+      - working-directory: jigworks
+        run: |
+          uv sync --group dev
+          uv pip install -r ../zephyr/scripts/requirements-base.txt
+          ZEPHYR_BASE=$GITHUB_WORKSPACE/zephyr uv run pytest -m e2e_qemu -v

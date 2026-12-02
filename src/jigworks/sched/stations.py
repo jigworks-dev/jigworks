@@ -1,0 +1,191 @@
+"""Station book: state, health, use and ownership of every station the engine can lease.
+
+State and events are persisted through the index when one is attached; without one they live in
+memory for the duration of a run.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from jigworks.records.models import TestRecord
+from jigworks.records.writer import ResultsTree
+from jigworks.station.inventory import Inventory
+from jigworks.station.lock import StationBusy, StationLock
+from jigworks.station.states import StationState, transition
+from jigworks.util.timefmt import iso
+
+SCHEDULABLE = {"ready"}
+
+
+@dataclass
+class StationInfo:
+    state: StationState = "ready"
+    health: float = 0.0
+    jobs_seen: int = 0
+    last_used: float = 0.0
+    last_canary: float = 0.0
+    canary_failures: int = 0
+    owner: str | None = None
+    lock: StationLock | None = None
+    detail: str = ""
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+class StationBook:
+    def __init__(
+        self,
+        inventory: Inventory | None,
+        locks_dir: Path,
+        results: ResultsTree | None = None,
+        *,
+        ewma_alpha: float = 0.3,
+        quarantine_threshold: float = 0.5,
+        quarantine_min_jobs: int = 4,
+        persist: Callable[[str, StationInfo], None] | None = None,
+        record_event: Callable[[str, str, str | None, str], None] | None = None,
+        initial: dict[str, dict[str, Any]] | None = None,
+    ):
+        self.inventory = inventory
+        self.locks_dir = locks_dir
+        self.results = results
+        self.alpha = ewma_alpha
+        self.q_threshold = quarantine_threshold
+        self.q_min_jobs = quarantine_min_jobs
+        self._persist = persist
+        self._record_event = record_event
+        self._lock = threading.RLock()
+        self.info: dict[str, StationInfo] = {}
+        for st in inventory.stations if inventory else []:
+            init = (initial or {}).get(st.qualified_id, {})
+            self.info[st.qualified_id] = StationInfo(
+                state=init.get("state", "ready"),
+                health=float(init.get("health", 0.0)),
+                jobs_seen=int(init.get("jobs_seen", 0)),
+                last_used=float(init.get("last_used", 0.0)),
+                last_canary=float(init.get("last_canary", 0.0)),
+                canary_failures=int(init.get("canary_failures", 0)),
+            )
+
+    # queries ------------------------------------------------------------------------------------
+    def state(self, sid: str) -> StationState:
+        return self.info[sid].state
+
+    def health(self, sid: str) -> float:
+        return self.info[sid].health
+
+    def last_used(self, sid: str) -> float:
+        return self.info[sid].last_used
+
+    def available(self, sid: str) -> bool:
+        with self._lock:
+            i = self.info.get(sid)
+            return i is not None and i.state in SCHEDULABLE and i.owner is None
+
+    # ownership ----------------------------------------------------------------------------------
+    def acquire(self, sid: str, owner: str, *, allow_states: set[str] | None = None) -> bool:
+        """Take a station for ``owner`` (a job id): state check plus the per-station OS lock."""
+        with self._lock:
+            i = self.info[sid]
+            if i.owner is not None or i.state not in (allow_states or SCHEDULABLE):
+                return False
+            lock = StationLock(self.locks_dir, sid)
+            try:
+                lock.acquire()
+            except StationBusy as e:
+                i.detail = str(e)
+                return False
+            i.owner, i.lock = owner, lock
+            if i.state == "ready":
+                self._set(sid, "lease", owner, f"leased to {owner}")
+            return True
+
+    def release(self, sid: str) -> None:
+        with self._lock:
+            i = self.info[sid]
+            if i.lock is not None:
+                i.lock.release()
+            i.owner, i.lock = None, None
+            i.last_used = time.time()
+            self._save(sid)
+
+    # outcomes -----------------------------------------------------------------------------------
+    def report_job(self, sid: str, record: TestRecord, teardown_ok: bool) -> StationState:
+        """Update health and state after a job's station teardown."""
+        with self._lock:
+            i = self.info[sid]
+            station_diag = any(d.kind == "station" for d in record.diagnoses)
+            i.jobs_seen += 1
+            i.health = self.alpha * (1.0 if station_diag else 0.0) + (1 - self.alpha) * i.health
+            if i.state == "leased":
+                self._set(sid, "end_lease", record.job_id, "teardown running")
+            if not teardown_ok:
+                self._set(sid, "reset_failed", record.job_id, "station teardown failed")
+            elif station_diag:
+                codes = ",".join(sorted({d.code for d in record.diagnoses if d.kind == "station"}))
+                if i.jobs_seen >= self.q_min_jobs and i.health > self.q_threshold:
+                    self._set(
+                        sid,
+                        "health_threshold",
+                        record.job_id,
+                        f"station-diagnosis rate {i.health:.2f}: {codes}",
+                    )
+                else:
+                    self._set(sid, "station_diagnosis", record.job_id, codes)
+            elif i.state == "resetting":
+                self._set(sid, "reset_ok", record.job_id, "")
+            self._save(sid)
+            return i.state
+
+    def report_canary(self, sid: str, ok: bool, detail: str) -> StationState:
+        with self._lock:
+            i = self.info[sid]
+            i.last_canary = time.time()
+            if ok:
+                i.canary_failures = 0
+                if i.state != "ready":
+                    self._set(sid, "canary_pass", None, detail)
+            else:
+                i.canary_failures += 1
+                if i.canary_failures >= 2:
+                    self._set(sid, "canary_fail_twice", None, detail)
+                else:
+                    self._set(sid, "canary_fail", None, detail)
+            self._save(sid)
+            return i.state
+
+    def set_state(self, sid: str, event: str, detail: str = "") -> StationState:
+        with self._lock:
+            self._set(sid, event, None, detail)
+            self._save(sid)
+            return self.info[sid].state
+
+    # internals ----------------------------------------------------------------------------------
+    def _set(self, sid: str, event: str, job_id: str | None, detail: str) -> None:
+        i = self.info[sid]
+        new = transition(i.state, event)
+        if new != i.state or event in ("lease", "canary_fail", "canary_pass"):
+            entry = {
+                "at": iso(),
+                "kind": event,
+                "from": i.state,
+                "to": new,
+                "job_id": job_id,
+                "detail": detail,
+            }
+            i.state = new
+            if self.results is not None:
+                self.results.append_station_event(sid, entry)
+            if self._record_event is not None:
+                self._record_event(
+                    sid, event if new == entry["from"] else f"{event}->{new}", job_id, detail
+                )
+
+    def _save(self, sid: str) -> None:
+        if self._persist is not None:
+            self._persist(sid, self.info[sid])

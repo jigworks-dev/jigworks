@@ -156,6 +156,15 @@ class Inventory(BaseModel):
         raise KeyError(f"no station {station_id!r} in inventory")
 
     @classmethod
+    def load_many(cls, paths: list[Path]) -> Inventory:
+        inv = cls()
+        for p in paths:
+            part = cls.load(p)
+            inv.stations += part.stations
+            inv.sources += part.sources
+        return inv
+
+    @classmethod
     def load(cls, path: Path) -> Inventory:
         files = (
             sorted(path.glob("*.yaml")) + sorted(path.glob("*.yml")) if path.is_dir() else [path]

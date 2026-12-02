@@ -36,3 +36,16 @@ def fake_lab(fake_dir):
     for name in ("nrf-a", "nrf-b"):
         FakeBoard(name).reset(banners={"canaries/": "canary ok"})
     return Inventory.load(FIXTURES / "fake_lab")
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch, fake_lab):
+    from tests.helpers.project import make_project
+
+    root = make_project(tmp_path / "proj")
+    monkeypatch.setenv("JIGWORKS_QEMU_BIN", str(root / "qemu-system-fake"))
+    from jigworks.station.drivers.fake import FakeBoard
+
+    for name in ("nrf-a", "nrf-b"):
+        FakeBoard(name).update(boot_lines=["app ready"], responses={"ping": "pong"})
+    return root

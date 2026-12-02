@@ -1,0 +1,665 @@
+"""The run lifecycle, shared by ``jigworks run`` (in-process) and the daemon.
+
+1. Resolve: load and check the plan, pin the commit, record provenance, check the toolchain.
+2. Compile: plan + event -> job graph.
+3. Build, 4. Run: dispatch every job whose inputs are ready, as slots and stations allow.
+5. Diagnose and retry: ``broken`` + station diagnosis -> another station; ``failed`` -> ``retries``.
+6. Gate, 7. Report (hooks; see ``records/``).
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import traceback
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from jigworks.build import provenance as prov
+from jigworks.build.artifacts import ArtifactStore
+from jigworks.build.runner import BuildContext, prune_build_dirs, run_build
+from jigworks.home import Config, Home
+from jigworks.plan.check import check_plan
+from jigworks.plan.compile import CompileError, Filters, Job, JobGraph, compile_plan
+from jigworks.plan.loader import LoadedPlan, load_plan
+from jigworks.plan.models import Plan
+from jigworks.records.models import DiagnosisRecord, JobSummary, Provenance, RunRecord, TestRecord
+from jigworks.records.writer import ResultsTree
+from jigworks.runners.spec import AttemptSpec
+from jigworks.sched.executor import run_attempt
+from jigworks.sched.matcher import Candidate, choose, could_match
+from jigworks.sched.stations import StationBook
+from jigworks.station.inventory import Inventory
+from jigworks.util.ids import new_id
+from jigworks.util.timefmt import iso
+
+Priority = Literal["release", "interactive", "pr", "nightly", "background"]
+PRIORITY_VALUE: dict[str, int] = {
+    "release": 100,
+    "interactive": 80,
+    "pr": 50,
+    "nightly": 20,
+    "background": 10,
+}
+
+
+class RunError(Exception):
+    pass
+
+
+@dataclass
+class RunRequest:
+    plan_root: Path
+    event: str = "manual"
+    filters: Filters = field(default_factory=Filters)
+    station: str | None = None
+    trigger: str = "manual"
+    priority: Priority = "interactive"
+    repo: str | None = None
+    ref: str | None = None
+    commit: str | None = None
+    run_id: str | None = None
+
+
+@dataclass
+class JobState:
+    job: Job
+    job_id: str
+    summary: JobSummary
+    status: str = "queued"  # queued | running | passed | failed | broken | skipped
+    attempts: list[TestRecord] = field(default_factory=list)
+    excluded_stations: set[str] = field(default_factory=set)
+    retries_left: int = 0
+    broken_retries_left: int = 0
+    not_before: float = 0.0
+    station_id: str | None = None
+    artifact: str | None = None
+    build_dir: str | None = None
+    first_seen_fail: bool = False
+
+    @property
+    def done(self) -> bool:
+        return self.status in ("passed", "failed", "broken", "skipped")
+
+
+@dataclass
+class PreparedRun:
+    request: RunRequest
+    loaded: LoadedPlan
+    plan: Plan
+    graph: JobGraph
+    run: RunRecord
+    provenance: Provenance
+    jobs: dict[str, JobState]
+
+
+Listener = Callable[[str, dict[str, Any]], None]
+
+
+class Engine:
+    def __init__(
+        self,
+        home: Home,
+        config: Config | None = None,
+        inventory: Inventory | None = None,
+        *,
+        index: Any = None,
+        listener: Listener | None = None,
+        stations: StationBook | None = None,
+    ):
+        self.home = home.ensure()
+        self.config = config or Config()
+        self.inventory = inventory
+        self.index = index
+        self.results = ResultsTree(home.results)
+        self.store = ArtifactStore(home.artifacts)
+        self.listener = listener or (lambda kind, data: None)
+        h = self.config.health
+        self.stations = stations or StationBook(
+            inventory,
+            home.locks,
+            self.results,
+            ewma_alpha=h.ewma_alpha,
+            quarantine_threshold=h.quarantine_threshold,
+            quarantine_min_jobs=h.quarantine_min_jobs,
+            persist=getattr(index, "save_station", None),
+            record_event=getattr(index, "station_event", None),
+            initial=index.station_states() if index is not None else None,
+        )
+        self._cv = threading.Condition()
+        # States a station can leave on its own (e.g. suspect, once a canary runs).
+        self.recoverable_states: tuple[str, ...] = ()
+        self._cancel = threading.Event()
+
+    # ------------------------------------------------------------------ prepare
+    def prepare(self, req: RunRequest) -> PreparedRun:
+        lp = load_plan(req.plan_root)
+        if lp.plan is not None:
+            check_plan(lp, self.inventory)
+        errors = [d for d in lp.diagnostics if d.severity == "error"]
+        if errors or lp.plan is None:
+            raise RunError("plan has errors:\n" + "\n".join(str(d) for d in errors))
+        plan = lp.plan
+        try:
+            graph = compile_plan(
+                plan, req.event, self.inventory, req.filters, plan_hash=lp.plan_hash
+            )
+        except CompileError as e:
+            raise RunError(str(e)) from e
+        if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
+            raise RunError(
+                "the selected jobs need hardware but no inventory is configured (--inventory)"
+            )
+
+        provenance = prov.collect(lp.root, plan.defaults.toolchain, plan.defaults.manifest)
+        if any(j.kind == "build" for j in graph.jobs) and any(
+            b.command is None for b in plan.builds
+        ):
+            tc = prov.check_toolchain(plan.defaults.toolchain, provenance.tools)
+            if not tc.ok:
+                raise RunError(f"toolchain check failed: {tc.message}")
+        provenance.build_flags = {b.id: list(b.extra_args) for b in plan.builds}
+
+        run_id = req.run_id or new_id("run")
+        run = RunRecord(
+            run_id=run_id,
+            project=plan.name,
+            repo=req.repo or str(lp.root),
+            commit=req.commit or provenance.commit,
+            ref=req.ref or provenance.ref,
+            event=req.event,
+            trigger=req.trigger,  # type: ignore[arg-type]
+            priority=req.priority,
+            plan_hash=lp.plan_hash,
+            outcome="queued",
+        )
+        jobs: dict[str, JobState] = {}
+        for job in graph.topo_order():
+            jid = new_id("job")
+            summary = JobSummary(
+                job_id=jid,
+                key=job.key,
+                kind=job.kind,
+                test_id=job.test_id,
+                build_id=job.build_id,
+                variant=job.variant,
+                variant_kind=job.variant_kind,
+                target=job.target,
+            )
+            jobs[job.key] = JobState(
+                job=job,
+                job_id=jid,
+                summary=summary,
+                retries_left=job.retries,
+                broken_retries_left=self.config.health.retry_budget,
+            )
+            run.jobs.append(summary)
+        prepared = PreparedRun(req, lp, plan, graph, run, provenance, jobs)
+        self.results.write_run(run)
+        self.results.write_provenance(run_id, provenance)
+        for js in jobs.values():
+            self._write_repro(prepared, js)
+        if self.index is not None:
+            self.index.upsert_run(run)
+        return prepared
+
+    def _write_repro(self, p: PreparedRun, js: JobState) -> None:
+        argv = ["jigworks", "run", "--event", p.run.event]
+        j = js.job
+        if j.kind == "build":
+            argv += ["--builds-only", "--target", j.target or ""]
+        else:
+            argv += ["--test", j.test_id or "", "--variant", j.variant or ""]
+            if j.target:
+                argv += ["--target", j.target]
+        if js.station_id or p.request.station:
+            argv += ["--station", js.station_id or p.request.station or ""]
+        header = f"# commit {p.run.commit or 'unknown'} ({p.run.ref or '-'}); git checkout that commit first"
+        path = self.results.write_repro(p.run.run_id, js.job_id, argv, str(p.loaded.root))
+        text = path.read_text().replace("set -e\n", f"set -e\n{header}\n", 1)
+        path.write_text(text)
+
+    # ------------------------------------------------------------------ execute
+    def cancel(self) -> None:
+        self._cancel.set()
+        with self._cv:
+            self._cv.notify_all()
+
+    def execute(self, p: PreparedRun) -> RunRecord:
+        run = p.run
+        run.outcome = "running"
+        run.started_at = iso()
+        self._save_run(p)
+        self.listener("run_started", {"run_id": run.run_id, "jobs": len(p.jobs)})
+        slots = {
+            "build": max(1, self.config.workers.build),
+            "host": max(1, self.config.workers.host),
+            "emulated": max(1, self.config.workers.emulated),
+        }
+        in_use = {k: 0 for k in slots}
+        threads: list[threading.Thread] = []
+
+        def finished(js: JobState) -> None:
+            with self._cv:
+                self._cv.notify_all()
+
+        while True:
+            with self._cv:
+                if self._cancel.is_set():
+                    for js in p.jobs.values():
+                        if js.status == "queued":
+                            self._finish(p, js, "skipped", reason="cancelled")
+                pending = [js for js in p.jobs.values() if not js.done]
+                if not pending:
+                    break
+                progressed = False
+                for js in pending:
+                    if js.status != "queued" or time.monotonic() < js.not_before:
+                        continue
+                    blocked = self._blocked(p, js)
+                    if blocked == "wait":
+                        continue
+                    if blocked is not None:
+                        self._finish(p, js, "skipped", reason=blocked)
+                        progressed = True
+                        continue
+                    kind = "build" if js.job.kind == "build" else (js.job.variant_kind or "host")
+                    if kind == "hardware":
+                        cand = self._pick_station(p, js)
+                        if cand is None:
+                            continue
+                        js.station_id = cand.station.qualified_id
+                    elif in_use[kind] >= slots[kind]:
+                        continue
+                    else:
+                        in_use[kind] += 1
+                    js.status = "running"
+                    js.summary.status = "running"
+                    if js.station_id:
+                        js.summary.station_id = js.station_id
+                    self._save_run(p)
+                    t = threading.Thread(
+                        target=self._run_job,
+                        args=(p, js, kind, in_use, finished),
+                        daemon=True,
+                        name=js.job.key,
+                    )
+                    threads.append(t)
+                    t.start()
+                    progressed = True
+                if not progressed:
+                    self._cv.wait(timeout=0.5)
+        for t in threads:
+            t.join(timeout=5)
+        self._complete(p)
+        return run
+
+    def _blocked(self, p: PreparedRun, js: JobState) -> str | None:
+        """None if runnable, 'wait' if inputs pending, else a skip reason."""
+        for dep_key in js.job.depends_on:
+            dep = p.jobs.get(dep_key)
+            if dep is None:
+                continue
+            if not dep.done:
+                return "wait"
+            if dep.status != "passed":
+                if dep_key in js.job.needs:
+                    return "needs_not_met"
+                return "build_failed" if dep.job.kind == "build" else "dependency_failed"
+        return None
+
+    def _pick_station(self, p: PreparedRun, js: JobState) -> Candidate | None:
+        assert self.inventory is not None
+        cands = could_match(self.inventory, js.job.requires, js.job.target)
+        if p.request.station:
+            cands = [
+                c for c in cands if p.request.station in (c.station.id, c.station.qualified_id)
+            ]
+        if not cands:
+            self._finish(
+                p,
+                js,
+                "broken",
+                reason="unschedulable",
+                diagnosis=DiagnosisRecord(
+                    code="unschedulable",
+                    kind="station",
+                    message=f"no station in inventory matches {js.job.requires} for target {js.job.target}",
+                ),
+            )
+            return None
+        others = [c for c in cands if c.station.qualified_id not in js.excluded_stations]
+        pool = others if others else cands
+        # A retry with no other matching station waits for the same station's canary.
+        if not others and js.attempts and js.excluded_stations:
+            pool = cands
+        for _ in range(len(pool)):
+            c = choose(
+                pool,
+                is_available=self.stations.available,
+                health=self.stations.health,
+                last_used=self.stations.last_used,
+                exclude=js.excluded_stations if others else set(),
+            )
+            if c is None:
+                break
+            if self.stations.acquire(c.station.qualified_id, js.job_id):
+                return c
+            pool = [x for x in pool if x is not c]
+        if self._unrecoverable(js, cands):
+            self._finish(p, js, "broken", reason="no_healthy_station")
+        return None
+
+    def _unrecoverable(self, js: JobState, cands: list[Candidate]) -> bool:
+        """True when no matching station is ready, leased or resetting (so none will free up)."""
+        waiting = ("ready", "leased", "resetting", *self.recoverable_states)
+        return not any(self.stations.state(c.station.qualified_id) in waiting for c in cands)
+
+    def _run_job(
+        self,
+        p: PreparedRun,
+        js: JobState,
+        kind: str,
+        in_use: dict[str, int],
+        done: Callable[[JobState], None],
+    ) -> None:
+        try:
+            if js.job.kind == "build":
+                self._run_build(p, js)
+            else:
+                self._run_test(p, js)
+        except Exception as e:  # an engine bug must never hang the run
+            self.listener("error", {"job": js.job.key, "error": traceback.format_exc()})
+            with self._cv:
+                self._finish(
+                    p,
+                    js,
+                    "broken",
+                    reason="engine_error",
+                    diagnosis=DiagnosisRecord(code="engine_error", kind="test", message=str(e)),
+                )
+        finally:
+            with self._cv:
+                if kind in in_use:
+                    in_use[kind] -= 1
+            done(js)
+
+    # builds ------------------------------------------------------------------------------------
+    def _run_build(self, p: PreparedRun, js: JobState) -> None:
+        build = p.plan.build_by_id(js.job.build_id or "")
+        assert build is not None and js.job.target is not None
+        n = len(js.attempts) + 1
+        self.listener("job_started", {"job": js.job.key, "attempt": n})
+        ctx = BuildContext(
+            plan=p.plan,
+            plan_root=p.loaded.root,
+            store=self.store,
+            work=self.home.work,
+            run_id=p.run.run_id,
+            job_id=js.job_id,
+            attempt=n,
+            attempt_dir=self.results.attempt_dir(p.run.run_id, js.job_id, n),
+            environment={
+                "toolchain": p.plan.defaults.toolchain or "",
+                **{f"tool.{k}": v for k, v in p.provenance.tools.items()},
+            },
+            timeout_s=js.job.timeout_s,
+        )
+        record = run_build(ctx, build, js.job.target)
+        self.results.write_record(record)
+        with self._cv:
+            js.attempts.append(record)
+            js.artifact = record.artifact
+            js.build_dir = record.environment.get("build_dir")
+            js.summary.artifact = record.artifact
+            self._finish(p, js, record.status, record=record)
+        prune_build_dirs(self.home.work, self.config.build_cache_size)
+
+    # tests -------------------------------------------------------------------------------------
+    def _spec(self, p: PreparedRun, js: JobState, n: int) -> AttemptSpec:
+        test = p.plan.test_by_id(js.job.test_id or "")
+        assert test is not None
+        artifact = build_dir = None
+        files: dict[str, str] = {}
+        qemu_cmd = None
+        target = js.job.target
+        if test.build:
+            dep = next(
+                (
+                    p.jobs[k]
+                    for k in js.job.depends_on
+                    if p.jobs[k].job.kind == "build"
+                    and (target is None or p.jobs[k].job.target == target)
+                ),
+                None,
+            )
+            if dep is None and target is None and js.station_id and self.inventory is not None:
+                device = self.inventory.get(js.station_id).device()
+                dep = next(
+                    (
+                        p.jobs[k]
+                        for k in js.job.depends_on
+                        if p.jobs[k].job.kind == "build"
+                        and p.jobs[k].job.target
+                        and device.target.startswith(p.jobs[k].job.target or "")
+                    ),
+                    None,
+                )
+            if dep is not None and dep.artifact:
+                artifact, build_dir = dep.artifact, dep.build_dir
+                target = target or dep.job.target
+                manifest = self.store.manifest(dep.artifact)
+                files = {rel: str(self.store.path(h)) for rel, h in manifest["files"].items()}
+                qemu_cmd = manifest.get("meta", {}).get("qemu_command")
+        variant = test.variants[js.job.variant or ""]
+        attempt_dir = self.results.attempt_dir(p.run.run_id, js.job_id, n)
+        return AttemptSpec(
+            run_id=p.run.run_id,
+            job_id=js.job_id,
+            job_key=js.job.key,
+            attempt=n,
+            attempt_dir=str(attempt_dir),
+            results_root=str(self.results.root),
+            plan_root=str(p.loaded.root),
+            plan_name=p.plan.name,
+            test=test.model_dump(mode="json"),
+            variant=js.job.variant or "",
+            provider=variant.provider,
+            target=target,
+            artifact=artifact,
+            artifact_files=files,
+            build_dir=build_dir,
+            qemu_command=qemu_cmd,
+            station_id=js.station_id,
+            inventory=list(self.inventory.sources) if self.inventory else [],
+            timeout_s=js.job.timeout_s,
+            env=dict(p.plan.defaults.env),
+            seed=variant.seed,
+            environment={
+                "toolchain": p.plan.defaults.toolchain or "",
+                "lab": js.station_id.split("/")[0]
+                if js.station_id and "/" in js.station_id
+                else None,
+            },
+            work_dir=str(self.home.work / "attempts" / f"{js.job_id}-{n}"),
+        )
+
+    def _run_test(self, p: PreparedRun, js: JobState) -> None:
+        n = len(js.attempts) + 1
+        spec = self._spec(p, js, n)
+        if js.station_id and not js.job.target:
+            js.summary.target = spec.target
+        self.listener("job_started", {"job": js.job.key, "attempt": n, "station": js.station_id})
+        station = self.inventory.get(js.station_id) if (js.station_id and self.inventory) else None
+        env = {"JIGWORKS_ARTIFACTS": str(self.home.artifacts)}
+        heartbeat: Callable[[], bool] | None = None
+        lease_id = None
+        index = self.index
+        if station is not None and index is not None:
+            lease_id = index.grant_lease(
+                js.job_id,
+                [station.qualified_id],
+                owner=f"run {p.run.run_id}",
+                ttl_s=js.job.timeout_s + 120,
+            )
+
+            def beat() -> bool:
+                return index.heartbeat(lease_id)
+
+            heartbeat = beat
+
+        try:
+            result = run_attempt(spec, self.results, station=station, env=env, heartbeat=heartbeat)
+        finally:
+            if lease_id is not None and index is not None:
+                index.end_lease(lease_id)
+        record = result.record
+        if station is not None:
+            self.stations.report_job(station.qualified_id, record, result.teardown_ok)
+            self.stations.release(station.qualified_id)
+        with self._cv:
+            js.attempts.append(record)
+            self._after_attempt(p, js, record)
+
+    def _after_attempt(self, p: PreparedRun, js: JobState, record: TestRecord) -> None:
+        station_diag = any(d.kind == "station" for d in record.diagnoses)
+        if record.status == "broken" and station_diag and js.broken_retries_left > 0:
+            js.broken_retries_left -= 1
+            if js.station_id:
+                js.excluded_stations.add(js.station_id)
+            self._requeue(
+                p,
+                js,
+                f"retry after station failure ({', '.join(d.code for d in record.diagnoses if d.kind == 'station')})",
+            )
+            return
+        if record.status == "failed" and js.retries_left > 0:
+            js.retries_left -= 1
+            js.first_seen_fail = True
+            self._requeue(p, js, "retry after failure (test sets retries)")
+            return
+        flaky = record.status == "passed" and any(a.status == "failed" for a in js.attempts[:-1])
+        if flaky:
+            record.flaky = True
+            self.results.write_record(record)
+        self._finish(p, js, record.status, record=record)
+
+    def _requeue(self, p: PreparedRun, js: JobState, why: str) -> None:
+        js.status = "queued"
+        js.summary.status = "queued"
+        js.summary.attempts = len(js.attempts)
+        js.station_id = None
+        js.not_before = time.monotonic() + 0.1
+        self._save_run(p)
+        self.listener("job_retry", {"job": js.job.key, "why": why})
+        self._cv.notify_all()
+
+    def _finish(
+        self,
+        p: PreparedRun,
+        js: JobState,
+        status: str,
+        *,
+        record: TestRecord | None = None,
+        reason: str | None = None,
+        diagnosis: DiagnosisRecord | None = None,
+    ) -> None:
+        js.status = status
+        s = js.summary
+        s.status = status  # type: ignore[assignment]
+        s.attempts = len(js.attempts)
+        s.reason = reason
+        if record is not None:
+            s.flaky = record.flaky
+            s.marginal = record.marginal
+            s.diagnoses = sorted({d.code for d in record.diagnoses})
+            s.station_id = record.station_id or s.station_id
+            s.target = record.target or s.target
+            s.artifact = record.artifact or s.artifact
+            if reason is None and record.message:
+                s.reason = record.message[:300]
+        elif js.attempts:
+            s.diagnoses = sorted({d.code for d in js.attempts[-1].diagnoses})
+        if diagnosis is not None:
+            s.diagnoses = sorted({*s.diagnoses, diagnosis.code})
+            if record is None and js.job.kind == "test":
+                self._synthetic_record(p, js, status, diagnosis, reason)
+        if record is None and status == "skipped" and js.job.kind == "test":
+            self._synthetic_record(p, js, status, None, reason)
+        self._save_run(p)
+        if self.index is not None:
+            for rec in js.attempts:
+                self.index.ingest_record(rec)
+            self.index.upsert_run(p.run)
+        self.listener(
+            "job_finished",
+            {
+                "job": js.job.key,
+                "status": status,
+                "reason": s.reason,
+                "station": s.station_id,
+                "flaky": s.flaky,
+            },
+        )
+        self._cv.notify_all()
+
+    def _synthetic_record(
+        self,
+        p: PreparedRun,
+        js: JobState,
+        status: str,
+        diagnosis: DiagnosisRecord | None,
+        reason: str | None,
+    ) -> None:
+        """Skipped and unschedulable jobs still get a record, so history and reports see them."""
+        test = p.plan.test_by_id(js.job.test_id or "")
+        rec = TestRecord(
+            test_id=f"{p.plan.name}/{js.job.test_id}",
+            job_id=js.job_id,
+            attempt=1,
+            run_id=p.run.run_id,
+            variant=js.job.variant,
+            provider=js.job.provider,
+            runner=js.job.runner,
+            target=js.job.target,
+            status=status,  # type: ignore[arg-type]
+            started_at=iso(),
+            message=reason,
+            diagnoses=[diagnosis] if diagnosis else [],
+            labels={
+                k: v for k in ("owner", "severity") if test is not None and (v := getattr(test, k))
+            },
+        )
+        self.results.write_record(rec)
+        js.attempts.append(rec)
+
+    def _save_run(self, p: PreparedRun) -> None:
+        self.results.write_run(p.run)
+
+    def _complete(self, p: PreparedRun) -> None:
+        run = p.run
+        run.finished_at = iso()
+        try:
+            from jigworks.records.gates import evaluate_gates  # pyright: ignore[reportMissingImports]
+
+            evaluate_gates(self, p)
+        except ImportError:
+            statuses = {js.status for js in p.jobs.values()}
+            run.outcome = (
+                "failed"
+                if "failed" in statuses
+                else ("incomplete" if "broken" in statuses else "passed")
+            )
+        self._save_run(p)
+        if self.index is not None:
+            self.index.upsert_run(run)
+        self.listener("run_finished", {"run_id": run.run_id, "outcome": run.outcome})
+
+
+def describe_job(js: JobState) -> str:
+    j = js.job
+    if j.kind == "build":
+        return f"build {j.build_id} @ {j.target}"
+    return f"{j.test_id}:{j.variant} @ {js.summary.target or j.target or '?'}"

@@ -1,0 +1,13 @@
+# West manifest for the e2e job: Zephyr only, no modules needed for hello_world and kernel tests.
+manifest:
+  remotes:
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
+  projects:
+    - name: zephyr
+      remote: zephyrproject-rtos
+      revision: v4.2.0
+      import:
+        name-allowlist: [cmsis_6, hal_ti]
+  self:
+    path: jigworks

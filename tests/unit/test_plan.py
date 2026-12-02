@@ -227,3 +227,36 @@ def test_include_local_fragment(tmp_path):
 def test_include_git_ref_rejected(tmp_path):
     lp = load_plan(write_plan(tmp_path, BASE + 'include: ["git+https://x/y.yaml@v1"]\n'))
     assert "unsupported" in codes(lp)
+
+
+def test_check_limits_against_declared_measurements(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "smoke.py").write_text(
+        "from jigworks import Measurement, measures, phase, test, units\n"
+        "@phase\n@measures(Measurement('pair_time').with_unit(units.SECOND))\ndef p(t):\n    t.measure('pair_time', 1)\n"
+        "test = test('smoke', [p])\n"
+    )
+    text = BASE.replace(
+        "    variants:\n      emu",
+        "    limits:\n      pair_time: { max: 2uA }\n      nope: { max: 1s }\n    variants:\n      emu",
+        1,
+    )
+    lp = load_plan(write_plan(tmp_path, text))
+    check_plan(lp)
+    errs = codes(lp)
+    assert "limit_unit" in errs and "limit_undeclared" in errs
+
+
+def test_init_scaffold_checks_clean(tmp_path):
+    from typer.testing import CliRunner
+
+    from jigworks.cli import app
+
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "CMakeLists.txt").write_text("")
+    (tmp_path / "app" / "prj.conf").write_text("")
+    r = CliRunner().invoke(app, ["init", str(tmp_path)])
+    assert r.exit_code == 0, r.output
+    lp = load_plan(tmp_path)
+    check_plan(lp)
+    assert lp.ok, [str(d) for d in lp.diagnostics]

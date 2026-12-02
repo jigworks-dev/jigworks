@@ -1,0 +1,168 @@
+"""The test process: ``python -m jigworks.sched.attempt <spec.json>``.
+
+Runs one attempt of one test job and writes ``record.json``. The parent (executor) owns the lease
+and station teardown; this process owns test phases and test teardown. On SIGTERM (timeout) the
+current phase is interrupted and teardown phases still run.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import socket
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from jigworks.build.artifacts import ArtifactStore
+from jigworks.records.models import DiagnosisRecord, TestRecord
+from jigworks.records.writer import ResultsTree
+from jigworks.runners.spec import AttemptSpec
+from jigworks.station.drivers.base import DriverError
+from jigworks.station.inventory import Inventory
+from jigworks.testkit.runner import TestTimeout
+from jigworks.util.timefmt import iso
+
+_interrupted = False
+
+
+def _on_term(signum: int, frame: Any) -> None:
+    global _interrupted
+    if _interrupted:
+        return  # already unwinding into teardown
+    _interrupted = True
+    raise TestTimeout("the test exceeded its timeout and was stopped")
+
+
+def base_record(spec: AttemptSpec) -> TestRecord:
+    test = spec.test
+    labels = {k: v for k in ("owner", "severity") if (v := test.get(k))}
+    return TestRecord(
+        test_id=f"{spec.plan_name}/{test['id']}",
+        job_id=spec.job_id,
+        attempt=spec.attempt,
+        run_id=spec.run_id,
+        variant=spec.variant,
+        provider=spec.provider,
+        runner=test.get("runner"),
+        seed=spec.seed,
+        target=spec.target,
+        artifact=spec.artifact,
+        station_id=spec.station_id,
+        status="broken",
+        started_at=iso(),
+        labels=labels,
+        environment={**spec.environment, "host": socket.gethostname()},
+    )
+
+
+def execute(spec: AttemptSpec, store: ArtifactStore | None = None) -> TestRecord:
+    t0 = time.monotonic()
+    record = base_record(spec)
+    attempt_dir = Path(spec.attempt_dir)
+    attachments = attempt_dir / "attachments"
+    attachments.mkdir(parents=True, exist_ok=True)
+    runner = spec.test.get("runner", "jigworks")
+    try:
+        if runner == "twister":
+            from jigworks.runners import twister
+
+            record = twister.run(spec, record, store)
+        elif runner == "command":
+            from jigworks.runners import command
+
+            record = command.run(spec, record)
+        elif runner == "jigworks":
+            record = _run_kit(spec, record, attachments)
+        else:
+            record.diagnoses.append(
+                DiagnosisRecord(
+                    code="unsupported_runner",
+                    kind="test",
+                    message=f"runner {runner!r} is not supported",
+                )
+            )
+    except TestTimeout as e:
+        record.status = "failed"
+        record.diagnoses.append(DiagnosisRecord(code="timeout", kind="code", message=str(e)))
+    except Exception as e:  # never die without a record
+        record.status = "broken"
+        record.diagnoses.append(
+            DiagnosisRecord(code="runner_error", kind="test", message=f"{type(e).__name__}: {e}")
+        )
+    record.duration_ms = int((time.monotonic() - t0) * 1000)
+    record.attachments = sorted(set(record.attachments) | _attachment_list(attempt_dir))
+    return record
+
+
+def _attachment_list(attempt_dir: Path) -> set[str]:
+    root = attempt_dir / "attachments"
+    if not root.exists():
+        return set()
+    return {str(p.relative_to(attempt_dir)) for p in root.rglob("*") if p.is_file()}
+
+
+def _run_kit(spec: AttemptSpec, record: TestRecord, attachments: Path) -> TestRecord:
+    from jigworks.runners import jigworks as kit
+
+    handle = None
+    qemu = None
+    try:
+        if spec.provider == "lab":
+            from jigworks.station.handle import open_station
+
+            if not spec.station_id:
+                raise DriverError("no station leased for a lab job", code="bad_config")
+            inv = Inventory.load_many([Path(p) for p in spec.inventory])
+            station = inv.get(spec.station_id)
+            handle = open_station(station, attachments=attachments)
+        elif spec.provider == "qemu":
+            from jigworks.station.providers.qemu import open_qemu
+
+            handle, qemu = open_qemu(
+                spec.target or "",
+                Path(spec.work_dir or spec.attempt_dir) / "qemu",
+                attachments,
+                spec.qemu_command,
+                qemu_bin=os.environ.get("JIGWORKS_QEMU_BIN"),
+            )
+        else:
+            raise DriverError(
+                f"provider {spec.provider!r} can't run the test kit yet", code="not_supported"
+            )
+        record.dut_id = handle.dut.dut_id
+        return kit.run(spec, handle, record)
+    except DriverError as e:
+        from jigworks.testkit.diagnosers import diagnose_exception
+
+        record.status = "broken"
+        record.message = f"could not open {spec.provider} node: {e}"
+        record.diagnoses.append(diagnose_exception(e, "open", "setup", False))
+        return record
+    finally:
+        if handle is not None:
+            handle.close()
+        if qemu is not None:
+            qemu.stop()
+            if not qemu.verify_stopped():
+                record.diagnoses.append(
+                    DiagnosisRecord(
+                        code="sim_cleanup_failed", kind="station", message="QEMU did not stop"
+                    )
+                )
+                record.status = "broken"
+
+
+def main(argv: list[str]) -> int:
+    spec = AttemptSpec.model_validate_json(Path(argv[1]).read_text())
+    signal.signal(signal.SIGTERM, _on_term)
+    store_root = os.environ.get("JIGWORKS_ARTIFACTS")
+    record = execute(spec, ArtifactStore(Path(store_root)) if store_root else None)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    ResultsTree(Path(spec.results_root)).write_record(record)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

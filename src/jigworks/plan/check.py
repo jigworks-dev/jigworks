@@ -38,6 +38,7 @@ def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
                 "no inventory given: lab variants are not expanded per target "
                 "(pass --inventory or set 'inventory' in config.yaml)",
             )
+    check_limits(lp)
     if not any(d.severity == "error" for d in lp.diagnostics):
         for name in _event_names(plan):
             try:
@@ -161,11 +162,11 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                     f"{t.id}:{vname}: provider {v.provider!r} is not supported yet",
                     *loc,
                 )
-            if v.provider == "native_sim" and t.runner != "twister":
+            if v.provider == "native_sim" and t.runner not in ("twister", "command"):
                 lp.diag(
                     "error",
                     "unsupported",
-                    f"{t.id}:{vname}: native_sim supports only the twister runner for now",
+                    f"{t.id}:{vname}: native_sim supports only the twister and command runners for now",
                     *loc,
                 )
             if t.runner == "twister" and v.provider != "native_sim":
@@ -393,3 +394,53 @@ def _check_lab_expansion(lp: LoadedPlan, plan: Plan, inventory: Inventory) -> No
                     "variants",
                     vname,
                 )
+
+
+def check_limits(lp: LoadedPlan) -> None:
+    """Plan limits must name measurements the test declares, in matching units.
+
+    Imports each test-kit entry (test code is trusted in this version).
+    """
+    from jigworks.runners.jigworks import load_entry
+    from jigworks.testkit.measurement import limit_units
+
+    plan = lp.plan
+    if plan is None:
+        return
+    for i, t in enumerate(plan.tests):
+        if not t.limits:
+            continue
+        if t.runner != "jigworks" or not t.entry:
+            continue
+        try:
+            testdef = load_entry(lp.root, t.entry)
+        except Exception as e:
+            lp.diag(
+                "warning",
+                "entry_import",
+                f"test {t.id!r}: can't import {t.entry} to check limits: {e}",
+                "tests",
+                i,
+                "entry",
+            )
+            continue
+        declared = testdef.measurement_decls()
+        for name, limit in t.limits.items():
+            loc = ("tests", i, "limits", name)
+            if name not in declared:
+                lp.diag(
+                    "error",
+                    "limit_undeclared",
+                    f"test {t.id!r}: limit on {name!r}, which the test doesn't declare ({', '.join(sorted(declared)) or 'none'})",
+                    *loc,
+                )
+                continue
+            base = declared[name].unit.base
+            for u in limit_units(limit):
+                if u != base:
+                    lp.diag(
+                        "error",
+                        "limit_unit",
+                        f"test {t.id!r}: limit on {name!r} is in {u} but the measurement is in {base or 'no unit'}",
+                        *loc,
+                    )
