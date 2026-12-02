@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import os
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from jigworks.station.drivers.base import (
+    ActionLog,
+    Console,
+    DeviceGone,
+    DriverError,
+    ExecResult,
+    ExpectTimeout,
+    FlashImage,
+)
+from jigworks.station.drivers.esptool import EsptoolFlash
+from jigworks.station.drivers.fake import FakeBoard, FakeConsole, FakeFlash, FakePower
+from jigworks.station.drivers.serial import SerialConsole
+from jigworks.station.drivers.uhubctl import UhubctlPower
+from jigworks.station.drivers.west import WestFlash
+from jigworks.station.lock import StationBusy, StationLock
+
+
+class Recorder:
+    def __init__(self, *results: ExecResult):
+        self.calls: list[list[str]] = []
+        self.results = list(results) or [ExecResult(0, "")]
+
+    def __call__(self, argv, timeout):
+        self.calls.append(list(argv))
+        return self.results.pop(0) if len(self.results) > 1 else self.results[0]
+
+
+# --- console engine ------------------------------------------------------------------------------
+
+
+class FeedConsole(Console):
+    def _write(self, data: bytes) -> None:
+        self._feed(b"echo:" + data)
+
+
+def test_expect_matches_across_chunks_and_advances(tmp_path):
+    c = FeedConsole(log_path=tmp_path / "console.log").open()
+    c._feed(b"*** Boot")
+    c._feed(b"ing Zephyr ***\nready\n")
+    assert c.expect(r"\*\*\* Booting Zephyr", timeout=1)
+    assert c.expect("ready", timeout=1)
+    with pytest.raises(ExpectTimeout) as e:
+        c.expect("ready", timeout=0.1)  # already consumed
+    assert e.value.received_any
+    c.send("hi")
+    assert c.expect("echo:hi", timeout=1)
+    c.close()
+    log = (tmp_path / "console.log").read_text()
+    assert log.startswith("[20") and "ready" in log
+
+
+def test_expect_reports_silence():
+    c = FeedConsole().open()
+    with pytest.raises(ExpectTimeout) as e:
+        c.expect("x", timeout=0.1)
+    assert not e.value.received_any and "no output" in str(e.value)
+
+
+def test_expect_wakes_on_feed_from_thread():
+    c = FeedConsole().open()
+    threading.Timer(0.1, lambda: c._feed(b"late\n")).start()
+    t0 = time.monotonic()
+    c.expect("late", timeout=5)
+    assert time.monotonic() - t0 < 2
+
+
+def test_gone_raises_device_gone():
+    c = FeedConsole().open()
+    c._set_gone(DeviceGone("unplugged"))
+    with pytest.raises(DeviceGone):
+        c.expect("x", timeout=5)
+
+
+def test_serial_console_over_pty(tmp_path):
+    master, slave = os.openpty()
+    port = os.ttyname(slave)
+    c = SerialConsole(port, 115200, log_path=tmp_path / "serial.log").open()
+    try:
+        os.write(master, b"*** Booting Zephyr OS ***\r\n")
+        c.expect("Booting Zephyr", timeout=2)
+        c.send(b"ping\n")
+        assert os.read(master, 100).startswith(b"ping")
+    finally:
+        c.close()
+        os.close(master)
+        os.close(slave)
+
+
+def test_serial_missing_port_is_device_gone():
+    with pytest.raises(DeviceGone):
+        SerialConsole("/dev/does-not-exist").open()
+
+
+# --- tool-wrapping drivers -----------------------------------------------------------------------
+
+
+def test_uhubctl_commands_and_verification():
+    rec = Recorder(
+        ExecResult(
+            0,
+            "Current status\n  Port 3: 0503 power\nSent power off request\nNew status\n  Port 3: 0000 off\n",
+        )
+    )
+    p = UhubctlPower("1-1", 3, exec_=rec)
+    p.off()
+    assert rec.calls[0] == ["uhubctl", "-l", "1-1", "-p", "3", "-a", "off"]
+    rec2 = Recorder(ExecResult(0, "New status\n  Port 3: 0503 power\n"))
+    with pytest.raises(DriverError, match="still on"):
+        UhubctlPower("1-1", 3, exec_=rec2).off()
+    with pytest.raises(DriverError) as e:
+        UhubctlPower("1-1", 3, exec_=Recorder(ExecResult(1, "No compatible devices detected"))).on()
+    assert e.value.code == "power_failed"
+
+
+def test_west_flash_with_build_dir(tmp_path):
+    rec = Recorder()
+    hexf = tmp_path / "zephyr.hex"
+    image = FlashImage("sha256:x", {"zephyr/zephyr.hex": hexf}, build_dir=tmp_path)
+    WestFlash(runner="nrfutil", serial="683", exec_=rec).flash(image)
+    assert rec.calls[0] == [
+        "west",
+        "flash",
+        "-d",
+        str(tmp_path),
+        "--skip-rebuild",
+        "-r",
+        "nrfutil",
+        "--dev-id",
+        "683",
+        "--hex-file",
+        str(hexf),
+    ]
+
+
+def test_west_flash_direct_without_build_dir(tmp_path):
+    rec = Recorder()
+    WestFlash(runner="nrfutil", serial="683", exec_=rec).flash(
+        FlashImage.from_file(tmp_path / "c.hex")
+    )
+    assert rec.calls[0][:3] == ["nrfutil", "device", "program"]
+    assert rec.calls[0][-2:] == ["--serial-number", "683"]
+
+
+def test_flash_failure_classification(tmp_path):
+    image = FlashImage.from_file(tmp_path / "c.hex")
+    with pytest.raises(DeviceGone):
+        WestFlash(serial="1", exec_=Recorder(ExecResult(1, "Error: No J-Link found"))).flash(image)
+    with pytest.raises(DriverError) as e:
+        WestFlash(serial="1", exec_=Recorder(ExecResult(1, "verify mismatch at 0x1000"))).flash(
+            image
+        )
+    assert e.value.code == "flash_failed" and not isinstance(e.value, DeviceGone)
+
+
+def test_esptool_flash_and_device_id(tmp_path):
+    rec = Recorder(ExecResult(0, "Chip is ESP32-S3\nMAC: 7c:df:a1:00:11:22\n"))
+    drv = EsptoolFlash(port="/dev/ttyUSB0", exec_=rec)
+    drv.flash(FlashImage("a", {"zephyr/zephyr.bin": tmp_path / "zephyr.bin"}))
+    assert "write_flash" in rec.calls[0] and rec.calls[0][-2:] == [
+        "0x0",
+        str(tmp_path / "zephyr.bin"),
+    ]
+    assert drv.device_id() == "efuse_mac:7c:df:a1:00:11:22"
+
+
+def test_actions_are_logged(tmp_path):
+    log = ActionLog(path=tmp_path / "actions.log")
+    UhubctlPower(
+        "1-1", 3, actions=log, exec_=Recorder(ExecResult(0, "  Port 3: 0503 power\n"))
+    ).on()
+    assert "uhubctl.on ok" in (tmp_path / "actions.log").read_text()
+
+
+# --- fakes ---------------------------------------------------------------------------------------
+
+
+def test_fake_board_boots_and_answers(fake_dir, tmp_path):
+    FakeBoard("b").reset(responses={"ping": "pong"})
+    con = FakeConsole(board="b").open()
+    FakePower(board="b").cycle()
+    FakeFlash(board="b").flash(FlashImage.from_file(tmp_path / "app.hex"))
+    con.expect("Booting Zephyr", timeout=2)
+    con.send("ping\n")
+    con.expect("pong", timeout=2)
+    con.close()
+
+
+def test_fake_faults(fake_dir, tmp_path):
+    board = FakeBoard("b")
+    board.reset(flash_failures=1)
+    flash = FakeFlash(board="b")
+    with pytest.raises(DriverError) as e:
+        flash.flash(FlashImage.from_file(tmp_path / "a.hex"))
+    assert e.value.code == "flash_failed"
+    flash.flash(FlashImage.from_file(tmp_path / "a.hex"))  # second try works
+
+    con = FakeConsole(board="b").open()
+    board.update(plugged=False)
+    with pytest.raises(DeviceGone):
+        con.expect("never", timeout=2)
+    with pytest.raises(DeviceGone):
+        flash.reset()
+    FakePower(board="b").off()  # the hub still switches an unplugged port
+    assert board.read()["powered"] is False
+
+
+# --- lock ----------------------------------------------------------------------------------------
+
+
+def test_station_lock_is_exclusive(tmp_path):
+    with StationLock(tmp_path, "lab/a"), pytest.raises(StationBusy, match="pid"):
+        StationLock(tmp_path, "lab/a").acquire()
+    StationLock(tmp_path, "lab/a").acquire().release()
+
+
+def test_station_lock_across_processes(tmp_path):
+    import subprocess
+    import sys
+
+    code = (
+        "import sys,time; sys.path.insert(0, {!r});"
+        "from jigworks.station.lock import StationLock;"
+        "l=StationLock(__import__('pathlib').Path({!r}),'x').acquire(); print('held',flush=True); time.sleep(5)"
+    ).format(str(Path(__file__).parents[2] / "src"), str(tmp_path))
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout.readline().strip() == "held"
+        with pytest.raises(StationBusy):
+            StationLock(tmp_path, "x").acquire()
+    finally:
+        p.kill()
+        p.wait()
+    StationLock(tmp_path, "x").acquire().release()

@@ -5,7 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from jigworks.plan.selectors import Selector
 from jigworks.util.yamlio import LoadedYaml, YamlError, load_yaml
@@ -76,6 +84,12 @@ class Station(_Model):
     devices: list[Device]
     instruments: list[Instrument] = Field(default_factory=list)
     lab: str = ""  # filled from the file's ``lab``
+    _source: Path | None = PrivateAttr(default=None)
+
+    @property
+    def source_dir(self) -> Path:
+        """Directory of the inventory file that declared this station (canary paths are relative)."""
+        return self._source.parent if self._source else Path.cwd()
 
     @field_validator("labels", mode="before")
     @classmethod
@@ -164,6 +178,7 @@ class Inventory(BaseModel):
                 continue
             for s in parsed.stations:
                 s.lab = parsed.lab
+                s._source = f
                 inv.stations.append(s)
             inv.sources.append(str(f))
         ids = [s.qualified_id for s in inv.stations]

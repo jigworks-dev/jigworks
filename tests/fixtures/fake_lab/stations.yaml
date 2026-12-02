@@ -1,0 +1,19 @@
+lab: fake-bench
+
+stations:
+  - id: nrf-a
+    labels: { board: nrf52840dk, rev: "B", radio: ble }
+    canary: { image: canaries/nrf52840dk.hex, expect: "canary ok", timeout: 5s }
+    devices:
+      - target: nrf52840dk/nrf52840
+        flash: { driver: fake, board: nrf-a }
+        console: { driver: fake, board: nrf-a }
+        power: { driver: fake, board: nrf-a }
+  - id: nrf-b
+    labels: { board: nrf52840dk, rev: "B", radio: ble }
+    canary: { image: canaries/nrf52840dk.hex, expect: "canary ok", timeout: 5s }
+    devices:
+      - target: nrf52840dk/nrf52840
+        flash: { driver: fake, board: nrf-b }
+        console: { driver: fake, board: nrf-b }
+        power: { driver: fake, board: nrf-b }

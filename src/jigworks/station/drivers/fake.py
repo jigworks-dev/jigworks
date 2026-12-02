@@ -1,0 +1,262 @@
+"""Fake drivers: a scriptable board for Jigworks's own tests and for driver authors.
+
+A fake board's state lives in a JSON file so that every process touching it (the CLI, the
+daemon, a test attempt's subprocess, the test itself) sees the same board. Inventory example::
+
+    devices:
+      - target: nrf52840dk/nrf52840
+        flash:   { driver: fake, board: nrf-a }
+        console: { driver: fake, board: nrf-a }
+        power:   { driver: fake, board: nrf-a }
+
+State dir: the ``state_dir`` setting, else ``$JIGWORKS_FAKE_DIR``, else ``<tmp>/jigworks-fake``.
+
+State fields (all optional): ``plugged`` (false = unplugged), ``flash_failures`` (fail the next N
+flashes), ``console_silent``, ``unplug_after_calls`` (unplug after N driver calls), ``banner``,
+``banners`` ({image-name substring: banner}), ``boot_lines``, ``responses`` ({regex: reply}),
+``device_id``.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import tempfile
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from jigworks.station.drivers.base import (
+    ActionLog,
+    Console,
+    DeviceGone,
+    DriverError,
+    FlashImage,
+)
+
+DEFAULT_BANNER = "*** Booting Zephyr OS build fake ***"
+
+
+def state_dir(setting: str | None = None) -> Path:
+    if setting:
+        return Path(setting)
+    env = os.environ.get("JIGWORKS_FAKE_DIR")
+    return Path(env) if env else Path(tempfile.gettempdir()) / "jigworks-fake"
+
+
+class FakeBoard:
+    """Read-modify-write access to one fake board's JSON state, safe across processes."""
+
+    def __init__(self, name: str, directory: str | Path | None = None):
+        self.name = name
+        self.dir = state_dir(str(directory) if directory else None)
+        self.path = self.dir / f"{name}.json"
+
+    @contextmanager
+    def _locked(self):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        with (self.dir / f"{self.name}.lock").open("w") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lf, fcntl.LOCK_UN)
+
+    def read(self) -> dict[str, Any]:
+        try:
+            return json.loads(self.path.read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+
+    def update(self, **changes: Any) -> dict[str, Any]:
+        with self._locked():
+            state = self.read()
+            state.update(changes)
+            self.path.write_text(json.dumps(state))
+            return state
+
+    def reset(self, **initial: Any) -> None:
+        with self._locked():
+            self.path.write_text(json.dumps(initial))
+
+    def call(self, what: str) -> dict[str, Any]:
+        """Count a driver call, apply ``unplug_after_calls``; return the state."""
+        with self._locked():
+            state = self.read()
+            state["calls"] = state.get("calls", 0) + 1
+            state.setdefault("log", []).append(what)
+            limit = state.get("unplug_after_calls")
+            if limit is not None and state["calls"] > int(limit):
+                state["plugged"] = False
+            self.path.write_text(json.dumps(state))
+            return state
+
+    def boot(self) -> None:
+        with self._locked():
+            state = self.read()
+            state["boot_count"] = state.get("boot_count", 0) + 1
+            self.path.write_text(json.dumps(state))
+
+
+def _plugged(state: dict[str, Any]) -> bool:
+    return state.get("plugged", True) is not False
+
+
+class FakePower:
+    name = "fake"
+
+    def __init__(
+        self,
+        board: str = "fake",
+        state_dir: str | None = None,
+        actions: ActionLog | None = None,
+        **_: Any,
+    ):
+        self.board = FakeBoard(board, state_dir)
+        self.actions = actions or ActionLog()
+
+    def on(self) -> None:
+        with self.actions.track(self.name, "on", self.board.name):
+            state = self.board.call("power.on")
+            self.board.update(powered=True)
+            if _plugged(state):
+                self.board.boot()
+
+    def off(self) -> None:
+        with self.actions.track(self.name, "off", self.board.name):
+            self.board.call("power.off")
+            self.board.update(powered=False)
+
+    def cycle(self) -> None:
+        with self.actions.track(self.name, "cycle", self.board.name):
+            state = self.board.call("power.cycle")
+            self.board.update(powered=True)
+            if _plugged(state):
+                self.board.boot()
+
+    def self_check(self) -> list[tuple[bool, str]]:
+        return [(True, f"fake power ({self.board.name})")]
+
+
+class FakeFlash:
+    name = "fake"
+
+    def __init__(
+        self,
+        board: str = "fake",
+        state_dir: str | None = None,
+        actions: ActionLog | None = None,
+        **_: Any,
+    ):
+        self.board = FakeBoard(board, state_dir)
+        self.actions = actions or ActionLog()
+
+    def _check(self, what: str) -> dict[str, Any]:
+        state = self.board.call(what)
+        if not _plugged(state):
+            raise DeviceGone(f"fake board {self.board.name} is unplugged")
+        return state
+
+    def flash(self, image: FlashImage) -> None:
+        names = ",".join(sorted(str(p) for p in image.files.values())) or "?"
+        with self.actions.track(self.name, "flash", names):
+            state = self._check("flash")
+            failures = int(state.get("flash_failures", 0))
+            if failures > 0:
+                self.board.update(flash_failures=failures - 1)
+                raise DriverError("fake flash: verify failed", code="flash_failed")
+            self.board.update(image=names, artifact=image.artifact)
+            if state.get("powered", True):
+                self.board.boot()
+
+    def erase(self) -> None:
+        with self.actions.track(self.name, "erase", self.board.name):
+            self._check("erase")
+            self.board.update(image=None)
+
+    def reset(self) -> None:
+        with self.actions.track(self.name, "reset", self.board.name):
+            self._check("reset")
+            self.board.boot()
+
+    def device_id(self) -> str | None:
+        state = self._check("device_id")
+        return state.get("device_id") or f"fake:{self.board.name}"
+
+    def self_check(self) -> list[tuple[bool, str]]:
+        state = self.board.read()
+        return [(_plugged(state), f"fake probe ({self.board.name})")]
+
+
+class FakeConsole(Console):
+    name = "fake"
+
+    def __init__(
+        self,
+        board: str = "fake",
+        state_dir: str | None = None,
+        log_path: Path | None = None,
+        actions: ActionLog | None = None,
+        **_: Any,
+    ):
+        super().__init__(log_path, actions)
+        self.board = FakeBoard(board, state_dir)
+        self._thread: threading.Thread | None = None
+        self._seen_boot = 0
+
+    def _open(self) -> None:
+        state = self.board.call("console.open")
+        if not _plugged(state):
+            raise DeviceGone(f"fake board {self.board.name}: console port missing")
+        self._seen_boot = state.get("boot_count", 0)
+        self._thread = threading.Thread(
+            target=self._poll, daemon=True, name=f"fake:{self.board.name}"
+        )
+        self._thread.start()
+
+    def _banner(self, state: dict[str, Any]) -> list[str]:
+        image = state.get("image") or ""
+        for key, banner in (state.get("banners") or {}).items():
+            if key in image:
+                return [banner]
+        return [state.get("banner", DEFAULT_BANNER), *state.get("boot_lines", [])]
+
+    def _poll(self) -> None:
+        while not self._closed:
+            state = self.board.read()
+            if not _plugged(state):
+                self._set_gone(DeviceGone(f"fake board {self.board.name}: console port lost"))
+                return
+            boots = state.get("boot_count", 0)
+            if boots > self._seen_boot:
+                self._seen_boot = boots
+                if (
+                    state.get("powered", True)
+                    and state.get("image")
+                    and not state.get("console_silent")
+                ):
+                    for line in self._banner(state):
+                        self._feed((line + "\n").encode())
+            time.sleep(0.02)
+
+    def _write(self, data: bytes) -> None:
+        state = self.board.call("console.send")
+        if not _plugged(state):
+            raise DeviceGone(f"fake board {self.board.name}: console port lost")
+        if state.get("console_silent") or not state.get("powered", True):
+            return
+        text = data.decode(errors="replace")
+        for pattern, reply in (state.get("responses") or {}).items():
+            if re.search(pattern, text):
+                self._feed((reply + "\n").encode())
+
+    def _close(self) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout=1)
+
+    def self_check(self) -> list[tuple[bool, str]]:
+        return [(_plugged(self.board.read()), f"fake console ({self.board.name})")]

@@ -1,0 +1,323 @@
+"""Driver interfaces, typed errors, the action log and a reusable console engine.
+
+A driver implements one capability with a small, typed interface. Drivers raise
+:class:`DriverError` with a stable ``code`` so diagnosers never parse messages.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol, runtime_checkable
+
+from jigworks.util.timefmt import iso, parse_duration
+
+# --- errors -------------------------------------------------------------------------------------
+
+
+class DriverError(Exception):
+    """A driver failure. ``code`` is stable and drives diagnoses, e.g. ``flash_failed``."""
+
+    code = "driver_error"
+
+    def __init__(self, message: str, code: str | None = None, detail: str | None = None):
+        super().__init__(message)
+        if code:
+            self.code = code
+        self.detail = detail
+
+
+class DeviceGone(DriverError):
+    """The device, probe or port disappeared (unplugged, USB reset, hub port dead)."""
+
+    code = "device_gone"
+
+
+class ExpectTimeout(DriverError):
+    code = "expect_timeout"
+
+    def __init__(self, pattern: str, timeout: float, received_any: bool, tail: str):
+        self.pattern = pattern
+        self.timeout = timeout
+        self.received_any = received_any
+        self.tail = tail
+        what = "no output at all" if not received_any else f"last output: {tail[-200:]!r}"
+        super().__init__(f"did not see {pattern!r} within {timeout:g}s ({what})")
+
+
+class NotSupported(DriverError):
+    code = "not_supported"
+
+
+# --- action log ---------------------------------------------------------------------------------
+
+
+@dataclass
+class Action:
+    at: str
+    driver: str
+    action: str
+    detail: str = ""
+    ok: bool = True
+    duration_ms: int = 0
+
+    def line(self) -> str:
+        status = "ok" if self.ok else "FAILED"
+        detail = f" {self.detail}" if self.detail else ""
+        return f"{self.at} {self.driver}.{self.action} {status} ({self.duration_ms}ms){detail}"
+
+
+@dataclass
+class ActionLog:
+    """Timestamped record of every driver action; attached to the test record."""
+
+    path: Path | None = None
+    entries: list[Action] = field(default_factory=list)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def add(self, action: Action) -> None:
+        with self._lock:
+            self.entries.append(action)
+            if self.path is not None:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with self.path.open("a") as f:
+                    f.write(action.line() + "\n")
+
+    def track(self, driver: str, action: str, detail: str = "") -> _Tracked:
+        return _Tracked(self, driver, action, detail)
+
+
+class _Tracked:
+    def __init__(self, log: ActionLog, driver: str, action: str, detail: str):
+        self.log, self.driver, self.action, self.detail = log, driver, action, detail
+
+    def __enter__(self) -> _Tracked:
+        self.t0 = time.monotonic()
+        self.at = iso()
+        return self
+
+    def __exit__(self, exc_type: Any, exc: BaseException | None, tb: Any) -> None:
+        detail = self.detail
+        if exc is not None:
+            detail = f"{detail} -> {exc}".strip()
+        self.log.add(
+            Action(
+                at=self.at,
+                driver=self.driver,
+                action=self.action,
+                detail=detail,
+                ok=exc is None,
+                duration_ms=int((time.monotonic() - self.t0) * 1000),
+            )
+        )
+
+
+# --- subprocess execution (mockable) ------------------------------------------------------------
+
+
+@dataclass
+class ExecResult:
+    returncode: int
+    output: str
+
+
+Exec = Callable[[Sequence[str], float], ExecResult]
+
+
+def default_exec(argv: Sequence[str], timeout: float) -> ExecResult:
+    try:
+        proc = subprocess.run(
+            list(argv), capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except FileNotFoundError as e:
+        raise DriverError(f"{argv[0]} not found on PATH", code="tool_missing") from e
+    except subprocess.TimeoutExpired as e:
+        raise DriverError(
+            f"{shlex.join(argv)} timed out after {timeout:g}s", code="tool_timeout"
+        ) from e
+    return ExecResult(proc.returncode, (proc.stdout or "") + (proc.stderr or ""))
+
+
+# --- capability interfaces ----------------------------------------------------------------------
+
+
+@dataclass
+class FlashImage:
+    """What a flash driver needs: the artifact id, its files and (optionally) the build dir."""
+
+    artifact: str | None
+    files: dict[str, Path]
+    build_dir: Path | None = None
+
+    def pick(self, *suffixes: str) -> Path | None:
+        for suffix in suffixes:
+            for rel, p in self.files.items():
+                if rel.endswith(suffix):
+                    return p
+        return None
+
+    @classmethod
+    def from_file(cls, path: Path) -> FlashImage:
+        return cls(artifact=None, files={path.name: path})
+
+
+@runtime_checkable
+class Power(Protocol):
+    def on(self) -> None: ...
+    def off(self) -> None: ...
+    def cycle(self) -> None: ...
+
+
+@runtime_checkable
+class Flash(Protocol):
+    def flash(self, image: FlashImage) -> None: ...
+    def erase(self) -> None: ...
+    def reset(self) -> None: ...
+    def device_id(self) -> str | None: ...
+
+
+class SelfCheck(Protocol):
+    def self_check(self) -> list[tuple[bool, str]]: ...
+
+
+# --- console engine -----------------------------------------------------------------------------
+
+
+class Console:
+    """Buffered console with ``expect``/``send``. Subclasses feed bytes via :meth:`_feed`.
+
+    Every byte received is written, with a timestamp per line, to the console log.
+    """
+
+    name = "console"
+
+    def __init__(self, log_path: Path | None = None, actions: ActionLog | None = None):
+        self._buf = ""
+        self._pos = 0
+        self._cond = threading.Condition()
+        self._closed = False
+        self._gone: DriverError | None = None
+        self._received_any = False
+        self._log_path = log_path
+        self._log_file: Any = None
+        self._at_line_start = True
+        self._opened = False
+        self.actions = actions or ActionLog()
+
+    @property
+    def is_open(self) -> bool:
+        return self._opened and not self._closed
+
+    # subclass hooks
+    def _open(self) -> None: ...
+    def _close(self) -> None: ...
+    def _write(self, data: bytes) -> None:
+        raise NotSupported("this console is read-only")
+
+    # public API
+    def open(self) -> Console:
+        if self._log_path is not None and self._log_file is None:
+            self._log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._log_file = self._log_path.open("a", encoding="utf-8", errors="replace")
+        if self._opened:
+            return self
+        with self.actions.track(self.name, "open"):
+            self._open()
+        self._opened = True
+        return self
+
+    def close(self) -> None:
+        with self._cond:
+            if self._closed:
+                return
+            self._closed = True
+            self._cond.notify_all()
+        try:
+            self._close()
+        finally:
+            if self._log_file is not None:
+                self._log_file.close()
+                self._log_file = None
+
+    def __enter__(self) -> Console:
+        return self.open()
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    @property
+    def output(self) -> str:
+        with self._cond:
+            return self._buf
+
+    @property
+    def received_any(self) -> bool:
+        return self._received_any
+
+    def mark(self) -> None:
+        """Ignore output received so far for the next ``expect``."""
+        with self._cond:
+            self._pos = len(self._buf)
+
+    def expect(self, pattern: str | re.Pattern[str], timeout: str | float = 10) -> re.Match[str]:
+        rx = re.compile(pattern) if isinstance(pattern, str) else pattern
+        seconds = parse_duration(timeout)
+        deadline = time.monotonic() + seconds
+        with self.actions.track(self.name, "expect", rx.pattern), self._cond:
+            while True:
+                m = rx.search(self._buf, self._pos)
+                if m:
+                    self._pos = m.end()
+                    return m
+                if self._gone is not None:
+                    raise self._gone
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or self._closed:
+                    raise ExpectTimeout(
+                        rx.pattern, seconds, self._received_any, self._buf[self._pos :]
+                    )
+                self._cond.wait(min(remaining, 0.2))
+
+    def send(self, data: bytes | str) -> None:
+        if isinstance(data, str):
+            data = data.encode()
+        if self._gone is not None:
+            raise self._gone
+        with self.actions.track(self.name, "send", repr(data)[:80]):
+            self._write(data)
+
+    # feeding
+    def _feed(self, data: bytes) -> None:
+        if not data:
+            return
+        text = data.decode("utf-8", errors="replace")
+        with self._cond:
+            self._buf += text
+            self._received_any = True
+            if len(self._buf) > 4_000_000:  # bound memory on chatty consoles
+                drop = len(self._buf) - 2_000_000
+                self._buf = self._buf[drop:]
+                self._pos = max(0, self._pos - drop)
+            self._cond.notify_all()
+        if self._log_file is not None:
+            out = []
+            for ch in text:
+                if self._at_line_start:
+                    out.append(f"[{iso()}] ")
+                    self._at_line_start = False
+                out.append(ch)
+                if ch == "\n":
+                    self._at_line_start = True
+            self._log_file.write("".join(out))
+            self._log_file.flush()
+
+    def _set_gone(self, err: DriverError) -> None:
+        with self._cond:
+            self._gone = err
+            self._cond.notify_all()

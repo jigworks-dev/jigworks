@@ -40,6 +40,7 @@ def _root(
 
 
 from jigworks.cli import check as _check  # noqa: E402,F401
+from jigworks.cli import lab as _lab  # noqa: E402,F401
 
 
 def main() -> None:

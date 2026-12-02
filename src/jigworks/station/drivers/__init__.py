@@ -1,0 +1,85 @@
+"""Driver registry: inventory ``{driver: name, ...}`` -> driver instance."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from jigworks.station.drivers.base import ActionLog, Console, DriverError, Exec, default_exec
+from jigworks.station.inventory import Device, DriverConfig
+
+
+def _settings(cfg: DriverConfig, device: Device) -> dict[str, Any]:
+    s = dict(cfg.settings)
+    if device.serial and "serial" not in s:
+        s["serial"] = device.serial
+    return s
+
+
+def make_power(
+    cfg: DriverConfig | None, device: Device, actions: ActionLog, exec_: Exec = default_exec
+) -> Any:
+    from jigworks.station.drivers.none import NonePower
+
+    if cfg is None or cfg.driver == "none":
+        return NonePower(actions=actions)
+    s = _settings(cfg, device)
+    s.pop("serial", None)
+    if cfg.driver == "uhubctl":
+        from jigworks.station.drivers.uhubctl import UhubctlPower
+
+        return UhubctlPower(actions=actions, exec_=exec_, **s)
+    if cfg.driver == "fake":
+        from jigworks.station.drivers.fake import FakePower
+
+        return FakePower(actions=actions, **s)
+    raise DriverError(f"unknown power driver {cfg.driver!r}", code="unknown_driver")
+
+
+def make_flash(
+    cfg: DriverConfig | None, device: Device, actions: ActionLog, exec_: Exec = default_exec
+) -> Any:
+    from jigworks.station.drivers.none import NoneFlash
+
+    if cfg is None or cfg.driver == "none":
+        return NoneFlash(actions=actions)
+    s = _settings(cfg, device)
+    if cfg.driver == "west":
+        from jigworks.station.drivers.west import WestFlash
+
+        return WestFlash(actions=actions, exec_=exec_, **s)
+    if cfg.driver == "esptool":
+        from jigworks.station.drivers.esptool import EsptoolFlash
+
+        s.pop("serial", None)
+        return EsptoolFlash(actions=actions, exec_=exec_, **s)
+    if cfg.driver == "pyocd":
+        from jigworks.station.drivers.pyocd import PyocdFlash
+
+        return PyocdFlash(actions=actions, exec_=exec_, **s)
+    if cfg.driver == "fake":
+        from jigworks.station.drivers.fake import FakeFlash
+
+        s.pop("serial", None)
+        return FakeFlash(actions=actions, **s)
+    raise DriverError(f"unknown flash driver {cfg.driver!r}", code="unknown_driver")
+
+
+def make_console(
+    cfg: DriverConfig | None, device: Device, actions: ActionLog, log_path: Path | None
+) -> Console | None:
+    if cfg is None or cfg.driver == "none":
+        return None
+    s = _settings(cfg, device)
+    s.pop("serial", None)
+    if cfg.driver == "serial":
+        from jigworks.station.drivers.serial import SerialConsole
+
+        if "port" not in s:
+            raise DriverError("serial console needs 'port'", code="bad_config")
+        return SerialConsole(log_path=log_path, actions=actions, **s)
+    if cfg.driver == "fake":
+        from jigworks.station.drivers.fake import FakeConsole
+
+        return FakeConsole(log_path=log_path, actions=actions, **s)
+    raise DriverError(f"unknown console driver {cfg.driver!r}", code="unknown_driver")
