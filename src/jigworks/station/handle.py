@@ -266,8 +266,13 @@ def open_station(
         attachments=attachments,
     )
     if open_consoles:
-        # Consoles open before anything else so boot output after power-on or flash is captured.
         try:
+            # A station may have been left powered off (station teardown powers boards off). On
+            # USB-powered boards the console port only exists while the board has power, so
+            # switch it on and wait for the port before opening the console.
+            for n in nodes.values():
+                _power_up_for_console(n)
+            # Consoles open before anything else so boot output after power-on or flash is captured.
             for n in nodes.values():
                 if n.has_console:
                     n.console.open()
@@ -275,3 +280,23 @@ def open_station(
             handle.close()
             raise
     return handle
+
+
+def _power_up_for_console(node: Node, timeout: float = 15.0) -> None:
+    import os
+    import time
+
+    if not isinstance(node.power, _ConsoleAwarePower):
+        return  # no power control
+    node.power._power.on()
+    port = getattr(node._console, "port", None)
+    if not port or port.startswith(("socket://", "rfc2217://", "loop://")):
+        return
+    deadline = time.monotonic() + timeout
+    while not os.path.exists(port):
+        if time.monotonic() > deadline:
+            from jigworks.station.drivers.base import DeviceGone
+
+            raise DeviceGone(f"console port {port} did not appear after power on")
+        time.sleep(0.2)
+    time.sleep(0.3)  # let udev finish with the new port

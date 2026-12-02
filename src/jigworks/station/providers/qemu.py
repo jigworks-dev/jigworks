@@ -21,6 +21,7 @@ import signal
 import subprocess
 import termios
 import threading
+import time
 from pathlib import Path
 
 from jigworks.station.drivers.base import ActionLog, Console, DriverError, FlashImage
@@ -234,6 +235,7 @@ class QemuConsole(Console):
         self._fd: int | None = None
         self._thread: threading.Thread | None = None
         self._gen = 0
+        self._primed = False
 
     def _open(self) -> None:
         if self.instance.master_fd is not None:
@@ -243,6 +245,7 @@ class QemuConsole(Console):
         self._gen += 1
         gen = self._gen
         self._fd = fd
+        self._primed = False
         self._thread = threading.Thread(
             target=self._reader, args=(fd, gen), daemon=True, name="qemu-console"
         )
@@ -267,9 +270,19 @@ class QemuConsole(Console):
                 return
             self._feed(data)
 
+    # Observed with QEMU 10.0 (lm3s6965evb, mux'ed stdio console): the first chunk written to
+    # a freshly started QEMU's console never reaches the guest, whatever its size. Prime it with a
+    # NUL, which shells ignore, so the test's first command isn't lost.
+    PRIME = b"\x00"
+    PRIME_SETTLE_S = 0.1
+
     def _write(self, data: bytes) -> None:
         if self._fd is None:
             raise DriverError("QEMU is not running", code="not_supported")
+        if not self._primed:
+            os.write(self._fd, self.PRIME)
+            time.sleep(self.PRIME_SETTLE_S)
+            self._primed = True
         os.write(self._fd, data)
 
 

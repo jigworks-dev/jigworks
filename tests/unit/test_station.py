@@ -46,3 +46,14 @@ def test_lab_cli(fake_lab, tmp_path):
     FakeBoard("nrf-b").update(plugged=False)
     r = runner.invoke(app, ["lab", "check", "nrf-b", "-i", inv, "--home", home])
     assert r.exit_code == 1 and "FAILED" in r.output
+
+
+def test_open_station_powers_on_a_board_left_off(fake_lab, tmp_path):
+    from jigworks.station.drivers.fake import FakeBoard
+
+    FakeBoard("nrf-a").update(powered=False)
+    h = open_station(fake_lab.get("nrf-a"), attachments=tmp_path / "att")
+    try:
+        assert FakeBoard("nrf-a").read()["powered"] is True
+    finally:
+        h.close()

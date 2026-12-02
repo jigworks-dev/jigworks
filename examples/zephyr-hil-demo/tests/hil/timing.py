@@ -5,6 +5,7 @@ import statistics
 from jigworks import Measurement, measures, phase, test, units
 
 ROUNDS = 20
+PROMPT = r"demo:~\$"
 
 
 @phase(kind="setup")
@@ -12,6 +13,7 @@ def flash_and_boot(t):
     t.dut.power.cycle()
     t.dut.flash(t.artifact)
     t.dut.console.expect("app ready", timeout="10s")
+    t.dut.console.expect(PROMPT, timeout="3s")  # the shell drops input sent before its prompt
 
 
 @phase
