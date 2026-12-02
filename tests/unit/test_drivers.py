@@ -112,7 +112,8 @@ def test_uhubctl_commands_and_verification():
     )
     p = UhubctlPower("1-1", 3, exec_=rec)
     p.off()
-    assert rec.calls[0] == ["uhubctl", "-l", "1-1", "-p", "3", "-a", "off"]
+    assert rec.calls[0][0].endswith("uhubctl")
+    assert rec.calls[0][1:] == ["-l", "1-1", "-p", "3", "-a", "off"]
     rec2 = Recorder(ExecResult(0, "New status\n  Port 3: 0503 power\n"))
     with pytest.raises(DriverError, match="still on"):
         UhubctlPower("1-1", 3, exec_=rec2).off()
@@ -240,3 +241,24 @@ def test_station_lock_across_processes(tmp_path):
         p.kill()
         p.wait()
     StationLock(tmp_path, "x").acquire().release()
+
+
+def test_uhubctl_found_in_sbin(monkeypatch):
+    import shutil as sh
+
+    from jigworks.station.drivers import uhubctl
+
+    real = sh.which
+    monkeypatch.setattr(
+        uhubctl.shutil,
+        "which",
+        lambda cmd, path=None: (
+            "/usr/sbin/uhubctl"
+            if path and "sbin" in path
+            else None
+            if cmd == "uhubctl"
+            else real(cmd)
+        ),
+    )
+    assert uhubctl.uhubctl_path() == "/usr/sbin/uhubctl"
+    assert UhubctlPower("1-1", 3)._argv("on")[0] == "/usr/sbin/uhubctl"

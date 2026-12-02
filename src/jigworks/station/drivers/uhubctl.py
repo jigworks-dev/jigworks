@@ -9,6 +9,13 @@ import time
 from jigworks.station.drivers.base import ActionLog, DriverError, Exec, default_exec
 
 
+def uhubctl_path() -> str | None:
+    """uhubctl, also where distros install it outside a normal user's PATH (Debian: /usr/sbin)."""
+    return shutil.which("uhubctl") or shutil.which(
+        "uhubctl", path="/usr/local/sbin:/usr/sbin:/sbin"
+    )
+
+
 class UhubctlPower:
     name = "uhubctl"
 
@@ -30,7 +37,7 @@ class UhubctlPower:
         self.off_time = float(off_time)
 
     def _argv(self, action: str | None) -> list[str]:
-        argv = ["uhubctl", "-l", self.hub, "-p", self.port]
+        argv = [uhubctl_path() or "uhubctl", "-l", self.hub, "-p", self.port]
         if action:
             argv += ["-a", action]
         return (["sudo", "-n"] if self.sudo else []) + argv
@@ -74,7 +81,7 @@ class UhubctlPower:
         return self._parse_state(res.output) if res.returncode == 0 else None
 
     def self_check(self) -> list[tuple[bool, str]]:
-        if shutil.which("uhubctl") is None:
+        if uhubctl_path() is None:
             return [(False, "uhubctl is not installed")]
         res = self.exec(self._argv(None), 20)
         if res.returncode != 0 or "No compatible devices" in res.output:
