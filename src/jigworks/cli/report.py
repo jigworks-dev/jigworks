@@ -28,7 +28,7 @@ def report(
     from jigworks.report.generate import generate
 
     h = Home.resolve(home).ensure()
-    index = Index.rebuild(h.index_db, h.results) if rebuild_index else Index(h.index_db)
+    index = Index.rebuild(h.index_location, h.results) if rebuild_index else Index(h.index_location)
     path = generate(h, index, h.config(), out=out.resolve() if out else None)
     if json_out:
         emit_json("report", {"index": str(path)})

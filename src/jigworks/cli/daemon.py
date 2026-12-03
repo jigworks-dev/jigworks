@@ -137,8 +137,8 @@ def status(
     client = DaemonClient(h)
     if client.alive():
         data = {"daemon": True, **client.get("/status")}
-    if h.index_db.exists():
-        data["recent"] = Index(h.index_db).runs(limit=10)
+    if h.has_index():
+        data["recent"] = Index(h.index_location).runs(limit=10)
     if json_out:
         emit_json("status", data)
         return

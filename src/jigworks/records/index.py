@@ -233,23 +233,37 @@ poll_t = Table(
 HEARTBEAT_TIMEOUT_S = 60.0
 
 
-class Index:
-    def __init__(self, path: Path | str):
-        if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        url = "sqlite://" if str(path) == ":memory:" else f"sqlite:///{path}"
-        self.path = path
-        self.engine: SAEngine = create_engine(
-            url, connect_args={"check_same_thread": False, "timeout": 30}
-        )
+def is_db_url(path: Path | str) -> bool:
+    """A SQLAlchemy URL (e.g. ``postgresql+psycopg://...``) rather than a SQLite file path."""
+    return "://" in str(path)
 
-        @event.listens_for(self.engine, "connect")
-        def _pragmas(dbapi_conn: Any, _: Any) -> None:
-            cur = dbapi_conn.cursor()
-            cur.execute("PRAGMA journal_mode=WAL")
-            cur.execute("PRAGMA synchronous=NORMAL")
-            cur.execute("PRAGMA foreign_keys=OFF")
-            cur.close()
+
+class Index:
+    """The rebuildable index over the results tree.
+
+    ``path`` is a SQLite file (the default, in the Jigworks home), ``":memory:"``, or a
+    SQLAlchemy URL such as ``postgresql+psycopg://user@host/db``.
+    """
+
+    def __init__(self, path: Path | str):
+        self.path = path
+        if is_db_url(path):
+            self.engine: SAEngine = create_engine(str(path), pool_pre_ping=True)
+        else:
+            if str(path) != ":memory:":
+                Path(path).parent.mkdir(parents=True, exist_ok=True)
+            url = "sqlite://" if str(path) == ":memory:" else f"sqlite:///{path}"
+            self.engine = create_engine(
+                url, connect_args={"check_same_thread": False, "timeout": 30}
+            )
+
+            @event.listens_for(self.engine, "connect")
+            def _pragmas(dbapi_conn: Any, _: Any) -> None:
+                cur = dbapi_conn.cursor()
+                cur.execute("PRAGMA journal_mode=WAL")
+                cur.execute("PRAGMA synchronous=NORMAL")
+                cur.execute("PRAGMA foreign_keys=OFF")
+                cur.close()
 
         self._lock = threading.RLock()
         metadata.create_all(self.engine)
@@ -786,12 +800,17 @@ class Index:
         return out
 
     @classmethod
-    def rebuild(cls, path: Path, results_root: Path) -> Index:
+    def rebuild(cls, path: Path | str, results_root: Path) -> Index:
         """Recreate the index from the results tree (records are the source of truth)."""
         from jigworks.records.writer import ResultsTree
 
-        for suffix in ("", "-wal", "-shm"):
-            Path(str(path) + suffix).unlink(missing_ok=True)
+        if is_db_url(path):
+            engine = create_engine(str(path))
+            metadata.drop_all(engine)
+            engine.dispose()
+        else:
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(path) + suffix).unlink(missing_ok=True)
         idx = cls(path)
         tree = ResultsTree(results_root)
         for run_id in tree.run_ids():

@@ -65,7 +65,7 @@ def test_poller_triggers_on_push(home, fake_lab, project, tmp_path):
     d = Daemon(home, cfg, fake_lab, poll=True)
     d.start()
     try:
-        idx = Index(home.index_db)
+        idx = Index(home.index_location)
         wait_for(lambda: idx.poll_seen(str(project)))  # first poll records, no run
         time.sleep(1.5)
         assert idx.queue(("queued", "running", "done")) == []

@@ -50,7 +50,7 @@ def setup(project: Path) -> None:
 def run(project, home, fake_lab, **kw):
     cfg = Config(health=HealthConfig(canary_idle=None))
     cfg.adapters.git_notes = True
-    engine = Engine(home, cfg, inventory=fake_lab, index=Index(home.index_db))
+    engine = Engine(home, cfg, inventory=fake_lab, index=Index(home.index_location))
     return engine.execute(engine.prepare(RunRequest(plan_root=project, event="push", **kw)))
 
 
