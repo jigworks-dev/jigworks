@@ -9,6 +9,10 @@ pulled. It then checks what criterion 3 asks:
 * the station goes ``suspect`` (or ``quarantined``),
 * station teardown left the port powered off.
 
+Before each repetition the drill requalifies any station of the target that isn't ``ready``,
+as an operator would after replugging: repeated cuts trip the health threshold (quarantine)
+by design, and without it later repetitions would have no station, or no sibling, to use.
+
 Usage (on the bench host, venv active, ZEPHYR_BASE set)::
 
     python tests/bench/power_drill.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab \\
@@ -68,6 +72,28 @@ def in_main_phase(attempt: Path, expects: int) -> bool:
     if not log.exists():
         return False
     return sum(1 for line in log.read_text().splitlines() if ".expect ok" in line) >= expects
+
+
+def target_stations(inventory: Inventory, target: str) -> list[str]:
+    return [
+        st.qualified_id
+        for st in inventory.stations
+        if any((d.target or "").startswith(target) for d in st.devices)
+    ]
+
+
+def requalify_not_ready(args: argparse.Namespace, home: Home, inventory: Inventory) -> list[str]:
+    """Like an operator replugging a board after a pull: requalify any station of the target
+    that the previous cut left suspect or quarantined (the health keeper quarantines a station
+    after ~3 station-caused breaks in a short window, which a drill reaches by design)."""
+    states = Index(home.index_db).station_states() if home.index_db.exists() else {}
+    done = []
+    for sid in target_stations(inventory, args.target):
+        if states.get(sid, {}).get("state", "ready") != "ready":
+            cmd = ["jigworks", "lab", "requalify", sid, "-i", args.inventory]
+            ok = subprocess.run(cmd, capture_output=True, text=True).returncode == 0
+            done.append(f"{sid}:{'ok' if ok else 'FAILED'}")
+    return done
 
 
 def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> dict:
@@ -144,9 +170,9 @@ def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> di
         "station_suspect_or_quarantined": went_bad,
         "port_powered_off": port_off,
     }
-    required = list(
-        checks
-    )  # every bench board type has a sibling station, so "sibling" is required too
+    # Every bench board type has two stations, and the drill requalifies both before each cut,
+    # so the retry must land on the sibling.
+    required = list(checks)
     return {
         **out,
         "run_id": run["run_id"],
@@ -182,13 +208,16 @@ def main() -> int:
     inventory = Inventory.load(Path(args.inventory))
     results = []
     for i in range(1, args.repeat + 1):
+        requalified = requalify_not_ready(args, home, inventory)
         r = drill_once(args, home, inventory)
+        r["requalified_before"] = requalified
         results.append(r)
         failed = [k for k, v in r.get("checks", {}).items() if not v]
         print(
             f"drill {i}/{args.repeat}: {'PASS' if r['ok'] else 'FAIL'}  cut {r.get('station')}  "
             f"-> {r.get('job_status')} on {r.get('final_station')}  diag={r.get('diagnoses')}  "
-            f"{'missing: ' + ', '.join(failed) if failed else ''}{r.get('why', '')}",
+            f"{'missing: ' + ', '.join(failed) if failed else ''}{r.get('why', '')}"
+            f"{'  (requalified ' + ', '.join(requalified) + ')' if requalified else ''}",
             flush=True,
         )
     passed = sum(r["ok"] for r in results)
