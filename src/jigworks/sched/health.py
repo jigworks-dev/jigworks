@@ -67,7 +67,7 @@ class HealthKeeper:
                     self.background_canary(sid)
 
     def background_canary(self, sid: str) -> CanaryResult | None:
-        if not self.book.acquire(sid, CANARY_OWNER, allow_states={"suspect"}):
+        if not self.book.acquire(sid, CANARY_OWNER, allow_states={"suspect"}, lease=False):
             return None
         try:
             res = self._canary(sid, "suspect")

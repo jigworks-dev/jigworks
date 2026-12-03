@@ -250,7 +250,10 @@ class Daemon:
         assert self.stations is not None and self.health is not None and self.inventory is not None
         sid = self.inventory.get(station).qualified_id
         if not self.stations.acquire(
-            sid, "requalify", allow_states={"ready", "suspect", "quarantined", "drained"}
+            sid,
+            "requalify",
+            allow_states={"ready", "suspect", "quarantined", "drained", "leased"},
+            lease=False,
         ):
             return {"ok": False, "message": f"{sid} is busy"}
         try:

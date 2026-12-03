@@ -110,3 +110,12 @@ def test_daemon_requalify_endpoint(home, fake_lab):
         assert res["ok"] and res["state"] == "ready"
     finally:
         d.stop()
+
+
+def test_requalify_leaves_a_ready_station_ready(home, fake_lab):
+    runner = CliRunner()
+    inv = str(FIXTURES / "fake_lab")
+    r = runner.invoke(app, ["lab", "requalify", "nrf-a", "-i", inv, "--home", str(home.root)])
+    assert r.exit_code == 0, r.output
+    assert "now ready" in r.output
+    assert Index(home.index_db).station_states()["fake-bench/nrf-a"]["state"] == "ready"

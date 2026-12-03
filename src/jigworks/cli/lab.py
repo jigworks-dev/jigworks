@@ -236,7 +236,10 @@ def lab_requalify(
             )
             keeper = HealthKeeper(book, inv, h, cfg.health)
             if not book.acquire(
-                sid, "requalify", allow_states={"ready", "suspect", "quarantined", "drained"}
+                sid,
+                "requalify",
+                allow_states={"ready", "suspect", "quarantined", "drained", "leased"},
+                lease=False,
             ):
                 typer.echo(f"{sid} is busy", err=True)
                 raise typer.Exit(2)

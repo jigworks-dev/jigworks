@@ -110,8 +110,14 @@ class StationBook:
         return any(k > mine for o, k in waiters.items() if o != owner)
 
     # ownership ----------------------------------------------------------------------------------
-    def acquire(self, sid: str, owner: str, *, allow_states: set[str] | None = None) -> bool:
-        """Take a station for ``owner`` (a job id): state, priority and the per-station OS lock."""
+    def acquire(
+        self, sid: str, owner: str, *, allow_states: set[str] | None = None, lease: bool = True
+    ) -> bool:
+        """Take a station for ``owner``: state, priority and the per-station OS lock.
+
+        ``lease=False`` is for maintenance (canaries, requalification): the station is held but
+        not moved to ``leased``, since no job will end the lease.
+        """
         with self._lock:
             i = self.info[sid]
             if i.owner is not None or i.state not in (allow_states or SCHEDULABLE):
@@ -126,7 +132,7 @@ class StationBook:
                 return False
             i.owner, i.lock = owner, lock
             self.unwant(owner)
-            if i.state == "ready":
+            if lease and i.state == "ready":
                 self._set(sid, "lease", owner, f"leased to {owner}")
             return True
 

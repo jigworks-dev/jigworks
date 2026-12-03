@@ -51,6 +51,7 @@ _T: dict[tuple[str, str], StationState] = {
     ("drained", "undrain"): "ready",
     ("drained", "requalify_pass"): "ready",
     ("suspect", "requalify_pass"): "ready",
+    ("leased", "requalify_pass"): "ready",  # recovers a station left leased by a crashed process
 }
 
 
