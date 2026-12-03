@@ -26,7 +26,7 @@ class UhubctlPower:
         actions: ActionLog | None = None,
         exec_: Exec = default_exec,
         sudo: bool = False,
-        off_time: float = 2.0,
+        off_time: float = 5.0,  # 2s left an nRF52840 DK's J-Link in the wrong mode in 4 of 8 cycles
         **_: object,
     ):
         self.hub = str(hub)

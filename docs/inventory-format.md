@@ -29,7 +29,7 @@ the inventory file.
 
 | Capability | Driver | Settings |
 | --- | --- | --- |
-| power | `uhubctl` | `hub`, `port`, `sudo` (bool), `off_time` (seconds) |
+| power | `uhubctl` | `hub`, `port`, `sudo` (bool), `off_time` (seconds off in a power cycle, default 5; shorter can leave on-board probes such as the nRF DK J-Link booting in the wrong mode) |
 | power | `none` | No power control (station teardown resets instead) |
 | flash | `west` | `runner` (`nrfutil`, `jlink`, `nrfjprog`, `pyocd`, `openocd`), `extra_args`; `serial` from the device |
 | flash | `esptool` | `port`, `chip` (default `auto`), `baud`, `offset` (default `0x0`) |
