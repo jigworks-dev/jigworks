@@ -96,7 +96,8 @@ def requalify_not_ready(args: argparse.Namespace, home: Home, inventory: Invento
     return done
 
 
-def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> dict:
+def start_run(args: argparse.Namespace) -> tuple[subprocess.Popen, list[str], float]:
+    """Start ``jigworks run`` for the target's hardware job; its JSON output is collected."""
     t0 = time.time()
     cmd = [
         "jigworks",
@@ -113,35 +114,42 @@ def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> di
         *args.extra,
     ]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    out: dict = {"cut": None, "station": None}
     out_text: list[str] = []
-    reader = threading.Thread(
+    threading.Thread(
         target=lambda: out_text.append(proc.stdout.read() if proc.stdout else ""), daemon=True
-    )
-    reader.start()
+    ).start()
+    return proc, out_text, t0
 
-    # Find the attempt and the station it runs on, wait for the main phases, then cut power.
+
+def wait_for_main_phase(
+    args: argparse.Namespace, home: Home, proc: subprocess.Popen, t0: float
+) -> tuple[Path, str] | None:
+    """(attempt dir, station id) once attempt 1 of the hardware job is in its main phase."""
     deadline = time.time() + args.wait
     while time.time() < deadline and proc.poll() is None:
         run_dir = newest_run(home.results, t0)
         found = find_hw_attempt(run_dir, args.target) if run_dir else None
         if found and in_main_phase(found[0], args.after_expects):
-            attempt, sid = found
-            out["finished_before_cut"] = (attempt / "record.json").exists()
-            station = inventory.get(sid)
-            dev = station.device()
-            power = make_power(dev.power, dev, ActionLog())
-            power.off()
-            out.update(cut=time.time(), station=sid, attempt=str(attempt))
-            time.sleep(args.off)
-            power.on()
-            break
+            return found
         time.sleep(POLL_S)
+    return None
+
+
+def evaluate(
+    args: argparse.Namespace,
+    home: Home,
+    proc: subprocess.Popen,
+    out_text: list[str],
+    out: dict,
+) -> dict:
+    """Wait for the run to end, then check what criterion 3 asks of the interrupted attempt."""
     proc.wait(timeout=args.wait)
-    reader.join(timeout=10)
+    for _ in range(50):  # the reader thread appends stdout once the process has exited
+        if out_text:
+            break
+        time.sleep(0.2)
     if out["cut"] is None:
         return {**out, "ok": False, "why": "never reached the main phases (or no lab job ran)"}
-
     if out.get("finished_before_cut"):
         return {**out, "ok": False, "why": "cut after the attempt finished (test too short?)"}
 
@@ -172,17 +180,33 @@ def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> di
     }
     # Every bench board type has two stations, and the drill requalifies both before each cut,
     # so the retry must land on the sibling.
-    required = list(checks)
     return {
         **out,
         "run_id": run["run_id"],
         "outcome": run["outcome"],
+        "first_status": first.status,
         "job_status": job["status"],
         "final_station": job.get("station_id"),
         "diagnoses": station_diag,
         "checks": checks,
-        "ok": all(checks[k] for k in required),
+        "ok": all(checks.values()),
     }
+
+
+def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> dict:
+    proc, out_text, t0 = start_run(args)
+    out: dict = {"cut": None, "station": None}
+    found = wait_for_main_phase(args, home, proc, t0)
+    if found:
+        attempt, sid = found
+        out["finished_before_cut"] = (attempt / "record.json").exists()
+        dev = inventory.get(sid).device()
+        power = make_power(dev.power, dev, ActionLog())
+        power.off()
+        out.update(cut=time.time(), station=sid, attempt=str(attempt))
+        time.sleep(args.off)
+        power.on()
+    return evaluate(args, home, proc, out_text, out)
 
 
 def main() -> int:

@@ -1,0 +1,328 @@
+"""Guided unplug drill: real cable pulls, with the script telling you what to do and when.
+
+Run it on the bench host in a terminal you can watch while standing at the hub::
+
+    python tests/bench/unplug_guided.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab
+
+For each pull it starts a hardware run of the ``stability`` test, waits until the test is running,
+then tells you which board to unplug (by the label printed on the hub). It notices the pull,
+tells you when to plug back in, checks what success criterion 3 asks, explains each result, and
+requalifies the board. Default: 3 pulls per board type.
+
+Hub labels: printed port numbers usually don't match the logical ports ``uhubctl`` uses. The
+first time, the script offers to map them: it switches each station's port off in turn and asks
+which board went dark, then saves ``label:`` in that station's ``power:`` entry. Run the mapping
+again any time with ``--map-labels``.
+
+The automated version, with power cuts instead of pulls, is ``power_drill.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from power_drill import (
+    evaluate,
+    requalify_not_ready,
+    start_run,
+    target_stations,
+    wait_for_main_phase,
+)
+
+from jigworks.home import Home
+from jigworks.station.drivers import make_power
+from jigworks.station.drivers.base import ActionLog
+from jigworks.station.inventory import Inventory, Station
+from jigworks.station.lock import StationBusy, StationLock
+
+PULL_WINDOW_S = 30.0  # the stability test pings for ~20 s after boot
+
+BOARD_NAMES = {"nrf52840dk": "nRF52840 DK", "esp32c3_devkitc": "ESP32-C3 DevKitC"}
+
+CHECK_TEXT = {
+    "broken_not_failed": "The interrupted attempt is 'broken' (a lab problem), not 'failed'",
+    "station_diagnosis": "It carries a station diagnosis (e.g. device_gone)",
+    "requeued": "The job was retried",
+    "sibling": "The retry ran on the other board of the same type",
+    "station_suspect_or_quarantined": "The pulled board was marked suspect or quarantined",
+    "port_powered_off": "Station teardown switched the hub port off",
+}
+
+BOLD, GREEN, RED, YELLOW, RESET = "\033[1m", "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+
+
+def say(msg: str = "") -> None:
+    print(msg, flush=True)
+
+
+def shout(msg: str) -> None:
+    bar = "=" * max(60, len(msg) + 4)
+    say(f"\a\n{YELLOW}{BOLD}{bar}\n  {msg}\n{bar}{RESET}\n")
+
+
+def ask(prompt: str) -> str:
+    return input(f"{BOLD}{prompt}{RESET} ").strip()
+
+
+def board_name(target: str) -> str:
+    return BOARD_NAMES.get(target.split("/")[0], target)
+
+
+def console_port(st: Station) -> str | None:
+    dev = st.device()
+    return dev.console.settings.get("port") if dev.console else None
+
+
+def hub_label(st: Station) -> str | None:
+    dev = st.device()
+    label = dev.power.settings.get("label") if dev.power else None
+    return str(label) if label is not None else None
+
+
+def where(st: Station) -> str:
+    label = hub_label(st)
+    if label:
+        return f"hub label {label}"
+    p = st.device().power
+    return f"hub {p.settings.get('hub')} logical port {p.settings.get('port')}" if p else "?"
+
+
+# --- label mapping -------------------------------------------------------------------------------
+
+
+def map_labels(inventory_path: Path, home: Home) -> None:
+    from ruamel.yaml import YAML
+
+    inventory = Inventory.load(inventory_path)
+    stations = [s for s in inventory.stations if s.device().power is not None]
+    say(f"\n{BOLD}Mapping hub labels{RESET}: each board's port is switched off for a moment.")
+    say("Watch the boards' LEDs and type the label printed on the hub next to the one that went")
+    say("dark (just Enter if you couldn't tell; it is switched back on either way).\n")
+    found: dict[str, str] = {}
+    for st in stations:
+        dev = st.device()
+        assert dev.power is not None
+        try:
+            with StationLock(home.locks, st.qualified_id):
+                power = make_power(dev.power, dev, ActionLog())
+                power.on()  # teardown leaves boards off; it has to be lit to go dark
+                ask(f"Ready for {st.qualified_id} ({board_name(dev.target)})? Press Enter")
+                power.off()
+                label = ask("  Which hub label went dark?")
+                power.on()
+        except StationBusy:
+            say(f"  {st.qualified_id} is in use right now; skipped")
+            continue
+        if label:
+            found[st.qualified_id] = label
+
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    by_file: dict[Path, list[Station]] = {}
+    for st in stations:
+        if st.qualified_id in found and st._source is not None:
+            by_file.setdefault(st._source, []).append(st)
+    for path, sts in by_file.items():
+        doc = yaml.load(path.read_text())
+        for entry in doc["stations"]:
+            st = next((s for s in sts if s.id == entry["id"]), None)
+            if st is None:
+                continue
+            for dev in entry["devices"]:
+                if dev.get("role", "dut") == st.device().role and "power" in dev:
+                    dev["power"]["label"] = found[st.qualified_id]
+        with path.open("w") as f:
+            yaml.dump(doc, f)
+        say(f"saved labels in {path}")
+    for sid, label in found.items():
+        say(f"  {sid}: hub label {label}")
+
+
+# --- one pull ------------------------------------------------------------------------------------
+
+
+def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, float | None]:
+    """Watch every station's console port until the right one disappears.
+
+    Returns ("pulled", time), ("too_late", None) if the attempt ended first, or ("timeout", None).
+    """
+    ports = {s.qualified_id: console_port(s) for s in inventory.stations}
+    present = {k for k, p in ports.items() if p and os.path.exists(p)}
+    warned: set[str] = set()
+    deadline = time.time() + PULL_WINDOW_S
+    while time.time() < deadline:
+        if (attempt / "record.json").exists():
+            return "too_late", None
+        port = ports.get(sid)
+        if port and not os.path.exists(port):
+            return "pulled", time.time()
+        for other in present - {sid} - warned:
+            p = ports[other]
+            if p and not os.path.exists(p):
+                warned.add(other)
+                say(
+                    f"{RED}That was {other} ({where(inventory.get(other))}), not the board under "
+                    f"test. Plug it back in and pull {where(inventory.get(sid))}.{RESET}"
+                )
+        time.sleep(0.1)
+    return "timeout", None
+
+
+def one_pull(
+    args: argparse.Namespace, home: Home, inventory: Inventory, n: int, total: int
+) -> dict:
+    name = board_name(args.target)
+    say(f"\n{BOLD}--- {name}: pull {n} of {total} ---{RESET}")
+    requalified = requalify_not_ready(args, home, inventory)
+    if requalified:
+        say(f"(requalified first: {', '.join(requalified)})")
+    say("Starting a run of the stability test. Building and flashing takes ~30-60 s;")
+    say("go stand by the hub. I'll tell you which cable to pull.")
+    proc, out_text, t0 = start_run(args)
+    out: dict = {"cut": None, "station": None}
+    found = wait_for_main_phase(args, home, proc, t0)
+    if not found:
+        say(f"{RED}The test never got going (is a {name} station ready?).{RESET}")
+        return evaluate(args, home, proc, out_text, out)
+
+    attempt, sid = found
+    st = inventory.get(sid)
+    out.update(station=sid, attempt=str(attempt), label=hub_label(st))
+    shout(f"PULL NOW: the {name} on {where(st)}   ({sid})")
+    status, at = wait_for_pull(inventory, sid, attempt)
+    if status == "pulled":
+        out["cut"] = at
+        say(f"{GREEN}Got it: unplugged at {time.strftime('%H:%M:%S')}. Leave it out.{RESET}")
+    else:
+        out["cut"] = time.time()
+        out["finished_before_cut"] = True
+        say(
+            f"{RED}{'The test finished before the cable came out' if status == 'too_late' else 'No pull seen within 30 s'}; "
+            f"this one won't count.{RESET}"
+        )
+
+    if status == "pulled":
+        say("Waiting for Jigworks to give up on the board...")
+        while not (attempt / "record.json").exists() and proc.poll() is None:
+            time.sleep(0.2)
+        say("Jigworks has recorded the interrupted attempt and is retrying on the other board.")
+        ask(f"Plug the cable back into {where(st)}, then press Enter")
+        say("Waiting for the retry to finish...")
+
+    r = evaluate(args, home, proc, out_text, out)
+    r["requalified_before"] = requalified
+    if "checks" in r:
+        say(f"\nResults (run {r['run_id']}):")
+        for key, ok in r["checks"].items():
+            mark = f"{GREEN}✓{RESET}" if ok else f"{RED}✗{RESET}"
+            say(f"  {mark} {CHECK_TEXT[key]}")
+        say(
+            f"  diagnosis: {', '.join(r['diagnoses']) or '-'};  retry "
+            f"{r['job_status']} on {r['final_station']}"
+        )
+    elif r.get("why"):
+        say(f"{RED}{r['why']}{RESET}")
+
+    if status == "pulled":
+        say(f"\nChecking the board you replugged ({sid}): 3 canary cycles, about a minute...")
+        q = subprocess.run(
+            ["jigworks", "lab", "requalify", sid, "-i", args.inventory],
+            capture_output=True,
+            text=True,
+        )
+        r["requalified_after"] = q.returncode == 0
+        if q.returncode == 0:
+            say(f"{GREEN}  {sid} is back to ready.{RESET}")
+        else:
+            say(f"{RED}  {sid} did not requalify:{RESET}\n{q.stdout}{q.stderr}")
+            say("  Check the cable is fully seated; the next pull will try to requalify it again.")
+    return r
+
+
+# --- main ----------------------------------------------------------------------------------------
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--plan", required=True)
+    ap.add_argument("--inventory", required=True)
+    ap.add_argument(
+        "--target", action="append", help="board target(s); default: every target in the lab"
+    )
+    ap.add_argument("--repeat", type=int, default=3, help="pulls per board type")
+    ap.add_argument("--test", default="stability", help="test to interrupt (must run ~20 s)")
+    ap.add_argument("--map-labels", action="store_true", help="(re)map hub labels, then exit")
+    ap.add_argument("--home", type=Path, default=None)
+    cli = ap.parse_args()
+    home = Home.resolve(cli.home)
+    inv_path = Path(cli.inventory).expanduser()
+
+    if cli.map_labels:
+        map_labels(inv_path, home)
+        return 0
+    inventory = Inventory.load(inv_path)
+    if any(hub_label(s) is None for s in inventory.stations if s.device().power):
+        say("Some stations have no hub label yet, so I can only name their logical port.")
+        if ask("Map the hub labels now (about a minute)? [Y/n]").lower() in ("", "y", "yes"):
+            map_labels(inv_path, home)
+            inventory = Inventory.load(inv_path)
+
+    targets = cli.target or sorted({s.device().target for s in inventory.stations})
+    results: list[dict] = []
+    for target in targets:
+        args = argparse.Namespace(
+            plan=cli.plan,
+            inventory=str(inv_path),
+            target=target,
+            wait=1200.0,
+            after_expects=4,
+            extra=["--test", cli.test],
+        )
+        if len(target_stations(inventory, target)) < 2:
+            say(f"{YELLOW}{target}: fewer than two stations, so no retry on a sibling.{RESET}")
+        n = 0
+        while n < cli.repeat:
+            r = one_pull(args, home, inventory, n + 1, cli.repeat)
+            r["target"] = target
+            results.append(r)
+            if r.get("finished_before_cut"):
+                if ask("Try this pull again? [Y/n]").lower() not in ("", "y", "yes"):
+                    n += 1
+                continue
+            n += 1
+            if n < cli.repeat:
+                ask("Press Enter for the next pull")
+
+    counted = [r for r in results if not r.get("finished_before_cut")]
+    say(f"\n{BOLD}Summary{RESET}")
+    for r in counted:
+        mark = f"{GREEN}PASS{RESET}" if r["ok"] else f"{RED}FAIL{RESET}"
+        missing = [k for k, v in r.get("checks", {}).items() if not v]
+        say(
+            f"  {mark}  {r['target']:<26} pulled {r['station']} ({r.get('label') or '?'})"
+            f"{'  missing: ' + ', '.join(missing) if missing else ''}"
+        )
+    passed = sum(r["ok"] for r in counted)
+    say(f"{passed}/{len(counted)} pulls passed")
+    out = Path(f"unplug-guided-{time.strftime('%Y%m%d-%H%M')}.json")
+    out.write_text(json.dumps(results, indent=2, default=str))
+    say(f"details: {out.resolve()}")
+    return 0 if counted and passed == len(counted) else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        say("\nstopped")
+        sys.exit(130)
