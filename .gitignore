@@ -10,3 +10,4 @@ __pycache__/
 .jigworks/
 /results/
 /artifacts/
+dist/

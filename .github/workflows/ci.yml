@@ -21,6 +21,12 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pyright
       - run: uv run pytest
+      - name: wheel builds and installs on its own
+        run: |
+          uv build
+          uv venv /tmp/wheel-venv
+          VIRTUAL_ENV=/tmp/wheel-venv uv pip install dist/*.whl
+          /tmp/wheel-venv/bin/jigworks --version
 
   postgres:
     # The same suite with the index on PostgreSQL (each test in its own schema).

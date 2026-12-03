@@ -1,0 +1,78 @@
+{
+  "schema_version": "1",
+  "run_id": "r_01M8YNXVGJ6JZWYMERPDH5M19S",
+  "project": "zephyr-hil-demo",
+  "repo": "/home/bench/jigworks/examples/zephyr-hil-demo",
+  "commit": "3d0a636145ef56d11a18d139df1069e173160636",
+  "ref": "main",
+  "event": "manual",
+  "trigger": "manual",
+  "priority": "interactive",
+  "plan_hash": "sha256:42dcbab040e37fdcdc8fe277a470c101bd9306232d7f300879383a3093a6535f",
+  "outcome": "passed",
+  "started_at": "2026-12-03T19:26:01.307Z",
+  "finished_at": "2026-12-03T19:28:51.352Z",
+  "baseline_run": null,
+  "jobs": [
+    {
+      "job_id": "j_01M8YNXVGJ6JZWYMERPDH5M19T",
+      "key": "build:app:nrf52840dk/nrf52840",
+      "kind": "build",
+      "test_id": null,
+      "build_id": "app",
+      "variant": null,
+      "variant_kind": null,
+      "target": "nrf52840dk/nrf52840",
+      "station_id": null,
+      "artifact": "sha256:e2923d82adbcf1acc33069842f4e100919bf2b777ab8d2e4b69910ff77faea7c",
+      "status": "passed",
+      "flaky": false,
+      "marginal": false,
+      "attempts": 1,
+      "reason": null,
+      "diagnoses": [],
+      "novelty": null
+    },
+    {
+      "job_id": "j_01M8YNXVGJ6JZWYMERPDH5M19V",
+      "key": "test:stability:hw:nrf52840dk/nrf52840",
+      "kind": "test",
+      "test_id": "stability",
+      "build_id": "app",
+      "variant": "hw",
+      "variant_kind": "hardware",
+      "target": "nrf52840dk/nrf52840",
+      "station_id": "rpi4/nrf52-a",
+      "artifact": "sha256:e2923d82adbcf1acc33069842f4e100919bf2b777ab8d2e4b69910ff77faea7c",
+      "status": "passed",
+      "flaky": false,
+      "marginal": false,
+      "attempts": 2,
+      "reason": null,
+      "diagnoses": [],
+      "novelty": null
+    }
+  ],
+  "gates": [
+    {
+      "id": "rom-growth",
+      "result": "passed",
+      "details": [
+        "nrf52840dk/nrf52840: rom_bytes=45456  -> ok"
+      ],
+      "notes": [
+        "nrf52840dk/nrf52840: no_baseline"
+      ]
+    },
+    {
+      "id": "must-pass",
+      "result": "passed",
+      "details": [],
+      "notes": [
+        "no jobs in scope"
+      ]
+    }
+  ],
+  "override": null,
+  "message": null
+}

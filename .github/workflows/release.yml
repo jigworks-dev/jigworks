@@ -1,0 +1,27 @@
+name: release
+
+# A tag vX.Y.Z builds the wheel and sdist and attaches them to a GitHub release (draft).
+# Publishing to PyPI waits on decision D12 (docs/phase2a_plan.md).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # hatch-vcs needs the tags
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv build
+      - name: version matches the tag
+        run: ls dist | grep -F "jigworks-${GITHUB_REF_NAME#v}"
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --notes-file CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}

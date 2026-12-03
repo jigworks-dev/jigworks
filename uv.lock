@@ -476,7 +476,6 @@ wheels = [
 
 [[package]]
 name = "jigworks"
-version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "jinja2" },
@@ -529,7 +528,7 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "typer", specifier = ">=0.12" },
 ]
-provides-extras = ["esptool", "pyocd", "hardware", "postgres"]
+provides-extras = ["esptool", "hardware", "postgres", "pyocd"]
 
 [package.metadata.requires-dev]
 dev = [

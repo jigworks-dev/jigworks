@@ -1,6 +1,6 @@
 [project]
 name = "jigworks"
-version = "0.1.0.dev0"
+dynamic = ["version"]
 description = "Purpose-built CI/CD for embedded software: plans, stations, hardware tests and reports"
 readme = "README.md"
 license = "Apache-2.0"
@@ -41,8 +41,14 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.25", "hatch-vcs>=0.4"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# Releases are tags vX.Y.Z. A copy without git history (an rsync, a source tarball without
+# PKG-INFO) builds as this version.
+raw-options = { fallback_version = "0.0.0" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/jigworks"]

@@ -1,0 +1,62 @@
+# Bench on rpi4: 2x nRF52840 DK and 2x ESP32-C3 DevKitC, all on the VIA VL817 hub
+# (uhubctl per-port power; the hub has a second hub inside at 1-1.2.4).
+lab: rpi4
+
+stations:
+- id: nrf52-a
+  host: rpi4
+  labels: {board: nrf52840dk}
+  canary: {image: canaries/nrf52840dk.hex, expect: "Hello World", timeout: 20s}
+  devices:
+  - role: dut
+    target: nrf52840dk/nrf52840
+    serial: "000683612121"
+    flash: {driver: west, runner: nrfutil}
+    console: {driver: serial, port: 
+        /dev/serial/by-id/usb-SEGGER_J-Link_000683612121-if00, baud: 115200}
+    power: {driver: uhubctl, hub: "1-1.2.4", port: 3, label: '4'}
+
+- id: nrf52-b
+  host: rpi4
+  labels: {board: nrf52840dk}
+  canary: {image: canaries/nrf52840dk.hex, expect: "Hello World", timeout: 20s}
+  devices:
+  - role: dut
+    target: nrf52840dk/nrf52840
+    serial: "000683930094"
+    flash: {driver: west, runner: nrfutil}
+    console: {driver: serial, port: 
+        /dev/serial/by-id/usb-SEGGER_J-Link_000683930094-if00, baud: 115200}
+    power: {driver: uhubctl, hub: "1-1.2", port: 1, label: '3'}
+
+- id: esp32c3-a
+  host: rpi4
+  labels: {board: esp32c3_devkitc}
+  canary: {image: canaries/esp32c3_devkitc.bin, expect: "Hello World", timeout: 
+      20s}
+  devices:
+  - role: dut
+    target: esp32c3_devkitc/esp32c3
+    flash: {driver: esptool, port: 
+        /dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_38904a5f1775eb11918681afb7be2ba5-if00-port0,
+      chip: esp32c3}
+    console: {driver: serial, port: 
+        /dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_38904a5f1775eb11918681afb7be2ba5-if00-port0,
+      baud: 115200, dtr: false, rts: false}
+    power: {driver: uhubctl, hub: "1-1.2", port: 2, label: '2'}
+
+- id: esp32c3-b
+  host: rpi4
+  labels: {board: esp32c3_devkitc}
+  canary: {image: canaries/esp32c3_devkitc.bin, expect: "Hello World", timeout: 
+      20s}
+  devices:
+  - role: dut
+    target: esp32c3_devkitc/esp32c3
+    flash: {driver: esptool, port: 
+        /dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_1c5bea8e3e75eb119ca57fafb7be2ba5-if00-port0,
+      chip: esp32c3}
+    console: {driver: serial, port: 
+        /dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_1c5bea8e3e75eb119ca57fafb7be2ba5-if00-port0,
+      baud: 115200, dtr: false, rts: false}
+    power: {driver: uhubctl, hub: "1-1.2.4", port: 2, label: '5'} # was 1-1.2 port 3 (label 1): stopped enumerating 2026-12-03

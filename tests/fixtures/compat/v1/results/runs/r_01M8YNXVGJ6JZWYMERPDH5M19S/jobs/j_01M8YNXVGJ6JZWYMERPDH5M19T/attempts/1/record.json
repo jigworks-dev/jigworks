@@ -1,0 +1,95 @@
+{
+  "schema_version": "1",
+  "kind": "build",
+  "test_id": "zephyr-hil-demo/build:app",
+  "job_id": "j_01M8YNXVGJ6JZWYMERPDH5M19T",
+  "attempt": 1,
+  "run_id": "r_01M8YNXVGJ6JZWYMERPDH5M19S",
+  "variant": null,
+  "provider": null,
+  "runner": "west",
+  "seed": null,
+  "dut_id": null,
+  "station_id": null,
+  "target": "nrf52840dk/nrf52840",
+  "artifact": "sha256:e2923d82adbcf1acc33069842f4e100919bf2b777ab8d2e4b69910ff77faea7c",
+  "status": "passed",
+  "marginal": false,
+  "flaky": false,
+  "started_at": "2026-12-03T19:26:01.330Z",
+  "duration_ms": 59483,
+  "message": null,
+  "phases": [
+    {
+      "name": "build",
+      "kind": "main",
+      "result": "continue",
+      "started_at": "2026-12-03T19:26:01.330Z",
+      "duration_ms": 59483,
+      "message": null,
+      "measurements": [
+        {
+          "name": "rom_bytes",
+          "value": 45456,
+          "unit": "B",
+          "display_unit": "B",
+          "validators": [],
+          "marginal": [],
+          "outcome": "pass",
+          "is_marginal": false,
+          "limit_source": "none",
+          "dimensions": []
+        },
+        {
+          "name": "ram_bytes",
+          "value": 9984,
+          "unit": "B",
+          "display_unit": "B",
+          "validators": [],
+          "marginal": [],
+          "outcome": "pass",
+          "is_marginal": false,
+          "limit_source": "none",
+          "dimensions": []
+        },
+        {
+          "name": "build_time",
+          "value": 59.484,
+          "unit": "s",
+          "display_unit": "s",
+          "validators": [],
+          "marginal": [],
+          "outcome": "pass",
+          "is_marginal": false,
+          "limit_source": "none",
+          "dimensions": []
+        }
+      ],
+      "attachments": []
+    }
+  ],
+  "cases": [],
+  "diagnoses": [],
+  "attachments": [
+    "attachments/build.log"
+  ],
+  "labels": {},
+  "environment": {
+    "toolchain": "zephyr-sdk@0.17.2",
+    "tool.west": "1.5.0",
+    "tool.cmake": "3.31.6",
+    "tool.ninja": "1.12.1",
+    "tool.dtc": "1.7.2",
+    "tool.git": "2.47.3",
+    "tool.zephyr-sdk": "0.17.2",
+    "build_dir": "/home/bench/.local/share/jigworks/work/builds/e2923d82adbcf1ac"
+  },
+  "artifacts": {
+    "zephyr/.config": "sha256:61c78e4f3497bd54e38e4951b9775efe52e35936702d7edade7a81b8e428959e",
+    "zephyr/runners.yaml": "sha256:31ca4689179be6734d850b1e0caff37c47f614869d177c9ab21936045f6de190",
+    "zephyr/zephyr.bin": "sha256:e38f38fbf34cee2d32ad64f8bc52ca90c4685708d387e756935a5efe2fc5a703",
+    "zephyr/zephyr.elf": "sha256:ff77799c88607e56d2201537d749aa4c5ea52cae427c65f9290922863a9a395b",
+    "zephyr/zephyr.hex": "sha256:de048b23016cc035d58a9b10788a018a3f246a538120e10871e52d298ca56698",
+    "zephyr/zephyr.map": "sha256:b69b5bc4540432f7ceb49a4c0fc065e4e04b05d06bd80088fee2533fc5125580"
+  }
+}
