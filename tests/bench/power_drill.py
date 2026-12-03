@@ -1,0 +1,188 @@
+"""Unplug drill by power cut (success criterion 3), automated for stations with uhubctl power.
+
+Each repetition starts a hardware run, waits until the smoke test is past boot (in its main
+phases), then cuts the power of whichever station the job landed on, as if its cable had been
+pulled. It then checks what criterion 3 asks:
+
+* the attempt is ``broken`` with a station-kind diagnosis (never ``failed``),
+* the job is re-queued: a second attempt runs, on a sibling station when one matches,
+* the station goes ``suspect`` (or ``quarantined``),
+* station teardown left the port powered off.
+
+Usage (on the bench host, venv active, ZEPHYR_BASE set)::
+
+    python tests/bench/power_drill.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab \\
+        --target nrf52840dk/nrf52840 --repeat 10 -- --test smoke
+
+The power stays off for ``--off`` seconds; after that the board is powered again (the health
+keeper's canary will also power it to check it). A real cable pull can't be undone by the lab,
+so pair this with a few manual pulls (tests/bench/unplug_drill.md).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from jigworks.home import Home
+from jigworks.records.index import Index
+from jigworks.records.writer import ResultsTree
+from jigworks.station.drivers import make_power
+from jigworks.station.drivers.base import ActionLog
+from jigworks.station.inventory import Inventory
+
+POLL_S = 0.2
+
+
+def newest_run(results: Path, after: float) -> Path | None:
+    runs = [p for p in (results / "runs").glob("r_*") if p.stat().st_mtime >= after]
+    return max(runs, key=lambda p: p.stat().st_mtime) if runs else None
+
+
+def find_hw_attempt(run_dir: Path, target: str) -> tuple[Path, str] | None:
+    """(attempt dir, station id) of attempt 1 of the hardware job for ``target``, once started."""
+    for spec_path in run_dir.glob("jobs/*/attempts/1/attempt-spec.json"):
+        spec = json.loads(spec_path.read_text())
+        if (
+            spec.get("provider") == "lab"
+            and spec.get("station_id")
+            and (spec.get("target") or "").startswith(target)
+        ):
+            return spec_path.parent, spec["station_id"]
+    return None
+
+
+def in_main_phase(attempt: Path) -> bool:
+    """True once the test has seen the boot banner and 'app ready' (two successful expects)."""
+    log = attempt / "attachments" / "driver-actions.log"
+    if not log.exists():
+        return False
+    return sum(1 for line in log.read_text().splitlines() if ".expect ok" in line) >= 2
+
+
+def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> dict:
+    t0 = time.time()
+    cmd = [
+        "jigworks",
+        "run",
+        args.plan,
+        "--local",
+        "-i",
+        args.inventory,
+        "--only",
+        "hardware",
+        "--target",
+        args.target,
+        "--json",
+        *args.extra,
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    out: dict = {"cut": None, "station": None}
+    out_text: list[str] = []
+    reader = threading.Thread(
+        target=lambda: out_text.append(proc.stdout.read() if proc.stdout else ""), daemon=True
+    )
+    reader.start()
+
+    # Find the attempt and the station it runs on, wait for the main phases, then cut power.
+    deadline = time.time() + args.wait
+    while time.time() < deadline and proc.poll() is None:
+        run_dir = newest_run(home.results, t0)
+        found = find_hw_attempt(run_dir, args.target) if run_dir else None
+        if found and in_main_phase(found[0]):
+            attempt, sid = found
+            station = inventory.get(sid)
+            dev = station.device()
+            power = make_power(dev.power, dev, ActionLog())
+            power.off()
+            out.update(cut=time.time(), station=sid, attempt=str(attempt))
+            time.sleep(args.off)
+            power.on()
+            break
+        time.sleep(POLL_S)
+    proc.wait(timeout=args.wait)
+    reader.join(timeout=10)
+    if out["cut"] is None:
+        return {**out, "ok": False, "why": "never reached the main phases (or no lab job ran)"}
+
+    run = json.loads("".join(out_text))["data"]
+    job = next(
+        j
+        for j in run["jobs"]
+        if j["kind"] == "test" and (j.get("target") or "").startswith(args.target)
+    )
+    tree = ResultsTree(home.results)
+    first = tree.read_record(Path(out["attempt"]) / "record.json")
+    station_diag = [d.code for d in first.diagnoses if d.kind == "station"]
+    events = Index(home.index_db).station_events(out["station"], limit=50)
+    went_bad = any(
+        ("->suspect" in e["kind"] or "->quarantined" in e["kind"])
+        for e in events
+        if e["at"] >= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(out["cut"] - 1))
+    )
+    teardown = Path(out["attempt"]) / "attachments" / "station-teardown.log"
+    port_off = teardown.exists() and ".off ok" in teardown.read_text()
+    checks = {
+        "broken_not_failed": first.status == "broken",
+        "station_diagnosis": bool(station_diag),
+        "requeued": job["attempts"] >= 2,
+        "sibling": job["attempts"] >= 2 and job.get("station_id") not in (None, out["station"]),
+        "station_suspect_or_quarantined": went_bad,
+        "port_powered_off": port_off,
+    }
+    required = list(
+        checks
+    )  # every bench board type has a sibling station, so "sibling" is required too
+    return {
+        **out,
+        "run_id": run["run_id"],
+        "outcome": run["outcome"],
+        "job_status": job["status"],
+        "final_station": job.get("station_id"),
+        "diagnoses": station_diag,
+        "checks": checks,
+        "ok": all(checks[k] for k in required),
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--plan", required=True)
+    ap.add_argument("--inventory", required=True)
+    ap.add_argument("--target", required=True, help="board target whose hardware job to cut")
+    ap.add_argument("--repeat", type=int, default=10)
+    ap.add_argument("--off", type=float, default=10.0, help="seconds the power stays off")
+    ap.add_argument("--wait", type=float, default=1200.0, help="seconds to wait for a run")
+    ap.add_argument("--home", type=Path, default=None)
+    ap.add_argument("extra", nargs="*", help="extra jigworks run arguments (after --)")
+    args = ap.parse_args()
+    home = Home.resolve(args.home)
+    inventory = Inventory.load(Path(args.inventory))
+    results = []
+    for i in range(1, args.repeat + 1):
+        r = drill_once(args, home, inventory)
+        results.append(r)
+        failed = [k for k, v in r.get("checks", {}).items() if not v]
+        print(
+            f"drill {i}/{args.repeat}: {'PASS' if r['ok'] else 'FAIL'}  cut {r.get('station')}  "
+            f"-> {r.get('job_status')} on {r.get('final_station')}  diag={r.get('diagnoses')}  "
+            f"{'missing: ' + ', '.join(failed) if failed else ''}{r.get('why', '')}",
+            flush=True,
+        )
+    passed = sum(r["ok"] for r in results)
+    print(f"DRILL {args.target}: {passed}/{len(results)} passed")
+    out = Path(f"drill-{args.target.split('/')[0]}-{time.strftime('%Y%m%d-%H%M')}.json")
+    out.write_text(json.dumps(results, indent=2, default=str))
+    print(f"details: {out.resolve()}")
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

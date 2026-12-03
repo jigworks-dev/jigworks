@@ -1,5 +1,22 @@
 # Unplug drill (success criterion 3)
 
+## Automated: power cut mid-test
+
+For stations with `uhubctl` power, `tests/bench/power_drill.py` cuts the power of whichever
+station a hardware job landed on, once the test is past boot, and checks every point below
+automatically (10 repetitions per board type):
+
+```sh
+python tests/bench/power_drill.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab \
+    --target nrf52840dk/nrf52840 --repeat 10 -- --test smoke
+python tests/bench/power_drill.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab \
+    --target esp32c3_devkitc/esp32c3 --repeat 10 -- --test smoke
+```
+
+## Manual: real cable pulls
+
+A power cut that the lab can undo isn't quite a pulled cable, so also do a few by hand:
+
 Repeat 10 times per board family:
 
 1. `jigworks run examples/zephyr-hil-demo --only hardware --station <station>` and, while the
