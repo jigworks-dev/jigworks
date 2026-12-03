@@ -1,0 +1,20 @@
+{
+  "commit": "3d0a636145ef56d11a18d139df1069e173160636",
+  "ref": "main",
+  "dirty": true,
+  "west_lock": "manifest:\n  group-filter:\n  - -babblesim\n  - -optional\n  projects:\n  - name: zephyr\n    url: https://github.com/zephyrproject-rtos/zephyr\n    revision: 413b789deb391d3a37d06b463288a5fe765ee57e\n    west-commands: scripts/west-commands.yml\n  - name: cmsis_6\n    url: https://github.com/zephyrproject-rtos/CMSIS_6\n    revision: 06d952b6713a2ca41c9224a62075e4059402a151\n    path: modules/hal/cmsis_6\n    groups:\n    - hal\n  - name: hal_espressif\n    url: https://github.com/zephyrproject-rtos/hal_espressif\n    revision: f3453bdeced28642424692aae32cce4eec3f2d7f\n    path: modules/hal/espressif\n    west-commands: west/west-commands.yml\n    groups:\n    - hal\n  - name: hal_nordic\n    url: https://github.com/zephyrproject-rtos/hal_nordic\n    revision: 9587b1dcb83d24ab74e89837843a5f7d573f7059\n    path: modules/hal/nordic\n    groups:\n    - hal\n  - name: mbedtls\n    url: https://github.com/zephyrproject-rtos/mbedtls\n    revision: 85440ef5fffa95d0e9971e9163719189cf34d979\n    path: modules/crypto/mbedtls\n    groups:\n    - crypto\n  - name: tinycrypt\n    url: https://github.com/zephyrproject-rtos/tinycrypt\n    revision: 1012a3ebee18c15ede5efc8332ee2fc37817670f\n    path: modules/crypto/tinycrypt\n    groups:\n    - crypto\n  self:\n    path: manifest",
+  "toolchain": "zephyr-sdk@0.17.2",
+  "tools": {
+    "west": "1.5.0",
+    "cmake": "3.31.6",
+    "ninja": "1.12.1",
+    "dtc": "1.7.2",
+    "git": "2.47.3",
+    "zephyr-sdk": "0.17.2"
+  },
+  "build_flags": {
+    "app": []
+  },
+  "builder": "rpi4 (Linux aarch64)",
+  "python": "3.13.5"
+}

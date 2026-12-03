@@ -1,0 +1,88 @@
+{
+  "schema_version": "1",
+  "kind": "test",
+  "test_id": "zephyr-hil-demo/stability",
+  "job_id": "j_01M8YNXVGJ6JZWYMERPDH5M19V",
+  "attempt": 2,
+  "run_id": "r_01M8YNXVGJ6JZWYMERPDH5M19S",
+  "variant": "hw",
+  "provider": "lab",
+  "runner": "jigworks",
+  "seed": null,
+  "dut_id": "probe:000683612121",
+  "station_id": "rpi4/nrf52-a",
+  "target": "nrf52840dk/nrf52840",
+  "artifact": "sha256:e2923d82adbcf1acc33069842f4e100919bf2b777ab8d2e4b69910ff77faea7c",
+  "status": "passed",
+  "marginal": false,
+  "flaky": false,
+  "started_at": "2026-12-03T19:27:43.163Z",
+  "duration_ms": 65113,
+  "message": null,
+  "phases": [
+    {
+      "name": "flash_and_boot",
+      "kind": "setup",
+      "result": "continue",
+      "started_at": "2026-12-03T19:27:47.319Z",
+      "duration_ms": 17454,
+      "message": null,
+      "measurements": [],
+      "attachments": []
+    },
+    {
+      "name": "sustained_ping",
+      "kind": "main",
+      "result": "continue",
+      "started_at": "2026-12-03T19:28:04.774Z",
+      "duration_ms": 40163,
+      "message": null,
+      "measurements": [
+        {
+          "name": "pongs",
+          "value": 200,
+          "unit": "",
+          "display_unit": "",
+          "validators": [
+            {
+              "op": "==",
+              "value": 200,
+              "of": null
+            }
+          ],
+          "marginal": [],
+          "outcome": "pass",
+          "is_marginal": false,
+          "limit_source": "test",
+          "dimensions": []
+        }
+      ],
+      "attachments": []
+    },
+    {
+      "name": "power_off",
+      "kind": "teardown",
+      "result": "continue",
+      "started_at": "2026-12-03T19:28:44.938Z",
+      "duration_ms": 3337,
+      "message": null,
+      "measurements": [],
+      "attachments": []
+    }
+  ],
+  "cases": [],
+  "diagnoses": [],
+  "attachments": [
+    "attachments/console-dut.log",
+    "attachments/driver-actions.log",
+    "attachments/runner.log",
+    "attachments/station-teardown.log"
+  ],
+  "labels": {},
+  "environment": {
+    "toolchain": "zephyr-sdk@0.17.2",
+    "lab": "rpi4",
+    "host": "rpi4"
+  },
+  "artifacts": {}
+}

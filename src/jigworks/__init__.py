@@ -19,7 +19,13 @@ from jigworks.testkit.api import (
 from jigworks.testkit.diagnosers import Diagnosis
 from jigworks.testkit.measurement import Measurement
 
-__version__ = "0.1.0.dev0"
+try:
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _dist_version
+
+    __version__ = _dist_version("jigworks")
+except PackageNotFoundError:  # running from a source tree that isn't installed
+    __version__ = "0.0.0+unknown"
 
 __all__ = [
     "Diagnosis",
