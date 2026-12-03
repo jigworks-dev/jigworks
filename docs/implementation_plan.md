@@ -247,7 +247,7 @@ Fakes are part of the product (spec: "accept community drivers with tests on fak
 
 | Criterion | Delivered by | Verified by |
 | --- | --- | --- |
-| 1. pip install → passing HIL run < 60 min | `init`, `lab check`, README, bench guide (wk 7) | Timed stranger test |
+| 1. pip install → passing HIL run < 60 min | `init`, `lab check`, README, bench guide (wk 7) | Timed stranger test (deferred to Phase 2; see decision 0003) |
 | 2. 100 runs, no lab failure reported as `failed` | Typed driver errors + built-in diagnosers (wk 3), canary/retry (wk 5) | Soak script + hand audit of every non-pass |
 | 3. Unplug → `broken` + station diagnosis, re-queued, station `suspect`/`quarantined`, port off | `device_gone`, retry, state machine, teardown (wk 4–5) | Fake scenario test in CI + bench drill (10 repetitions) |
 | 4. `run` and daemon produce equivalent records | Single `Engine` (rule 1) | Integration test diffing records modulo ids/timestamps |

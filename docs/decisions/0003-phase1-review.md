@@ -1,7 +1,8 @@
 # 0003 · Phase 1 (POC) review on the reference bench
 
-Status: in progress (Dec 2026). Criteria 2 and 3 are met on the bench; criterion 1 (timed
-README test by someone new) is still to do.
+Status: Phase 1 closed (Dec 2026). Criteria 2 and 3 are met on the bench. Criterion 1's
+timed test by someone new is deferred by the maintainer and carried into Phase 2; a rehearsal
+of the README stands in for it until then.
 
 ## Bench
 
@@ -15,7 +16,7 @@ host (`~/bench`), not in this repo.
 | # | Criterion | Result |
 | --- | --- | --- |
 | e2e | Real QEMU run in CI | Passing; nightly and on demand (`e2e-qemu.yml`) |
-| 1 | `pip install` to a passing HIL run in < 60 min | **Open**: timed README test by someone new |
+| 1 | `pip install` to a passing HIL run in < 60 min | **Deferred** (the test by someone new). Rehearsal by the developer: < 4 min from `pip install` to a passing hardware run, for nRF52840 and for ESP32-C3 (fresh venv and Jigworks home, `hello_world` as the app, Zephyr already working). Not a substitute: the rehearser knew the tool. |
 | 2 | 100 consecutive hardware runs, no lab failure reported as `failed` | **Met**: 100/100 runs passed. 400/400 jobs (200 builds, 200 board tests on nRF52840 and ESP32-C3), no retries, nothing flaky. Nothing to audit. |
 | 3 | Unplug: `broken` + station diagnosis, re-queued (sibling), station `suspect`/`quarantined`, port off | **Met (automated)**: 20/20 power cuts mid-test (10 nRF52840, 10 ESP32-C3), every check passed: `device_gone`, retry passed on the sibling, station suspect, port left off. **Guided cable pulls**: first round 5/6 (the sixth exposed a lab failure reported as `failed`, fixed by decision 0004); after the fix, nRF52840 3/3, plus 2 pulls the drill script mis-timed that Jigworks still handled correctly (`broken`, station diagnosis, retry passed on the sibling). |
 
@@ -99,9 +100,22 @@ healthy canaries), and the guided script ignores ports that Jigworks itself swit
   udev removes the port's /dev link, and a `send` to a lost device wasn't in the action log, so
   the drill script mistook some pulls for the test ending on its own. Fixed in both.
 
-## Open items
+## README rehearsal
 
-* Criterion 1: timed README test by someone new.
+Followed the quickstart literally on the bench. Found and fixed (393af96):
+
+* `jigworks init` left every identifier as `CHANGE-ME`; it now detects connected boards
+  (probe serial, console path, switchable hub port, ESP32 flash/console settings) and prints
+  switched-off ports and the hub's udev rule when needed.
+* An app outside the west workspace without `ZEPHYR_BASE` failed its build after 50 s with
+  "exit code 1"; `check` now warns and `run` stops before building, with the fix.
+* Build failures show their error line; narrowed runs don't build unused targets.
+
+## Open items (carried into Phase 2)
+
+* Criterion 1: timed README test by someone new (deferred). Repo access: the repo is private,
+  so the README's `pip install git+https://...` needs collaborator access, a public repo or a
+  wheel.
 * Hub label 4 (nrf52-a): two of its pulls silenced the target while the J-Link stayed
   connected (no USB disconnect until teardown). Handled correctly since 0004, but worth
   checking that board's cable and connector.
