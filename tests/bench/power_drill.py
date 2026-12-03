@@ -1,7 +1,7 @@
 """Unplug drill by power cut (success criterion 3), automated for stations with uhubctl power.
 
-Each repetition starts a hardware run, waits until the smoke test is past boot (in its main
-phases), then cuts the power of whichever station the job landed on, as if its cable had been
+Each repetition starts a hardware run, waits until the test is past boot and into its main
+phase, then cuts the power of whichever station the job landed on, as if its cable had been
 pulled. It then checks what criterion 3 asks:
 
 * the attempt is ``broken`` with a station-kind diagnosis (never ``failed``),
@@ -12,7 +12,12 @@ pulled. It then checks what criterion 3 asks:
 Usage (on the bench host, venv active, ZEPHYR_BASE set)::
 
     python tests/bench/power_drill.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab \\
-        --target nrf52840dk/nrf52840 --repeat 10 -- --test smoke
+        --target nrf52840dk/nrf52840 --repeat 10 -- --test stability
+
+The test must stay in its main phase for a few seconds (``uhubctl`` takes ~2 s to cut a port):
+the example's ``stability`` test pings for ~20 s. A smoke test is over in a few hundred ms
+after boot, so the cut would land in teardown and prove nothing; the drill reports that as
+``cut after the attempt finished``.
 
 The power stays off for ``--off`` seconds; after that the board is powered again (the health
 keeper's canary will also power it to check it). A real cable pull can't be undone by the lab,
@@ -57,12 +62,12 @@ def find_hw_attempt(run_dir: Path, target: str) -> tuple[Path, str] | None:
     return None
 
 
-def in_main_phase(attempt: Path) -> bool:
-    """True once the test has seen the boot banner and 'app ready' (two successful expects)."""
+def in_main_phase(attempt: Path, expects: int) -> bool:
+    """True once the test has had ``expects`` successful console expects (boot, ready, ...)."""
     log = attempt / "attachments" / "driver-actions.log"
     if not log.exists():
         return False
-    return sum(1 for line in log.read_text().splitlines() if ".expect ok" in line) >= 2
+    return sum(1 for line in log.read_text().splitlines() if ".expect ok" in line) >= expects
 
 
 def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> dict:
@@ -94,8 +99,9 @@ def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> di
     while time.time() < deadline and proc.poll() is None:
         run_dir = newest_run(home.results, t0)
         found = find_hw_attempt(run_dir, args.target) if run_dir else None
-        if found and in_main_phase(found[0]):
+        if found and in_main_phase(found[0], args.after_expects):
             attempt, sid = found
+            out["finished_before_cut"] = (attempt / "record.json").exists()
             station = inventory.get(sid)
             dev = station.device()
             power = make_power(dev.power, dev, ActionLog())
@@ -109,6 +115,9 @@ def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> di
     reader.join(timeout=10)
     if out["cut"] is None:
         return {**out, "ok": False, "why": "never reached the main phases (or no lab job ran)"}
+
+    if out.get("finished_before_cut"):
+        return {**out, "ok": False, "why": "cut after the attempt finished (test too short?)"}
 
     run = json.loads("".join(out_text))["data"]
     job = next(
@@ -160,6 +169,12 @@ def main() -> int:
     ap.add_argument("--repeat", type=int, default=10)
     ap.add_argument("--off", type=float, default=10.0, help="seconds the power stays off")
     ap.add_argument("--wait", type=float, default=1200.0, help="seconds to wait for a run")
+    ap.add_argument(
+        "--after-expects",
+        type=int,
+        default=4,
+        help="cut once this many console expects succeeded (stability: boot, ready, prompt, pong)",
+    )
     ap.add_argument("--home", type=Path, default=None)
     ap.add_argument("extra", nargs="*", help="extra jigworks run arguments (after --)")
     args = ap.parse_args()

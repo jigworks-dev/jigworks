@@ -31,6 +31,14 @@ tests:
       emu: { provider: qemu, target: qemu_cortex_m3 }
       hw: { provider: lab, requires: { board: [nrf52840dk, esp32c3_devkitc] } }
 
+  - id: stability   # hardware only; not on push. The unplug drill cuts power during this one.
+    build: app
+    runner: jigworks
+    entry: tests/hil/stability.py:test
+    timeout: 3m
+    variants:
+      hw: { provider: lab, requires: { board: [nrf52840dk, esp32c3_devkitc] } }
+
   - id: timing
     build: app
     runner: jigworks
