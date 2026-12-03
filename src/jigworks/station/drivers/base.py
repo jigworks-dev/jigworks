@@ -42,12 +42,22 @@ class DeviceGone(DriverError):
 class ExpectTimeout(DriverError):
     code = "expect_timeout"
 
-    def __init__(self, pattern: str, timeout: float, received_any: bool, tail: str):
+    def __init__(
+        self, pattern: str, timeout: float, received_any: bool, tail: str, silent: bool = False
+    ):
         self.pattern = pattern
         self.timeout = timeout
         self.received_any = received_any
         self.tail = tail
-        what = "no output at all" if not received_any else f"last output: {tail[-200:]!r}"
+        # Not a single byte arrived while waiting: a hung firmware, or a target that lost power
+        # behind a probe that is still connected. The diagnoser treats that as ambiguous.
+        self.silent = silent
+        if not received_any:
+            what = "no output at all"
+        elif silent:
+            what = f"console silent while waiting; last output: {tail[-200:]!r}"
+        else:
+            what = f"last output: {tail[-200:]!r}"
         super().__init__(f"did not see {pattern!r} within {timeout:g}s ({what})")
 
 
@@ -204,6 +214,10 @@ class Console:
         self._closed = False
         self._gone: DriverError | None = None
         self._received_any = False
+        # Chunks received, and the count when the last command was sent: an expect that times
+        # out with nothing received since the command (or since it began) saw total silence.
+        self._rx_count = 0
+        self._rx_at_send: int | None = None
         self._log_path = log_path
         self._log_file: Any = None
         self._at_line_start = True
@@ -270,6 +284,9 @@ class Console:
         seconds = parse_duration(timeout)
         deadline = time.monotonic() + seconds
         with self.actions.track(self.name, "expect", rx.pattern), self._cond:
+            # A fast target can answer before the expect starts: count from the command.
+            baseline = self._rx_at_send if self._rx_at_send is not None else self._rx_count
+            self._rx_at_send = None
             while True:
                 m = rx.search(self._buf, self._pos)
                 if m:
@@ -280,7 +297,11 @@ class Console:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or self._closed:
                     raise ExpectTimeout(
-                        rx.pattern, seconds, self._received_any, self._buf[self._pos :]
+                        rx.pattern,
+                        seconds,
+                        self._received_any,
+                        self._buf[self._pos :],
+                        silent=self._rx_count == baseline,
                     )
                 self._cond.wait(min(remaining, 0.2))
 
@@ -290,6 +311,9 @@ class Console:
         if self._gone is not None:
             raise self._gone
         with self.actions.track(self.name, "send", repr(data)[:80]):
+            with self._cond:
+                if self._rx_at_send is None:  # first command since the last expect
+                    self._rx_at_send = self._rx_count
             self._write(data)
 
     # feeding
@@ -300,6 +324,7 @@ class Console:
         with self._cond:
             self._buf += text
             self._received_any = True
+            self._rx_count += 1
             if len(self._buf) > 4_000_000:  # bound memory on chatty consoles
                 drop = len(self._buf) - 2_000_000
                 self._buf = self._buf[drop:]

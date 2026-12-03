@@ -149,11 +149,22 @@ def map_labels(inventory_path: Path, home: Home) -> None:
 # --- one pull ------------------------------------------------------------------------------------
 
 
+def jigworks_released(actions: Path) -> int:
+    """How many times the attempt has released or powered off the board's port itself."""
+    if not actions.exists():
+        return 0
+    marks = (".pause ", ".off ", ".sysfs_disable ", ".cycle ")
+    return sum(1 for line in actions.read_text().splitlines() if any(m in line for m in marks))
+
+
 def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, float | None]:
     """Watch every station's console port until the right one disappears.
 
-    Returns ("pulled", time), ("too_late", None) if the attempt ended first, or ("timeout", None).
+    Returns ("pulled", time), ("too_late", None) if the attempt ended first (including the
+    test powering the board off itself), or ("timeout", None).
     """
+    actions = attempt / "attachments" / "driver-actions.log"
+    released_at_start = jigworks_released(actions)
     ports = {s.qualified_id: console_port(s) for s in inventory.stations}
     present = {k for k, p in ports.items() if p and os.path.exists(p)}
     warned: set[str] = set()
@@ -163,6 +174,9 @@ def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, f
             return "too_late", None
         port = ports.get(sid)
         if port and not os.path.exists(port):
+            # The test's own teardown (power off) also removes the port: that's not a pull.
+            if jigworks_released(actions) > released_at_start:
+                return "too_late", None
             return "pulled", time.time()
         for other in present - {sid} - warned:
             p = ports[other]
@@ -205,7 +219,7 @@ def one_pull(
         out["cut"] = time.time()
         out["finished_before_cut"] = True
         say(
-            f"{RED}{'The test finished before the cable came out' if status == 'too_late' else 'No pull seen within 30 s'}; "
+            f"{RED}{'The test ended before the cable came out' if status == 'too_late' else 'No pull seen within 30 s'}; "
             f"this one won't count.{RESET}"
         )
 
@@ -230,6 +244,12 @@ def one_pull(
         )
     elif r.get("why"):
         say(f"{RED}{r['why']}{RESET}")
+        rec = Path(out["attempt"]) / "record.json" if out.get("attempt") else None
+        if rec is not None and rec.exists():
+            d = json.loads(rec.read_text())
+            diags = ", ".join(f"{x['code']} ({x['kind']})" for x in d.get("diagnoses", []))
+            say(f"  the attempt on {sid} ended {d.get('status')}: {diags or 'no diagnosis'}")
+            r["attempt_status"], r["attempt_diagnoses"] = d.get("status"), diags
 
     if status == "pulled":
         say(f"\nChecking the board you replugged ({sid}): 3 canary cycles, about a minute...")

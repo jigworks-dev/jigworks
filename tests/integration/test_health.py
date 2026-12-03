@@ -6,6 +6,7 @@ from jigworks.cli import app
 from jigworks.home import Config, HealthConfig
 from jigworks.plan.compile import Filters
 from jigworks.records.index import Index
+from jigworks.records.writer import ResultsTree
 from jigworks.sched.engine import Engine, RunRequest
 from jigworks.station.drivers.fake import FakeBoard
 from tests.conftest import FIXTURES
@@ -119,3 +120,44 @@ def test_requalify_leaves_a_ready_station_ready(home, fake_lab):
     assert r.exit_code == 0, r.output
     assert "now ready" in r.output
     assert Index(home.index_db).station_states()["fake-bench/nrf-a"]["state"] == "ready"
+
+
+def test_board_that_goes_silent_mid_test_is_retried_on_the_sibling(project, home, fake_lab):
+    """Bench finding: an nRF target went silent mid-test while its J-Link stayed connected, and
+    the job was reported failed. Silence is ambiguous, so it's a station problem first."""
+    FakeBoard("nrf-a").update(responses={})  # nrf-a stops answering; nrf-b is fine
+    cfg = Config(health=HealthConfig(canary_idle=None))
+    record, _ = run(project, home, fake_lab, config=cfg, filters=Filters(kinds=["hardware"]))
+    hw = job(record, "test:smoke:hw")
+    assert hw.status == "passed" and hw.station_id == "fake-bench/nrf-b", (hw.status, hw.diagnoses)
+    assert record.outcome == "passed"
+    tree = ResultsTree(home.results)
+    attempts = [
+        tree.read_record(p) for p in home.results.glob("runs/*/jobs/*/attempts/*/record.json")
+    ]
+    on_a = [
+        a for a in attempts if a.station_id == "fake-bench/nrf-a" and a.test_id.endswith("/smoke")
+    ]
+    assert on_a, "the engine picks nrf-a first (by id); the scenario needs that"
+    for a in on_a:  # the attempt on the silent board was a station problem, not the code
+        assert a.status == "broken"
+        assert [(d.code, d.kind) for d in a.diagnoses] == [("console_went_silent", "station")]
+
+
+def test_firmware_that_hangs_everywhere_is_a_code_failure(project, home, fake_lab):
+    for b in ("nrf-a", "nrf-b"):
+        FakeBoard(b).update(responses={})  # the app never answers ping; canaries still pass
+    cfg = Config(health=HealthConfig(canary_idle=None))
+    record, engine = run(project, home, fake_lab, config=cfg, filters=Filters(kinds=["hardware"]))
+    hw = job(record, "test:smoke:hw")
+    assert hw.status == "failed", (hw.status, hw.reason, hw.diagnoses)
+    assert "hang_confirmed" in hw.diagnoses
+    assert {engine.stations.state(s) for s in ("fake-bench/nrf-a", "fake-bench/nrf-b")} == {"ready"}
+
+
+def test_firmware_that_answers_wrongly_fails_at_once(project, home, fake_lab):
+    for b in ("nrf-a", "nrf-b"):
+        FakeBoard(b).update(responses={"ping": "error: unknown command"})
+    record, _ = run(project, home, fake_lab, filters=Filters(kinds=["hardware"]))
+    hw = job(record, "test:smoke:hw")
+    assert hw.status == "failed" and hw.attempts == 1 and "expect_timeout" in hw.diagnoses

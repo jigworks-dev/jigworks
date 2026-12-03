@@ -368,3 +368,34 @@ def test_uhubctl_on_that_hangs_switches_the_port_back_off(tmp_path):
         UhubctlPower("1-1.2", 3, exec_=exec_, sysfs_root=tmp_path).on()
     assert e.value.code == "tool_timeout"
     assert [c[-1] for c in calls] == ["on", "off"] and disable.read_text() == "1"
+
+
+def test_expect_timeout_tells_silence_from_wrong_output():
+    """Silence while waiting (hang, or a dead target behind a live probe) is not the same as
+    the firmware printing something other than what the test expects."""
+    from jigworks.testkit.diagnosers import diagnose_exception
+
+    c = FeedConsole().open()
+    c._feed(b"booted\n")
+    with pytest.raises(ExpectTimeout) as silent:
+        c.expect("pong", timeout=0.2)
+    assert silent.value.silent and "console silent" in str(silent.value)
+    threading.Timer(0.05, lambda: c._feed(b"error: unknown command\n")).start()
+    with pytest.raises(ExpectTimeout) as chatty:
+        c.expect("pong", timeout=0.3)
+    assert not chatty.value.silent
+
+    d = diagnose_exception(silent.value, "ping", "main", console_ever_spoke=True)
+    assert (d.code, d.kind) == ("console_went_silent", "station")
+    d = diagnose_exception(chatty.value, "ping", "main", console_ever_spoke=True)
+    assert (d.code, d.kind) == ("expect_timeout", "code")
+
+
+def test_reply_before_the_expect_starts_is_not_silence():
+    """A fast target answers before expect() is called; that answer counts."""
+    c = FeedConsole().open()  # FeedConsole echoes synchronously inside send()
+    c._feed(b"booted\n")
+    c.send("ping")  # -> "echo:ping" arrives before the expect below starts
+    with pytest.raises(ExpectTimeout) as e:
+        c.expect("pong", timeout=0.2)
+    assert not e.value.silent

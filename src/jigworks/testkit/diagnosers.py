@@ -57,6 +57,13 @@ def diagnose_exception(
             return DiagnosisRecord(
                 code="boot_banner_missing", kind="station", message=str(err), phase=phase
             )
+        if err.silent:
+            # The console spoke earlier and then went completely silent: a hung firmware looks
+            # the same as a target that lost power behind a connected probe. Station-kind, so
+            # the job is retried; twice with healthy canaries -> hang_confirmed (decision 0004).
+            return DiagnosisRecord(
+                code="console_went_silent", kind="station", message=str(err), phase=phase
+            )
         return DiagnosisRecord(code="expect_timeout", kind="code", message=str(err), phase=phase)
     if isinstance(err, DeviceGone):
         return DiagnosisRecord(code=err.code, kind="station", message=str(err), phase=phase)

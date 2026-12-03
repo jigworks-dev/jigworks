@@ -55,6 +55,9 @@ PRIORITY_VALUE: dict[str, int] = {
 
 # Station-kind diagnoses that a firmware that doesn't boot also produces.
 BOOT_FAILURE_CODES = {"boot_banner_missing", "console_silent"}
+# ... and that a firmware that hangs mid-test also produces (decision 0004).
+HANG_CODES = {"console_went_silent"}
+CONFIRM_CODES = BOOT_FAILURE_CODES | HANG_CODES
 
 
 class RunError(Exception):
@@ -421,9 +424,9 @@ class Engine:
         return None
 
     def _check_confirm(self, p: PreparedRun, js: JobState) -> None:
-        """Two boot failures where every station involved then passed its canary: the image
-        doesn't boot, so it's the code, not the lab (decision D12). Any involved station
-        quarantined instead: the lab."""
+        """Two boot failures, or consoles gone silent mid-test, where every station involved
+        then passed its canary: it's the code, not the lab (decisions 0002 and 0004). Any
+        involved station quarantined instead: the lab."""
         record = js.attempts[-1]
         involved = {sid for sid, _ in js.boot_failures}
         if any(self.stations.state(sid) in ("quarantined", "drained") for sid in involved):
@@ -439,11 +442,13 @@ class Engine:
         if all(self.stations.info[sid].last_canary_ok > when for sid, when in js.boot_failures):
             js.confirming = False
             record.status = "failed"
+            hang = any(d.code in HANG_CODES for a in js.attempts for d in a.diagnoses)
+            what = "went silent mid-test" if hang else "failed to boot"
             record.diagnoses.append(
                 DiagnosisRecord(
-                    code="boot_failure_confirmed",
+                    code="hang_confirmed" if hang else "boot_failure_confirmed",
                     kind="code",
-                    message=f"the image failed to boot {len(js.boot_failures)} times on stations whose canary then passed: {', '.join(sorted(involved))}",
+                    message=f"the image {what} {len(js.boot_failures)} times on stations whose canary then passed: {', '.join(sorted(involved))}",
                 )
             )
             self.results.write_record(record)
@@ -650,7 +655,7 @@ class Engine:
             self._after_attempt(p, js, record)
 
     def _after_attempt(self, p: PreparedRun, js: JobState, record: TestRecord) -> None:
-        if record.station_id and any(d.code in BOOT_FAILURE_CODES for d in record.diagnoses):
+        if record.station_id and any(d.code in CONFIRM_CODES for d in record.diagnoses):
             js.boot_failures.append((record.station_id, time.time()))
         if len(js.boot_failures) >= 2 and self.health is not None:
             # Wait for the involved stations' canaries before deciding lab vs. code.
@@ -662,7 +667,7 @@ class Engine:
                 "job_retry",
                 {
                     "job": js.job.key,
-                    "why": "boot failed twice; waiting for station canaries to decide lab vs. code",
+                    "why": "boot failed or console went silent twice; waiting for station canaries to decide lab vs. code",
                 },
             )
             return

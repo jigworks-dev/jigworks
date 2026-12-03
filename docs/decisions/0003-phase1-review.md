@@ -1,7 +1,8 @@
 # 0003 · Phase 1 (POC) review on the reference bench
 
-Status: in progress (Dec 2026). Criteria 2 and 3 are met on the bench; criterion 1 (timed README
-test by someone new) and the manual cable pulls are still to do.
+Status: in progress (Dec 2026). Criteria 2 and 3 are met on the bench (the guided cable pulls
+found one gap, fixed by decision 0004 and to be re-checked); criterion 1 (timed README test by
+someone new) is still to do.
 
 ## Bench
 
@@ -17,7 +18,7 @@ host (`~/bench`), not in this repo.
 | e2e | Real QEMU run in CI | Passing; nightly and on demand (`e2e-qemu.yml`) |
 | 1 | `pip install` to a passing HIL run in < 60 min | **Open**: timed README test by someone new |
 | 2 | 100 consecutive hardware runs, no lab failure reported as `failed` | **Met**: 100/100 runs passed. 400/400 jobs (200 builds, 200 board tests on nRF52840 and ESP32-C3), no retries, nothing flaky. Nothing to audit. |
-| 3 | Unplug: `broken` + station diagnosis, re-queued (sibling), station `suspect`/`quarantined`, port off | **Met (automated)**: 20/20 power cuts mid-test (10 nRF52840, 10 ESP32-C3), every check passed: `device_gone`, retry passed on the sibling, station suspect, port left off. Manual cable pulls still to do. |
+| 3 | Unplug: `broken` + station diagnosis, re-queued (sibling), station `suspect`/`quarantined`, port off | **Met (automated)**: 20/20 power cuts mid-test (10 nRF52840, 10 ESP32-C3), every check passed: `device_gone`, retry passed on the sibling, station suspect, port left off. **Guided cable pulls**: 5/6 passed; the sixth exposed a lab failure reported as `failed` (below). |
 
 Soak note: runs were sequential, so the matcher picked the same ready station every time
 (esp32c3-a, nrf52-b); the siblings were exercised by the drill, not the soak.
@@ -79,10 +80,20 @@ Still rough: a `uhubctl` stuck in the kernel can't be killed until the kernel le
 call blocked ~2 min despite its 20 s timeout. The bench works around the port by leaving it
 unused.
 
+## A silent target behind a connected probe was reported `failed`
+
+In the guided cable-pull drill (6 pulls: 3 ESP32-C3, 3 nRF52840), one nRF52840 DK target went
+silent mid-test while its J-Link stayed connected: no USB disconnect in the kernel log until the
+test's own power-off. The expect timed out and was diagnosed `expect_timeout` (code), so the job
+was `failed` without a retry. The guided script also mistook the test's power-off for the pull.
+
+Fixed: decision 0004 (`console_went_silent`, station-kind; `hang_confirmed` after two with
+healthy canaries), and the guided script ignores ports that Jigworks itself switched off.
+
 ## Open items
 
 * Criterion 1: timed README test by someone new.
-* Criterion 3: a few real cable pulls (`tests/bench/unplug_drill.md`, manual section).
+* Criterion 3: re-run the guided cable pulls with decision 0004 in place.
 * The `timing` test needs GPIO jumpers on an nRF52840 DK; it hasn't run on hardware.
 * nRF `dut_id` falls back to the J-Link serial (no `nrfjprog`); read it with `nrfutil`.
 * Bound the time a hung `uhubctl` can block (run it detached and abandon it after the timeout).
