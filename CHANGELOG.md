@@ -8,7 +8,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   `jigworks/<project>/<gate>` on GitHub, GitLab and Forgejo/Gitea (pending while running;
   `incomplete` stays pending), and one PR comment per project, edited in place on every run:
   gates, counts, failures by diagnosis, ROM/RAM deltas, links.
-* Chat (`notify`): Slack, Matrix (hookshot) and Zulip incoming webhooks for failures on main,
+* Chat (`notify`): Slack, Matrix (hookshot) and Zulip incoming webhooks, and ntfy push
+  notifications, for failures on main,
   the first pass after one, and station quarantines.
 * `jigworks override <run> --reason R` (and `POST /runs/{id}/override`, `lab` scope): publish a
   run the lab blocked as success, with who and why. Refused unless every failed or broken job
@@ -18,6 +19,7 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * `report.url` for links from statuses, comments and chat.
 * Gate records gain `kind` (`tests` or `measurement`); run records gain a filled `override`.
 * Docs: [adopting Jigworks](docs/adopting.md), a systemd unit in the bench guide.
+* Releases publish to PyPI through trusted publishing (no stored token).
 
 ## Phase 2a, M2
 

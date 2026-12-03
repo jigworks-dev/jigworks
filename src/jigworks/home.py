@@ -62,8 +62,9 @@ class NotifyConfig(BaseModel):
     """A chat room to tell about failures on main and station quarantines (incoming webhooks)."""
 
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["slack", "matrix", "zulip"] = "slack"
-    url: str  # the incoming webhook URL; "env:NAME" reads it from the environment
+    kind: Literal["slack", "matrix", "zulip", "ntfy"] = "slack"
+    url: str  # the incoming webhook URL (ntfy: the topic's URL); "env:NAME" reads the environment
+    token: str | None = None  # ntfy access token, for servers that require one; "env:NAME"
     events: list[NotifyEvent] = Field(
         default_factory=lambda: ["main_failed", "main_fixed", "quarantined"]
     )

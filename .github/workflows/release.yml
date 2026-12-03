@@ -1,13 +1,11 @@
 name: release
 
-# A tag vX.Y.Z builds the wheel and sdist and attaches them to a GitHub release (draft).
-# Publishing to PyPI waits on decision D12 (docs/phase2a_plan.md).
+# A tag vX.Y.Z builds the wheel and sdist, publishes them to PyPI (trusted publishing: PyPI
+# trusts this workflow in the `pypi` environment, so no API token is stored), and attaches them
+# to a draft GitHub release.
 on:
   push:
     tags: ["v*"]
-
-permissions:
-  contents: write
 
 jobs:
   build:
@@ -22,6 +20,35 @@ jobs:
       - run: uv build
       - name: version matches the tag
         run: ls dist | grep -F "jigworks-${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write  # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: [build, pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
       - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --notes-file CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}

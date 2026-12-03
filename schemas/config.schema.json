@@ -190,10 +190,23 @@
           "enum": [
             "slack",
             "matrix",
-            "zulip"
+            "zulip",
+            "ntfy"
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
         },
         "url": {
           "title": "Url",

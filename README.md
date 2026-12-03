@@ -93,7 +93,7 @@ board in first.
        forge:                           # commit statuses per gate + one PR comment
          token: env:JIGWORKS_GITHUB_TOKEN          # GitHub, GitLab or Forgejo/Gitea
    notify:                              # failures on main, fixes, station quarantines
-     - kind: slack                      # slack | matrix (hookshot) | zulip (slack_incoming)
+     - kind: slack                      # slack | matrix (hookshot) | zulip (slack_incoming) | ntfy
        url: env:JIGWORKS_SLACK_WEBHOOK
    report:
      url: https://bench.example.com/jigworks      # where you serve the report; for links

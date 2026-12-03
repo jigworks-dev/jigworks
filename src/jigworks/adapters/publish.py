@@ -289,10 +289,13 @@ class Publisher:
                     target,
                     chat_message(run, ev, url),
                     self.http,
+                    ev,
                 )
 
     def quarantined(self, station: str, detail: str) -> None:
         text = f"station **{station}** quarantined: {detail}. Fix it, then `jigworks lab requalify {station}`."
         for target in self.config.notify:
             if "quarantined" in target.events:
-                self._try(f"notify {target.kind}", chat.send, target, text, self.http)
+                self._try(
+                    f"notify {target.kind}", chat.send, target, text, self.http, "quarantined"
+                )

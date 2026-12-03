@@ -249,3 +249,19 @@ def test_chat_events_and_payloads():
     assert http.calls[0].body == {"text": "hi"}
     with pytest.raises(ValueError, match="url is not set"):
         chat.send(NotifyConfig(url="env:NOPE_NOT_SET"), "hi", http)
+
+
+def test_ntfy_posts_json_to_the_server_root_with_title_and_click():
+    http = Replay().on("POST", r"^https://ntfy\.lab/$", 200, {"id": "abc", "event": "message"})
+    target = NotifyConfig(kind="ntfy", url="https://ntfy.lab/jigworks", token="env:FORGE_TOKEN")
+    chat.send(
+        target, chat_message(a_run(), "main_failed", "https://bench/r.html"), http, "main_failed"
+    )
+    [c] = http.calls
+    assert c.headers == {"Authorization": "Bearer tok123"}
+    assert c.body["topic"] == "jigworks" and c.body["priority"] == 4
+    assert c.body["title"] == "fw: main @ 0f3c2a9d1b failed (run r_01TEST, push)"
+    assert c.body["click"] == "https://bench/r.html" and c.body["tags"] == ["rotating_light"]
+    assert "failed gates: hw" in c.body["message"] and c.body["markdown"] is True
+    with pytest.raises(ValueError, match="topic"):
+        chat.send(NotifyConfig(kind="ntfy", url="https://ntfy.lab/"), "x", http)
