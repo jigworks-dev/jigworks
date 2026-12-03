@@ -308,9 +308,9 @@ class Console:
     def send(self, data: bytes | str) -> None:
         if isinstance(data, str):
             data = data.encode()
-        if self._gone is not None:
-            raise self._gone
         with self.actions.track(self.name, "send", repr(data)[:80]):
+            if self._gone is not None:
+                raise self._gone  # inside track: the action log shows the device was lost
             with self._cond:
                 if self._rx_at_send is None:  # first command since the last expect
                     self._rx_at_send = self._rx_count

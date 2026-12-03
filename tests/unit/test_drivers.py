@@ -399,3 +399,12 @@ def test_reply_before_the_expect_starts_is_not_silence():
     with pytest.raises(ExpectTimeout) as e:
         c.expect("pong", timeout=0.2)
     assert not e.value.silent
+
+
+def test_send_to_a_lost_device_is_logged(tmp_path):
+    log = ActionLog(path=tmp_path / "actions.log")
+    c = FeedConsole(actions=log).open()
+    c._set_gone(DeviceGone("serial port x lost: unplugged"))
+    with pytest.raises(DeviceGone):
+        c.send("ping")
+    assert "send FAILED" in (tmp_path / "actions.log").read_text()

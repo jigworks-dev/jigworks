@@ -158,18 +158,18 @@ def jigworks_released(actions: Path) -> int:
     return sum(1 for line in actions.read_text().splitlines() if any(m in line for m in marks))
 
 
-def jigworks_lost_device(actions: Path) -> bool:
-    """True once the attempt saw its device vanish (a pull), as opposed to releasing it itself.
+def driver_failures(actions: Path) -> int:
+    """How many driver actions of the attempt have failed so far.
 
-    Jigworks reacts within tens of ms (console paused, port switched off), before udev has
-    removed the port's /dev link, so the port's disappearance alone can't tell who went first.
+    A failure after "PULL NOW" is the pull disrupting the test: the device vanished (USB
+    disconnect) or, when the probe stays connected while the target loses power, the console
+    went silent. Jigworks reacts within tens of ms (console paused, port switched off), before
+    udev removes the port's /dev link, so the port's disappearance alone can't tell who went
+    first.
     """
     if not actions.exists():
-        return False
-    return any(
-        " FAILED " in line and ("lost:" in line or "disappeared" in line)
-        for line in actions.read_text().splitlines()
-    )
+        return 0
+    return sum(1 for line in actions.read_text().splitlines() if " FAILED " in line)
 
 
 def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, float | None]:
@@ -180,6 +180,7 @@ def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, f
     """
     actions = attempt / "attachments" / "driver-actions.log"
     released_at_start = jigworks_released(actions)
+    failures_at_start = driver_failures(actions)
     ports = {s.qualified_id: console_port(s) for s in inventory.stations}
     present = {k for k, p in ports.items() if p and os.path.exists(p)}
     warned: set[str] = set()
@@ -187,7 +188,7 @@ def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, f
     while time.time() < deadline:
         if (attempt / "record.json").exists():
             return "too_late", None
-        if jigworks_lost_device(actions):
+        if driver_failures(actions) > failures_at_start:
             return "pulled", time.time()
         port = ports.get(sid)
         if port and not os.path.exists(port):
