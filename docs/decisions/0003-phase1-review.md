@@ -1,0 +1,88 @@
+# 0003 · Phase 1 (POC) review on the reference bench
+
+Status: in progress (Dec 2026). Criteria 2 and 3 are met on the bench; criterion 1 (timed README
+test by someone new) and the manual cable pulls are still to do.
+
+## Bench
+
+Raspberry Pi 4 (Debian 13, aarch64) with 2× nRF52840 DK and 2× ESP32-C3 DevKitC on a VIA VL817
+hub with per-port power switching (`uhubctl`, `ppps`). The hub has two hub chips: `1-1.2` and
+`1-1.2.4`. Zephyr v4.2.0, Zephyr SDK 0.17.2. The inventory and helper scripts live on the bench
+host (`~/bench`), not in this repo.
+
+## Success criteria
+
+| # | Criterion | Result |
+| --- | --- | --- |
+| e2e | Real QEMU run in CI | Passing; nightly and on demand (`e2e-qemu.yml`) |
+| 1 | `pip install` to a passing HIL run in < 60 min | **Open**: timed README test by someone new |
+| 2 | 100 consecutive hardware runs, no lab failure reported as `failed` | **Met**: 100/100 runs passed. 400/400 jobs (200 builds, 200 board tests on nRF52840 and ESP32-C3), no retries, nothing flaky. Nothing to audit. |
+| 3 | Unplug: `broken` + station diagnosis, re-queued (sibling), station `suspect`/`quarantined`, port off | **Met (automated)**: 20/20 power cuts mid-test (10 nRF52840, 10 ESP32-C3), every check passed: `device_gone`, retry passed on the sibling, station suspect, port left off. Manual cable pulls still to do. |
+
+Soak note: runs were sequential, so the matcher picked the same ready station every time
+(esp32c3-a, nrf52-b); the siblings were exercised by the drill, not the soak.
+
+## What the bench found
+
+Bugs that the fakes didn't catch, all fixed:
+
+* **ESP32 shares one UART between flashing and the console.** esptool and the open console
+  collided, and the collision was misdiagnosed as `device_gone`. Now the console steps aside
+  during flash/erase/device_id, esptool runs with `--after no_reset`, and the console resets the
+  chip with an RTS pulse so the boot banner is caught.
+* **Power cycles remove USB-serial ports.** On USB-powered boards the console port disappears
+  with the power. The console now releases the port before power off and reattaches after power
+  on. Boards left off by teardown are powered before consoles are opened.
+* **Linux re-powers switched-off ports** unless the port's sysfs `disable` file is written;
+  `uhubctl` needs that file writable (bench udev rule for the hub, `dialout` group).
+* **nRF52840 DK J-Link needs ≥ 5 s off.** With 2 s it came back in the wrong USB mode (no VCOM)
+  in 4 of 8 cycles; default `off_time` is now 5 s.
+* **QEMU 10 drops the first console input** after start; the console primes it with a NUL.
+* **Shell input before the prompt is dropped**: example tests wait for the prompt.
+* **Tools outside PATH**: `uhubctl` in `/usr/sbin`; `west`/`esptool` next to Jigworks's Python.
+* **West commands must run inside the west workspace** (builds, Twister).
+* **nrfutil rejects extensionless artifact files**: each attempt now gets the artifact laid out
+  under its original file names.
+* **Maintenance (requalify, background canaries) left stations `leased`**; station locks were
+  per Jigworks home instead of host-wide.
+* **A run refused a gap it didn't select** (`lab_no_target` for an unselected test).
+
+Drill design lessons:
+
+* A cut must land mid-test. The smoke test is over ~160 ms after boot and `uhubctl off` takes
+  ~2 s, so the cut hit teardown. The drill now cuts during the 20 s `stability` test.
+* Repeated cuts trip the health threshold by design (~3 station breaks in ~20 min → quarantine);
+  the drill requalifies between cuts as an operator would after replugging.
+
+## A stuck hub port stalls the whole hub
+
+During the drill, port 3 of hub chip `1-1.2` stopped enumerating anything plugged into it: the
+board on it and, swapped in, an ESP32-C6 failed with `device not accepting address, error -71`.
+The same boards worked on other ports, and neither a 45 s power-off nor a physical replug helped.
+
+While that port was powered, the kernel retried enumeration indefinitely, and every request to
+the hub stalled. `uhubctl on` for healthy ports on the same hub took 20–60 s and timed out, so
+a healthy station failed requalify. Writing `1` to the port's sysfs `disable` file stopped the
+retries at once.
+
+Changes (5de8cdf):
+
+* `uhubctl` `off()` writes the sysfs `disable` file first, which works while the hub is stuck.
+* A failed or timed-out `on()` switches the port back off.
+* A console port that never appears after power on: power the port off, then fail with the new
+  station diagnosis `port_not_enumerating`.
+
+Verified on the bench against the bad port: it is left off and the rest of the hub responds in
+~1.4 s, while all four real stations still pass power-cycle canaries.
+
+Still rough: a `uhubctl` stuck in the kernel can't be killed until the kernel lets go, so that
+call blocked ~2 min despite its 20 s timeout. The bench works around the port by leaving it
+unused.
+
+## Open items
+
+* Criterion 1: timed README test by someone new.
+* Criterion 3: a few real cable pulls (`tests/bench/unplug_drill.md`, manual section).
+* The `timing` test needs GPIO jumpers on an nRF52840 DK; it hasn't run on hardware.
+* nRF `dut_id` falls back to the J-Link serial (no `nrfjprog`); read it with `nrfutil`.
+* Bound the time a hung `uhubctl` can block (run it detached and abandon it after the timeout).
