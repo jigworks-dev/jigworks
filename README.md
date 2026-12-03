@@ -36,7 +36,7 @@ diagnoses, and tells you whether a failure is **your code** (`failed`) or **the 
 
 ```sh
 # install into the same Python environment as west
-pip install "jigworks[hardware] @ git+https://github.com/jigworks-dev/jigworks"
+pip install "jigworks[hardware]"
 
 cd your-zephyr-app-repo
 export ZEPHYR_BASE=~/zephyrproject/zephyr   # if the app lives outside your west workspace

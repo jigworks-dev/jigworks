@@ -17,8 +17,7 @@ works for you; if it doesn't within an hour, that is the first thing we want to 
 ## Set up (about an hour)
 
 1. Install on the bench host, in the Python environment west uses:
-   `pip install "jigworks[hardware]"` (PyPI from 0.2; until then the `git+https` line in the
-   README).
+   `pip install "jigworks[hardware]"`.
 2. In your app repo: `jigworks init --board <board>`, then `jigworks check`,
    `jigworks lab check`, `jigworks run`. Commit `jigworks.yaml` and `tests/hil/`.
 3. Make it continuous: in `~/.local/share/jigworks/config.yaml`, list your repo under `repos:`
