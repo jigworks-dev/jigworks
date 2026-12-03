@@ -155,6 +155,7 @@ class Daemon:
         self._servers: list[Any] = []
         self._next_poll: dict[str, float] = {}
         self.schedule_tick_s = 20.0
+        self.publish_http: Any = None  # tests replay recorded forge/chat responses here
         self._threads: list[threading.Thread] = []
 
     # ------------------------------------------------------------------ lifecycle
@@ -177,7 +178,11 @@ class Daemon:
             initial=self.index.station_states(),
         )
         self.health = HealthKeeper(
-            self.stations, self.inventory, self.home, self.config.health
+            self.stations,
+            self.inventory,
+            self.home,
+            self.config.health,
+            on_quarantine=lambda sid, detail: self.publisher().quarantined(sid, detail),
         ).start()
         self._start_server()
         for target, name in (
@@ -317,6 +322,7 @@ class Daemon:
                 stations=self.stations if inventory is self.inventory else None,
                 health=self.health if inventory is self.inventory else None,
             )
+            engine.publish_http = self.publish_http
             self.engines[run_id] = engine
             prepared = engine.prepare(req)
             engine.execute(prepared)
@@ -344,9 +350,34 @@ class Daemon:
             run = RunRecord(run_id=run_id, project="?", event=body.get("event") or "manual")
         run.outcome = "error"
         run.message = message[-2000:]
+        run.commit = run.commit or body.get("commit")
         tree.write_run(run)
         assert self.index is not None
         self.index.upsert_run(run)
+        if run.project != "?":
+            pub = self.publisher()
+            pub.finished(run)
+            for err in pub.errors:
+                log.warning("publish %s: %s", run_id, err)
+
+    def override(self, run_id: str, *, by: str, reason: str) -> RunRecord:
+        """Record an override and republish the run's statuses and PR comment."""
+        from jigworks.records.override import apply_override
+
+        run = apply_override(
+            ResultsTree(self.home.results), self.index, run_id, by=by, reason=reason
+        )
+        log.info("run %s overridden by %s: %s", run_id, by, reason)
+        pub = self.publisher()
+        pub.finished(run)
+        for err in pub.errors:
+            log.warning("publish %s: %s", run_id, err)
+        return run
+
+    def publisher(self) -> Any:
+        from jigworks.adapters.publish import Publisher
+
+        return Publisher(self.home, self.config, self.publish_http)
 
     def _lease_sweeper(self) -> None:
         assert self.index is not None

@@ -15,6 +15,7 @@ import os
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,8 +38,14 @@ class RequalifyResult:
 
 class HealthKeeper:
     def __init__(
-        self, book: StationBook, inventory: Inventory | None, home: Home, config: HealthConfig
+        self,
+        book: StationBook,
+        inventory: Inventory | None,
+        home: Home,
+        config: HealthConfig,
+        on_quarantine: Callable[[str, str], None] | None = None,
     ):
+        self.on_quarantine = on_quarantine
         self.book = book
         self.inventory = inventory
         self.home = home
@@ -130,6 +137,11 @@ class HealthKeeper:
     def _on_change(self, sid: str, old: str, new: str, detail: str) -> None:
         if new == "quarantined" and old != "quarantined":
             self.notify(sid, "quarantined", detail)
+            if self.on_quarantine is not None:
+                try:
+                    self.on_quarantine(sid, detail)
+                except Exception as e:  # chat is best effort
+                    log.error("quarantine notification failed: %s", e)
 
     def notify(self, sid: str, event: str, detail: str) -> None:
         log.warning("station %s %s: %s", sid, event, detail)

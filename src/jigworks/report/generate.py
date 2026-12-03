@@ -18,6 +18,14 @@ from jigworks.home import Config, Home
 from jigworks.records.index import Index
 from jigworks.records.models import MeasurementRecord, RunRecord, TestRecord
 from jigworks.records.writer import ResultsTree
+from jigworks.report.summary import (
+    TriageStore,
+    fmt_bytes,
+    fmt_delta,
+    read_baseline,
+)
+from jigworks.report.summary import categories as run_categories
+from jigworks.report.summary import sizes as run_sizes
 from jigworks.util.quantity import parse_unit
 from jigworks.util.timefmt import iso
 
@@ -59,20 +67,6 @@ def fmt_bounds(m: MeasurementRecord) -> str:
             f"marginal {b.op} {fmt_value(MeasurementRecord(name='', value=b.value, unit=m.unit, display_unit=m.display_unit))}"
         )
     return ", ".join(parts)
-
-
-def fmt_bytes(n: float | None) -> str:
-    if n is None:
-        return "\u2013"
-    return f"{int(n):,} B"
-
-
-def fmt_delta(new: float | None, old: float | None) -> str:
-    if new is None or old is None:
-        return "\u2013"
-    d = new - old
-    pct = 100.0 * d / old if old else 0.0
-    return f"{int(d):+,} B ({pct:+.2f}%)"
 
 
 def line_chart(
@@ -174,6 +168,8 @@ class ReportBuilder:
         )
         self.env.globals.update(fmt=fmt_value, bounds=fmt_bounds, generated=iso())
         self.depth = config.report.history
+        self.triage = TriageStore(home.triage)
+        self.links = self.triage.load()
 
     def write(self, rel: str, template: str, **ctx: Any) -> None:
         path = self.out / rel
@@ -242,14 +238,7 @@ class ReportBuilder:
 
     def build_run(self, run: RunRecord, test_pages: dict[tuple[Any, ...], str]) -> None:
         counts = Counter(j.status for j in run.jobs if j.kind == "test")
-        baseline = None
-        if run.baseline_run:
-            try:
-                baseline = self.tree.read_run(run.baseline_run)
-            except FileNotFoundError:
-                baseline = None
         jobs = []
-        cats: dict[str, list[str]] = {}
         for j in run.jobs:
             ident = j.test_id if j.kind == "test" else j.build_id
             label = f"{j.test_id}:{j.variant}" if j.kind == "test" else f"build {j.build_id}"
@@ -261,54 +250,21 @@ class ReportBuilder:
                     "page": test_pages.get((j.kind, ident, j.variant, j.target)),
                     "station_page": f"stations/{slug(j.station_id)}.html" if j.station_id else None,
                     "history": hist,
+                    "known": self.triage.lookup(self.links, j, None)
+                    if j.status in ("failed", "broken")
+                    else None,
                 }
             )
-            if j.status in ("failed", "broken"):
-                cause = (
-                    f"{j.status}: {', '.join(j.diagnoses)}"
-                    if j.diagnoses
-                    else f"{j.status}: {j.reason or 'no diagnosis'}"
-                )
-                cats.setdefault(cause, []).append(label)
-        categories = sorted(
-            ({"name": k, "jobs": v} for k, v in cats.items()), key=lambda c: -len(c["jobs"])
-        )
-        sizes = []
-        for j in run.jobs:
-            if j.kind != "build" or j.status != "passed":
-                continue
-            rec = self.latest_record(run.run_id, j.job_id)
-            if rec is None:
-                continue
-            rom = rec.measurement("build", "rom_bytes")
-            ram = rec.measurement("build", "ram_bytes")
-            base_rom = base_ram = None
-            if baseline is not None:
-                bj = next(
-                    (
-                        b
-                        for b in baseline.jobs
-                        if b.kind == "build" and b.build_id == j.build_id and b.target == j.target
-                    ),
-                    None,
-                )
-                brec = self.latest_record(baseline.run_id, bj.job_id) if bj else None
-                if brec is not None:
-                    m1, m2 = (
-                        brec.measurement("build", "rom_bytes"),
-                        brec.measurement("build", "ram_bytes"),
-                    )
-                    base_rom = m1.value if m1 else None
-                    base_ram = m2.value if m2 else None
-            sizes.append(
-                {
-                    "label": f"{j.build_id} @ {j.target}",
-                    "rom": fmt_bytes(rom.value if rom else None),
-                    "ram": fmt_bytes(ram.value if ram else None),
-                    "drom": fmt_delta(rom.value if rom else None, base_rom),
-                    "dram": fmt_delta(ram.value if ram else None, base_ram),
-                }
-            )
+        sizes = [
+            {
+                "label": s.label,
+                "rom": fmt_bytes(s.rom),
+                "ram": fmt_bytes(s.ram),
+                "drom": fmt_delta(s.rom, s.base_rom),
+                "dram": fmt_delta(s.ram, s.base_ram),
+            }
+            for s in run_sizes(self.tree, run, read_baseline(self.tree, run))
+        ]
         self.write(
             f"runs/{run.run_id}.html",
             "run.html.j2",
@@ -316,7 +272,7 @@ class ReportBuilder:
             run=run,
             counts=counts,
             jobs=jobs,
-            categories=categories,
+            categories=run_categories(run, self.links),
             sizes=sizes,
         )
 

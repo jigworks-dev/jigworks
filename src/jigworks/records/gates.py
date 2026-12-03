@@ -219,17 +219,20 @@ def evaluate_gates(engine: Engine, p: PreparedRun) -> None:
                 details=[*g.details, f"builds broken: {', '.join(builds_broken)}"],
             )
         g.notes.append("implicit gate: the plan declares no gates")
+        g.kind = "tests"
         gates.append(g)
     for gate in p.plan.gates:
         rule = parse_rule(gate.rule)
         if gate.tests is not None:
             g = evaluate_tests_gate(gate.id, gate.tests, p.jobs)
+            g.kind = "tests"
         else:
             gb = baseline
             if gate.baseline:
                 bid = find_baseline(engine.index, run, gate.baseline)
                 gb = tree.read_run(bid) if bid else None
             g = evaluate_measurement_gate(gate, rule, run, gb, tree, p.plan)
+            g.kind = "measurement"
         gates.append(g)
         engine.listener(
             "gate", {"id": g.id, "result": g.result, "details": "; ".join(g.details + g.notes)}

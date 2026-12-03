@@ -39,7 +39,7 @@ Numbered on from Phase 1's D1–D11.
 | D13 | HTTP stack for the TCP API, WebSockets and OpenAPI | **FastAPI on uvicorn**, serving the existing UDS API and a TCP listener from one app. OpenAPI comes from the same Pydantic models, as the spec asks. Replaces the stdlib server. | M2 |
 | D14 | API auth before OIDC (Phase 3) | **Done in M2:** tokens in `<home>/tokens.json` (mode 0600, stored hashed; `jigworks token`, so the CLI never rewrites a hand-edited `config.yaml`), scopes `read`, `submit`, `lab`, `admin` (`agent` arrives with M5). Over TCP a run must name a configured repo. Leases get their own short-lived tokens. TLS is the operator's reverse proxy. | M2 |
 | D15 | Triggers for labs behind NAT | **The poller stays the default**; webhooks are optional, for labs with an ingress. **Done in M2:** a verified push/tag webhook makes the daemon poll that repo now (the poller's rules decide what runs). PR webhooks and PR polling (`refs/pull/*/head` via `git ls-remote`, no forge API needed) wait for M4's trust levels, since PR code is untrusted. | M2, M4 |
-| D16 | Forge credentials | A fine-grained token per forge in `config.yaml` (GitHub, GitLab, Forgejo/Gitea). A GitHub App comes later, when someone asks. | M3 |
+| D16 | Forge credentials | A fine-grained token per forge in `config.yaml` (GitHub, GitLab, Forgejo/Gitea). A GitHub App comes later, when someone asks. **Done in M3:** `repos[].forge.token` (`env:NAME`); the forge and project are inferred from the repo URL for github.com, gitlab.* and codeberg.org. Test code can read the token from the environment: acceptable while all code is trusted; M4 scrubs it for untrusted runs. | M3 |
 | D17 | Who counts as trusted | Pushes to branches of the polled repo and PRs whose author has write access are `trusted`; fork PRs are `untrusted`. Approval is per commit (`jigworks approve <sha>` or a `/jigworks approve` PR comment by a maintainer); any new commit needs a new approval. | M4 |
 | D18 | Remote agent protocol | HTTP calls per driver method (`POST /stations/{id}/power/on`), WebSocket per lease for console bytes, meter samples and heartbeats, JSON messages with a JSON Schema each. Artifacts are pushed to the agent by hash (it caches them). The coordinator holds the queue; agents hold station locks and run teardown. | M5 |
 | D19 | What a lost agent means | No heartbeat for 15 s: the attempt is `broken` with `agent_unreachable` (station kind), the agent's stations are `suspect`, and the agent runs teardown on its own when its lease expires. Same rules as a lost device. | M5 |
@@ -111,6 +111,8 @@ test with them.
 - Driver guardrails: flash drivers refuse fuse, option-byte and debug-lock writes (APPROTECT,
   eFuse burns) unless the station allows it; Twister hardware variants become `trusted`-only.
 - Teardown reflash: stations with a canary are reflashed with it before returning to `ready`.
+- Untrusted runs get a scrubbed environment: no forge tokens, chat URLs or other daemon
+  secrets reach their builds and tests (M3 left them readable, fine for trusted code only).
 - `jigworks lab drain <station>` and `undrain`; `jigworks lab lease <selector> [--for 30m]`
   dropping into a Python shell with the station handle; `jigworks repro <job-id>` rebuilding
   from stored provenance (D5's saved build metadata) and rerunning on a local or leased station.

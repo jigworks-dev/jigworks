@@ -152,8 +152,18 @@ class Engine:
         self._cv = threading.Condition()
         # With a health keeper, suspect stations come back (or go to quarantine) on their own.
         self._own_health = health is None and stations is None and inventory is not None
+        self.publish_http: Any = None  # tests replay recorded forge/chat responses here
+        self._start_publish: threading.Thread | None = None
         self.health = health or (
-            HealthKeeper(self.stations, inventory, home, h) if self._own_health else None
+            HealthKeeper(
+                self.stations,
+                inventory,
+                home,
+                h,
+                on_quarantine=lambda sid, detail: self.publisher().quarantined(sid, detail),
+            )
+            if self._own_health
+            else None
         )
         self.recoverable_states: tuple[str, ...] = ("suspect",) if self.health is not None else ()
         self._cancel = threading.Event()
@@ -288,6 +298,11 @@ class Engine:
         run.started_at = iso()
         self._save_run(p)
         self.listener("run_started", {"run_id": run.run_id, "jobs": len(p.jobs)})
+        # In the background: an unreachable forge mustn't hold up the jobs.
+        self._start_publish = threading.Thread(
+            target=self._publish, args=(p,), kwargs={"started": True}, daemon=True
+        )
+        self._start_publish.start()
         slots = {
             "build": max(1, self.config.workers.build),
             "host": max(1, self.config.workers.host),
@@ -817,8 +832,39 @@ class Engine:
         self.listener("run_finished", {"run_id": run.run_id, "outcome": run.outcome})
         self._after_run(p)
 
+    def publisher(self) -> Any:
+        from jigworks.adapters.publish import Publisher
+
+        return Publisher(self.home, self.config, self.publish_http)
+
+    def _publish(self, p: PreparedRun, *, started: bool) -> None:
+        """Forge statuses, the PR comment and chat; only for configured repos."""
+        from jigworks.adapters.publish import repo_config
+
+        run = p.run
+        cfg = repo_config(self.config, run)
+        if cfg is None or (cfg.forge is None and not self.config.notify):
+            return
+        pub = self.publisher()
+        if started:
+            pub.started(run, [g.id for g in p.plan.gates] or ["all-jobs"])
+        else:
+            previous = None
+            if self.index is not None and run.ref:
+                rows = self.index.find_runs(project=run.project, ref=run.ref, before=run.run_id)
+                previous = rows[0]["outcome"] if rows else None
+            pub.finished(run, previous)
+        for err in pub.errors:
+            self.listener("error", {"error": f"publish: {err}"})
+
     def _after_run(self, p: PreparedRun) -> None:
         """Report and adapters; failures here never change the run's outcome."""
+        try:
+            if self._start_publish is not None:  # "pending" must never land after the final status
+                self._start_publish.join(timeout=120)
+            self._publish(p, started=False)
+        except Exception as e:
+            self.listener("error", {"error": f"publish: {e}"})
         if self.config.adapters.git_notes:
             try:
                 from jigworks.adapters.gitnotes import publish

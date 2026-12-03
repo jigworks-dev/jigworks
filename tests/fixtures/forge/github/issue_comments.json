@@ -1,0 +1,16 @@
+[
+  {
+    "id": 2410000001,
+    "html_url": "https://github.com/acme/fw/pull/42#issuecomment-2410000001",
+    "user": {"login": "reviewer", "type": "User"},
+    "body": "Looks good, waiting for the bench.",
+    "created_at": "2026-12-01T10:00:00Z"
+  },
+  {
+    "id": 2410000007,
+    "html_url": "https://github.com/acme/fw/pull/42#issuecomment-2410000007",
+    "user": {"login": "jigworks-bench", "type": "User"},
+    "body": "### Jigworks · fw · **failed**\n\n<!-- jigworks:fw -->",
+    "created_at": "2026-12-01T10:05:00Z"
+  }
+]

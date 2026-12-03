@@ -142,6 +142,7 @@ class Provenance(_Model):
 class GateRecord(_Model):
     id: str
     result: GateResult
+    kind: Literal["tests", "measurement"] | None = None  # None in records before 0.2
     details: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 

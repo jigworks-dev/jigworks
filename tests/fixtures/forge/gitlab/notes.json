@@ -1,0 +1,18 @@
+[
+  {
+    "id": 1900001,
+    "body": "### Jigworks · fw · **incomplete**\n\n<!-- jigworks:fw -->",
+    "author": {"username": "jigworks-bench"},
+    "system": false,
+    "noteable_type": "MergeRequest",
+    "noteable_iid": 7
+  },
+  {
+    "id": 1900002,
+    "body": "added 1 commit",
+    "author": {"username": "dev"},
+    "system": true,
+    "noteable_type": "MergeRequest",
+    "noteable_iid": 7
+  }
+]

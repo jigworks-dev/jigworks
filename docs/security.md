@@ -19,6 +19,15 @@ firmware and test code, on your own machine. Don't point it at untrusted pull re
 * Webhooks need the repo's `webhook_secret` (HMAC for GitHub and Forgejo/Gitea, the token header
   for GitLab). A verified push only makes the daemon poll the repo, so a webhook can't start
   anything polling wouldn't. Pull request webhooks are ignored until trust levels exist.
+* Forge tokens (`repos[].forge.token`) need only what publishing uses. GitHub fine-grained
+  token: **Commit statuses: write** and **Pull requests: write** on the one repo. GitLab: a
+  project access token with `api` scope and the Developer role. Forgejo/Gitea: `write:repository`
+  and `write:issue`. Chat webhook URLs are secrets too (anyone with one can post).
+* An override (`jigworks override`) is refused unless every failed or broken job has only
+  station diagnoses; it needs the `lab` scope over TCP, and the run records who and why.
 * Keep the lab on its own VLAN, with outbound access only to the coordinator and your git remote.
-* Secrets: Jigworks stores none. Builds and tests inherit the environment of the process that
-  runs them, so don't run the daemon with credentials it doesn't need.
+* Secrets: forge tokens and chat webhook URLs are read from `config.yaml` or, better, from the
+  environment (`env:NAME`). Builds and tests inherit the daemon's environment and run as its
+  user, so **test code can read them**. That is acceptable only while all test code is trusted;
+  untrusted runs (Phase 2a M4) will get a scrubbed environment. Don't run the daemon with
+  credentials it doesn't need.

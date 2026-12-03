@@ -31,6 +31,78 @@
       "title": "ApiConfig",
       "type": "object"
     },
+    "ForgeConfig": {
+      "additionalProperties": false,
+      "description": "Where to publish commit statuses and the PR comment for a repo (decision D16).",
+      "properties": {
+        "api": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "github",
+                "gitlab",
+                "gitea",
+                "forgejo"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "pr_comment": {
+          "default": true,
+          "title": "Pr Comment",
+          "type": "boolean"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "statuses": {
+          "default": true,
+          "title": "Statuses",
+          "type": "boolean"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        }
+      },
+      "title": "ForgeConfig",
+      "type": "object"
+    },
     "HealthConfig": {
       "additionalProperties": false,
       "properties": {
@@ -90,9 +162,64 @@
       "title": "HealthConfig",
       "type": "object"
     },
+    "NotifyConfig": {
+      "additionalProperties": false,
+      "description": "A chat room to tell about failures on main and station quarantines (incoming webhooks).",
+      "properties": {
+        "branches": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Branches",
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "enum": [
+              "main_failed",
+              "main_fixed",
+              "quarantined"
+            ],
+            "type": "string"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "kind": {
+          "default": "slack",
+          "enum": [
+            "slack",
+            "matrix",
+            "zulip"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "title": "NotifyConfig",
+      "type": "object"
+    },
     "RepoConfig": {
       "additionalProperties": false,
       "properties": {
+        "forge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForgeConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "name": {
           "anyOf": [
             {
@@ -169,6 +296,18 @@
           ],
           "default": null,
           "title": "Out"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
         }
       },
       "title": "ReportConfig",
@@ -226,6 +365,13 @@
       ],
       "default": null,
       "title": "Inventory"
+    },
+    "notify": {
+      "items": {
+        "$ref": "#/$defs/NotifyConfig"
+      },
+      "title": "Notify",
+      "type": "array"
     },
     "report": {
       "$ref": "#/$defs/ReportConfig"

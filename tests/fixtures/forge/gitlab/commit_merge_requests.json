@@ -1,0 +1,13 @@
+[
+  {
+    "id": 330001,
+    "iid": 7,
+    "project_id": 1201,
+    "title": "Faster boot",
+    "state": "opened",
+    "source_branch": "feature/boot",
+    "target_branch": "main",
+    "sha": "0f3c2a9d1b7e4c5a6f8e9d0c1b2a3f4e5d6c7b8a",
+    "web_url": "https://gitlab.com/acme/firmware/fw/-/merge_requests/7"
+  }
+]

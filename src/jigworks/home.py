@@ -12,6 +12,26 @@ from pydantic import BaseModel, ConfigDict, Field
 from jigworks.util.yamlio import load_yaml
 
 
+def resolve_secret(value: str | None) -> str | None:
+    """A config secret: ``env:NAME`` reads the environment; anything else is the value."""
+    if value and value.startswith("env:"):
+        return os.environ.get(value[4:]) or None
+    return value
+
+
+class ForgeConfig(BaseModel):
+    """Where to publish commit statuses and the PR comment for a repo (decision D16)."""
+
+    model_config = ConfigDict(extra="forbid")
+    # github | gitlab | gitea (Forgejo too); None: from the host (github.com, gitlab.*)
+    kind: Literal["github", "gitlab", "gitea", "forgejo"] | None = None
+    api: str | None = None  # default: https://api.github.com, https://<host>/api/v4 or /api/v1
+    project: str | None = None  # owner/repo (GitLab: group/project); default: from the URL
+    token: str | None = None  # "env:NAME" (recommended) or the token itself
+    statuses: bool = True
+    pr_comment: bool = True
+
+
 class RepoConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: str
@@ -21,11 +41,10 @@ class RepoConfig(BaseModel):
     # Shared secret for this repo's webhooks (GitHub, GitLab, Forgejo/Gitea). "env:NAME" reads
     # it from the environment. A verified push webhook makes the daemon poll the repo now.
     webhook_secret: str | None = None
+    forge: ForgeConfig | None = None
 
     def secret(self) -> str | None:
-        if self.webhook_secret and self.webhook_secret.startswith("env:"):
-            return os.environ.get(self.webhook_secret[4:])
-        return self.webhook_secret
+        return resolve_secret(self.webhook_secret)
 
 
 class ApiConfig(BaseModel):
@@ -34,6 +53,21 @@ class ApiConfig(BaseModel):
     # (the CLI uses the Unix socket). Every TCP request needs a token (`jigworks token create`).
     # Put TLS in front with a reverse proxy.
     listen: str | None = None
+
+
+NotifyEvent = Literal["main_failed", "main_fixed", "quarantined"]
+
+
+class NotifyConfig(BaseModel):
+    """A chat room to tell about failures on main and station quarantines (incoming webhooks)."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["slack", "matrix", "zulip"] = "slack"
+    url: str  # the incoming webhook URL; "env:NAME" reads it from the environment
+    events: list[NotifyEvent] = Field(
+        default_factory=lambda: ["main_failed", "main_fixed", "quarantined"]
+    )
+    branches: list[str] = Field(default_factory=lambda: ["main", "master"])
 
 
 class HealthConfig(BaseModel):
@@ -64,6 +98,9 @@ class ReportConfig(BaseModel):
     auto: bool = True  # regenerate after every run
     out: str | None = None  # default <home>/report
     history: int = 20
+    # Where the report is served (e.g. https://bench.example.com/jigworks); statuses, PR
+    # comments and chat messages link to it.
+    url: str | None = None
 
 
 class Config(BaseModel):
@@ -76,6 +113,7 @@ class Config(BaseModel):
     adapters: AdaptersConfig = Field(default_factory=AdaptersConfig)
     report: ReportConfig = Field(default_factory=ReportConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
+    notify: list[NotifyConfig] = Field(default_factory=list)
     build_cache_size: int = 20
 
 
@@ -125,6 +163,10 @@ class Home:
     @property
     def tokens(self) -> Path:
         return self.root / "tokens.json"
+
+    @property
+    def triage(self) -> Path:
+        return self.root / "triage.json"
 
     @property
     def index_location(self) -> Path | str:

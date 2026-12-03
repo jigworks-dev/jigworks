@@ -84,6 +84,15 @@ class HookResult(BaseModel):
     reason: str | None = None
 
 
+class OverrideRequest(BaseModel):
+    """Publish a lab-blocked run as success. Refused unless every non-passing job has only
+    station diagnoses."""
+
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1)
+    by: str | None = Field(None, description="Who decided; set from the token over TCP")
+
+
 class Ok(BaseModel):
     ok: bool = True
 
@@ -138,6 +147,7 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
     read = Depends(scope("read"))
     submit_scope = Depends(scope("submit"))
     admin_scope = Depends(scope("admin"))
+    lab_scope = Depends(scope("lab"))
 
     def results() -> Path:
         return daemon.home.results / "runs"
@@ -274,6 +284,22 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
             return daemon.requalify(station_id.replace("~", "/"))
         except KeyError as e:
             raise HTTPException(404, f"no station {station_id}") from e
+
+    @app.post("/runs/{run_id}/override")
+    def override(
+        run_id: str, body: OverrideRequest, token: TokenEntry | None = lab_scope
+    ) -> dict[str, Any]:
+        import getpass
+
+        from jigworks.records.override import OverrideRefused
+
+        run_json(run_id)  # 404 for unknown (or malformed) ids
+        by = (token.name if token else "?") if tcp else (body.by or getpass.getuser())
+        try:
+            run = daemon.override(run_id, by=by, reason=body.reason)
+        except OverrideRefused as e:
+            raise HTTPException(409, "override refused: " + "; ".join(e.reasons)) from e
+        return run.model_dump()
 
     @app.post("/shutdown", status_code=202, response_model=Ok)
     def shutdown(_: TokenEntry | None = admin_scope) -> Ok:

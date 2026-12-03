@@ -90,6 +90,13 @@ board in first.
    repos:
      - url: git@github.com:you/your-app.git
        webhook_secret: env:JIGWORKS_HOOK_SECRET   # a verified push webhook polls the repo now
+       forge:                           # commit statuses per gate + one PR comment
+         token: env:JIGWORKS_GITHUB_TOKEN          # GitHub, GitLab or Forgejo/Gitea
+   notify:                              # failures on main, fixes, station quarantines
+     - kind: slack                      # slack | matrix (hookshot) | zulip (slack_incoming)
+       url: env:JIGWORKS_SLACK_WEBHOOK
+   report:
+     url: https://bench.example.com/jigworks      # where you serve the report; for links
    ```
 
    `jigworks token create ci --scope submit --scope read` makes a token (scopes: `read`,
@@ -97,6 +104,12 @@ board in first.
    Forgejo and Gitea). Plan events with `cron` (`events.nightly: {cron: "0 2 * * *"}`) run on
    the default branch at those times. The API's OpenAPI document is
    [schemas/openapi.json](schemas/openapi.json).
+
+   With `forge` set, each run posts `jigworks/<project>` and `jigworks/<project>/<gate>`
+   statuses (an `incomplete` run stays pending: a lab failure proves nothing) and, when the
+   commit is on an open PR, one comment that's edited on every run: gates, failures by
+   diagnosis, ROM/RAM changes. If the lab blocked a run, `jigworks override <run> --reason R`
+   publishes it as success with your name, but only when every failure has a station diagnosis.
 
 With two boards of the same kind, a lab failure (unplugged board, flash failure, a console that
 goes silent) is retried on the other one; add a canary image per station
@@ -156,6 +169,8 @@ become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that
 | `jigworks report [--out DIR]` | Generate the static HTML report |
 | `jigworks lab list \| show \| check \| requalify` | Inventory, state, self-checks, requalification |
 | `jigworks token create \| list \| revoke` | API tokens for the daemon's TCP listener |
+| `jigworks override <run-id> --reason R` | Publish a run the lab blocked as success (station failures only) |
+| `jigworks triage link \| unlink \| list` | Tie a diagnosis code or test to a known issue; shown in reports and PR comments |
 
 Commands that report results take `--json` (versioned envelopes, `{"schema": "jigworks.cli.<cmd>/1", ...}`)
 and commands that touch results take `--home` (default `$JIGWORKS_HOME` or `~/.local/share/jigworks`).
@@ -163,7 +178,7 @@ and commands that touch results take `--home` (default `$JIGWORKS_HOME` or `~/.l
 ## Docs
 
 * [Plan format](docs/plan-format.md) · [Inventory format](docs/inventory-format.md) · [Record format](docs/record-format.md)
-* [Bench guide](docs/bench-guide.md) · [Security and trust](docs/security.md)
+* [Bench guide](docs/bench-guide.md) · [Security and trust](docs/security.md) · [Adopting Jigworks](docs/adopting.md)
 * [Concept mapping to Jumpstarter, OpenHTF and Allure](docs/concept-mapping.md)
 * JSON Schemas for every format: [schemas/](schemas)
 * Decisions: [docs/decisions/](docs/decisions)

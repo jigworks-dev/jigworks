@@ -2,7 +2,24 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased (Phase 2a, M2)
+## Unreleased (Phase 2a, M3)
+
+* Forge publishing (`repos[].forge`): commit statuses `jigworks/<project>` and
+  `jigworks/<project>/<gate>` on GitHub, GitLab and Forgejo/Gitea (pending while running;
+  `incomplete` stays pending), and one PR comment per project, edited in place on every run:
+  gates, counts, failures by diagnosis, ROM/RAM deltas, links.
+* Chat (`notify`): Slack, Matrix (hookshot) and Zulip incoming webhooks for failures on main,
+  the first pass after one, and station quarantines.
+* `jigworks override <run> --reason R` (and `POST /runs/{id}/override`, `lab` scope): publish a
+  run the lab blocked as success, with who and why. Refused unless every failed or broken job
+  has only station diagnoses.
+* `jigworks triage link|unlink|list`: known-issue links by diagnosis code or test, shown in the
+  report and PR comments. The report groups failures by diagnosis code.
+* `report.url` for links from statuses, comments and chat.
+* Gate records gain `kind` (`tests` or `measurement`); run records gain a filled `override`.
+* Docs: [adopting Jigworks](docs/adopting.md), a systemd unit in the bench guide.
+
+## Phase 2a, M2
 
 * The daemon's API moves to FastAPI (served by uvicorn): the CLI's Unix socket as before, plus
   an optional TCP listener (`api.listen`) where every request needs a token

@@ -96,6 +96,37 @@ jigworks run --only hardware
 `jigworks lab check` explains the usual failures: missing tools, port permissions, ModemManager,
 a hub uhubctl can't see.
 
+## Run the daemon as a service
+
+A user unit keeps the daemon running across logouts and reboots. Save as
+`~/.config/systemd/user/jigworks.service` (adjust the paths to your venv and Zephyr):
+
+```ini
+[Unit]
+Description=Jigworks daemon
+After=network-online.target
+
+[Service]
+Environment=ZEPHYR_BASE=%h/zephyrproject/zephyr
+# Secrets referenced as env:NAME in config.yaml, one per line, mode 0600:
+EnvironmentFile=-%h/.config/jigworks/secrets.env
+ExecStart=%h/venv/bin/jigworks daemon
+Restart=on-failure
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now jigworks
+sudo loginctl enable-linger $USER      # start at boot, without a login
+journalctl --user -u jigworks -f
+```
+
+`systemctl --user stop jigworks` sends SIGTERM, which the daemon handles like Ctrl-C.
+
 ## Bench drills
 
 `tests/bench/` has the scripts used to verify the reference bench: `soak.sh` (N consecutive
