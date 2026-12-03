@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -69,6 +70,7 @@ def run_attempt(
     heartbeat: Callable[[], bool] | None = None,
     heartbeat_every: float = 15.0,
     on_start: Callable[[subprocess.Popen[bytes]], None] | None = None,
+    cancelled: threading.Event | None = None,
 ) -> AttemptResult:
     """Run the attempt and return its record (also written to disk).
 
@@ -108,6 +110,11 @@ def run_attempt(
             if now >= deadline:
                 reason = "timeout"
                 break
+            if cancelled is not None and cancelled.is_set():
+                # Ctrl-C on the run: stop the test like a timeout does (its teardown phases
+                # still run), then station teardown below.
+                reason = "cancelled"
+                break
             if heartbeat is not None and now >= next_beat:
                 next_beat = now + heartbeat_every
                 if not heartbeat():
@@ -142,7 +149,15 @@ def run_attempt(
                     message=f"test process exited {proc.returncode} without a record; see runner.log",
                 )
             )
-    if reason == "lease_revoked":
+    if reason == "cancelled":
+        record.status = "skipped"
+        record.diagnoses = [
+            d for d in record.diagnoses if d.code not in ("timeout", "test_timeout")
+        ]
+        record.diagnoses.append(
+            DiagnosisRecord(code="cancelled", kind="info", message="run interrupted; test stopped")
+        )
+    elif reason == "lease_revoked":
         record.status = "broken"
         record.diagnoses.append(
             DiagnosisRecord(

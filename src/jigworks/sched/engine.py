@@ -642,7 +642,14 @@ class Engine:
             heartbeat = beat
 
         try:
-            result = run_attempt(spec, self.results, station=station, env=env, heartbeat=heartbeat)
+            result = run_attempt(
+                spec,
+                self.results,
+                station=station,
+                env=env,
+                heartbeat=heartbeat,
+                cancelled=self._cancel,
+            )
         finally:
             if lease_id is not None and index is not None:
                 index.end_lease(lease_id)
@@ -655,6 +662,10 @@ class Engine:
             self._after_attempt(p, js, record)
 
     def _after_attempt(self, p: PreparedRun, js: JobState, record: TestRecord) -> None:
+        if self._cancel.is_set():  # interrupted: no retries, no confirmation canaries
+            reason = "cancelled" if record.status == "skipped" else None
+            self._finish(p, js, record.status, record=record, reason=reason)
+            return
         if record.station_id and any(d.code in CONFIRM_CODES for d in record.diagnoses):
             js.boot_failures.append((record.station_id, time.time()))
         if len(js.boot_failures) >= 2 and self.health is not None:

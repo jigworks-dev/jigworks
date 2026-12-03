@@ -144,7 +144,8 @@ def run(
 
         def on_signal(signum: int, frame: Any) -> None:
             typer.echo(
-                "\ninterrupted: cancelling queued jobs; running jobs finish their teardown",
+                "\ninterrupted: stopping running tests (their teardown and station teardown "
+                "still run) and cancelling queued jobs",
                 err=True,
             )
             engine.cancel()

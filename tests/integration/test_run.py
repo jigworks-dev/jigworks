@@ -229,3 +229,38 @@ def test_missing_hardware_blocks_only_runs_that_select_it(project, home, fake_la
     assert record.outcome == "passed"
     with pytest.raises(RunError, match="needs-jumper:hw"):
         run(project, home, fake_lab, filters=Filters(tests=["needs-jumper"]))
+
+
+def test_interrupt_stops_running_tests_and_runs_teardown(project, home, fake_lab, monkeypatch):
+    """Ctrl-C on a run stops a running hardware test promptly (not after it finishes), still
+    runs its teardown phases and station teardown, and doesn't retry or leave the station busy.
+    Bench finding: an interrupted guided drill left its run going for a minute, holding the
+    writer lock and the station."""
+    import threading
+    import time
+
+    monkeypatch.setenv("FAKE_HANG", "1")  # the test would sleep 60 s in maybe_hang
+    engine = Engine(home, no_idle_canary(), inventory=fake_lab)
+    prepared = engine.prepare(RunRequest(plan_root=project, filters=Filters(kinds=["hardware"])))
+
+    def cancel_once_the_test_runs() -> None:  # like Ctrl-C while the hardware test is going
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            specs = list(home.results.glob("runs/*/jobs/*/attempts/1/attempt-spec.json"))
+            if any('"provider":"lab"' in p.read_text().replace(" ", "") for p in specs):
+                time.sleep(2)  # into the test's phases
+                break
+            time.sleep(0.1)
+        engine.cancel()
+
+    threading.Thread(target=cancel_once_the_test_runs, daemon=True).start()
+    t0 = time.monotonic()
+    record = engine.execute(prepared)
+    assert time.monotonic() - t0 < 30
+    hw = job(record, "test:smoke:hw")
+    assert hw.status == "skipped" and hw.attempts == 1, (hw.status, hw.reason, hw.diagnoses)
+    assert "cancelled" in hw.diagnoses
+    rec = next(r for r in records(home, record.run_id) if r.job_id == hw.job_id)
+    assert rec.phases[-1].name == "power_off" and rec.phases[-1].result == "continue"
+    assert FakeBoard(hw.station_id.split("/")[-1]).read()["powered"] is False
+    assert engine.stations.state(hw.station_id) == "ready"

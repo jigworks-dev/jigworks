@@ -43,6 +43,7 @@ from jigworks.station.drivers.base import ActionLog
 from jigworks.station.inventory import Inventory, Station
 from jigworks.station.lock import StationBusy, StationLock
 
+CURRENT_RUN: list[subprocess.Popen] = []  # the jigworks run of the pull in progress
 PULL_WINDOW_S = 30.0  # the stability test pings for ~20 s after boot
 
 BOARD_NAMES = {"nrf52840dk": "nRF52840 DK", "esp32c3_devkitc": "ESP32-C3 DevKitC"}
@@ -157,6 +158,20 @@ def jigworks_released(actions: Path) -> int:
     return sum(1 for line in actions.read_text().splitlines() if any(m in line for m in marks))
 
 
+def jigworks_lost_device(actions: Path) -> bool:
+    """True once the attempt saw its device vanish (a pull), as opposed to releasing it itself.
+
+    Jigworks reacts within tens of ms (console paused, port switched off), before udev has
+    removed the port's /dev link, so the port's disappearance alone can't tell who went first.
+    """
+    if not actions.exists():
+        return False
+    return any(
+        " FAILED " in line and ("lost:" in line or "disappeared" in line)
+        for line in actions.read_text().splitlines()
+    )
+
+
 def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, float | None]:
     """Watch every station's console port until the right one disappears.
 
@@ -172,6 +187,8 @@ def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, f
     while time.time() < deadline:
         if (attempt / "record.json").exists():
             return "too_late", None
+        if jigworks_lost_device(actions):
+            return "pulled", time.time()
         port = ports.get(sid)
         if port and not os.path.exists(port):
             # The test's own teardown (power off) also removes the port: that's not a pull.
@@ -201,6 +218,7 @@ def one_pull(
     say("Starting a run of the stability test. Building and flashing takes ~30-60 s;")
     say("go stand by the hub. I'll tell you which cable to pull.")
     proc, out_text, t0 = start_run(args)
+    CURRENT_RUN[:] = [proc]
     out: dict = {"cut": None, "station": None}
     found = wait_for_main_phase(args, home, proc, t0)
     if not found:
@@ -356,7 +374,18 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        # Ctrl-C also reaches the jigworks run started for the current pull (same process
-        # group), which stops it and still runs station teardown.
-        say("\nstopped; the current run is stopping too (wait a few seconds before starting again)")
+        # Ctrl-C also reaches the jigworks run of the current pull (same process group): it
+        # stops its test and runs teardown. Wait for that, so a restart finds the bench free.
+        proc = CURRENT_RUN[0] if CURRENT_RUN else None
+        if proc is not None and proc.poll() is None:
+            say("\nstopping the current run (test teardown, then the board is powered off)...")
+            try:
+                proc.wait(timeout=90)
+            except KeyboardInterrupt:
+                say("still stopping in the background; wait a minute before starting again")
+                sys.exit(130)
+            except subprocess.TimeoutExpired:
+                say("the run is still stopping; wait a minute before starting again")
+                sys.exit(130)
+        say("stopped. You can start the drill again.")
         sys.exit(130)
