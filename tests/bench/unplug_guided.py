@@ -290,6 +290,18 @@ def main() -> int:
     if cli.map_labels:
         map_labels(inv_path, home)
         return 0
+    # One drill at a time, and nothing else writing to this Jigworks home (a second copy of
+    # this script, a soak, a daemon): every run it started would exit at once.
+    from jigworks.sched.daemon import WriterBusy, WriterLock
+
+    try:
+        WriterLock(home).acquire("unplug_guided preflight").release()
+    except WriterBusy as e:
+        say(f"{RED}Another Jigworks process is using this home, so runs can't start:{RESET}")
+        say(f"  {e}")
+        say("  Wait for it to finish (or stop it), then start the drill again.")
+        return 2
+
     inventory = Inventory.load(inv_path)
     if any(hub_label(s) is None for s in inventory.stations if s.device().power):
         say("Some stations have no hub label yet, so I can only name their logical port.")
@@ -344,5 +356,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        say("\nstopped")
+        # Ctrl-C also reaches the jigworks run started for the current pull (same process
+        # group), which stops it and still runs station teardown.
+        say("\nstopped; the current run is stopping too (wait a few seconds before starting again)")
         sys.exit(130)

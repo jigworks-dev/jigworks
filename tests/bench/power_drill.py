@@ -34,6 +34,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -113,12 +114,24 @@ def start_run(args: argparse.Namespace) -> tuple[subprocess.Popen, list[str], fl
         "--json",
         *args.extra,
     ]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    # stderr goes to a file so an early exit (e.g. another Jigworks process holds the writer
+    # lock) can be reported instead of looking like a run that never got going.
+    err = tempfile.TemporaryFile(mode="w+")  # noqa: SIM115 - lives as long as the run
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True)
+    proc.stderr_file = err  # type: ignore[attr-defined]
     out_text: list[str] = []
     threading.Thread(
         target=lambda: out_text.append(proc.stdout.read() if proc.stdout else ""), daemon=True
     ).start()
     return proc, out_text, t0
+
+
+def run_stderr(proc: subprocess.Popen) -> str:
+    f = getattr(proc, "stderr_file", None)
+    if f is None:
+        return ""
+    f.seek(0)
+    return f.read().strip()
 
 
 def wait_for_main_phase(
@@ -149,7 +162,10 @@ def evaluate(
             break
         time.sleep(0.2)
     if out["cut"] is None:
-        return {**out, "ok": False, "why": "never reached the main phases (or no lab job ran)"}
+        why = "never reached the main phases (or no lab job ran)"
+        if proc.returncode not in (0, 1):  # 0/1: the run itself passed/failed
+            why = f"jigworks run exited with {proc.returncode}: {run_stderr(proc)[-300:]}"
+        return {**out, "ok": False, "why": why}
     if out.get("finished_before_cut"):
         return {**out, "ok": False, "why": "cut after the attempt finished (test too short?)"}
 
