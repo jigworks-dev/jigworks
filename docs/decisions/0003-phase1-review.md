@@ -111,6 +111,17 @@ Followed the quickstart literally on the bench. Found and fixed (393af96):
   "exit code 1"; `check` now warns and `run` stops before building, with the fix.
 * Build failures show their error line; narrowed runs don't build unused targets.
 
+## Inspiration review
+
+The spec asks each gate to review Jumpstarter, OpenHTF and Allure. Phase 1 had no outside users,
+so the evidence is what the bench taught.
+
+| | Borrow (candidates for Phase 2a) | Diverge (still valid?) | Interoperate or replace |
+| --- | --- | --- | --- |
+| Jumpstarter | Its exporter/client split is the shape of the 2a remote agent: drivers stay on the bench host, the lease token is the only credential. | Jigworks keeps one process for local labs (no agent unless remote). Still valid: the whole Phase 1 bench needed none. | No evidence yet. Revisit when the agent exists: could a Jumpstarter exporter back a Jigworks station? |
+| OpenHTF | **Monitors**: the silent-console detection (0004) and the stability test's ping loop are hand-made monitors; a `@monitors` primitive would have made both a few lines. **Diagnosers**: the pattern held up (`console_went_silent`, `hang_confirmed` slotted in without engine changes). | Each attempt runs in a child process with parent-owned teardown, not OpenHTF's in-process executor. Still valid: it is what made Ctrl-C, timeouts and unplugs end in teardown every time. | No. No production-test records to import yet. |
+| Allure | **Categories**: judging the drills meant reading each attempt's diagnoses by hand; grouping `broken` by diagnosis code in the report would have answered "why" at a glance. | `broken` means lab-caused here, where in Allure it means an unexpected error. Keep ours, and say so in the export docs if export happens. | No user has asked for Allure export. |
+
 ## Open items (carried into Phase 2)
 
 * Criterion 1: timed README test by someone new (deferred). Repo access: the repo is private,

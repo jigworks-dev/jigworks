@@ -270,7 +270,7 @@ Fakes are part of the product (spec: "accept community drivers with tests on fak
 
 Ordered by dependency; each phase starts only when the previous gate is met, and ends with a `docs/decisions/` inspiration review.
 
-**Phase 2a · Team-ready (~4 person-months)**
+**Phase 2a · Team-ready (~4 person-months)**: detailed in [phase2a_plan.md](phase2a_plan.md).
 1. Postgres CI matrix for the data-access layer (start of phase, so backend-specific SQL is caught early).
 2. Remote station agent: `jigworks agent`, HTTP + WebSocket, OpenAPI/JSON Schema from the same models; the `Station` handle gains a remote implementation behind the same protocols.
 3. `gpio` (libgpiod) and `meter` (PPK2) drivers; monitors; marginal limits; checkpoints and subtests.

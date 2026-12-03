@@ -1,0 +1,202 @@
+# Jigworks: Phase 2a plan (team-ready)
+
+Companion to [jigworks_specification.md](jigworks_specification.md) and the Phase 1
+[implementation plan](implementation_plan.md), whose guiding rules (§1) still apply. Phase 1
+closed in [decision 0003](decisions/0003-phase1-review.md).
+
+**The claim to prove:** teams other than the author can adopt Jigworks on their own Zephyr labs
+and keep using it: it reports to their forge, it is safe to point at pull requests, and an
+operator can run a lab of more than one host without reading the code.
+
+**Exit gate (spec):** two or more teams outside the author run it on their own labs for a month.
+The gate depends on people, not code, so the plan ships what a first outside team needs
+**early** (milestone 3) and builds the rest while that month runs.
+
+---
+
+## 1. Success criteria
+
+| # | Criterion | How it's checked |
+| --- | --- | --- |
+| G | Two or more outside teams run Jigworks on their own labs for a month | Their run counts and a short interview each, in the 2a review |
+| 1 | `pip install` to a passing HIL run in < 60 min by someone new (carried from Phase 1) | Timed, with someone from an adopting team, on their own board |
+| 2 | Commit status on GitHub and one more forge: `passed`/`failed` final, `incomplete` pending, overrides published as success with who and why | Integration tests against recorded forge APIs; live on the reference repo |
+| 3 | An untrusted pull request never reaches hardware without a maintainer's approval for that commit | Integration test: fork PR → no lease issued until approval; a new push resets it |
+| 4 | Remote agent: a test run through `jigworks agent` gives a record equivalent to local mode, and the unplug drill passes through it | The local-vs-daemon equivalence test extended to remote; `power_drill.py` against a second bench host |
+| 5 | Cutting the network to an agent mid-test is `broken` with a station diagnosis, never `failed` | Fake-network test plus a bench drill (pull the agent host's Ethernet) |
+| 6 | A power gate on hardware: a push that raises idle current past its limit fails, with the current trace attached | PPK2 on an nRF52840 DK in the example project |
+| 7 | The same test suite passes on SQLite and PostgreSQL | CI matrix |
+
+---
+
+## 2. Decisions to make (proposed defaults)
+
+Numbered on from Phase 1's D1–D11.
+
+| # | Question | Proposed default | Needed by |
+| --- | --- | --- | --- |
+| D12 | How do outside teams install it? | **Publish to PyPI** as `jigworks` 0.2 (and make the repo public). The README's `git+https` line fails on a private repo. The maintainer decides; milestone 3 needs it. | M3 |
+| D13 | HTTP stack for the TCP API, WebSockets and OpenAPI | **FastAPI on uvicorn**, serving the existing UDS API and a TCP listener from one app. OpenAPI comes from the same Pydantic models, as the spec asks. Replaces the stdlib server. | M2 |
+| D14 | API auth before OIDC (Phase 3) | Static tokens in `config.yaml`, stored hashed, each with a scope (`submit`, `read`, `lab`, `agent`). Leases get their own short-lived tokens. TLS is the operator's reverse proxy; the docs show Caddy. | M2 |
+| D15 | Triggers for labs behind NAT | **The poller stays the default**; webhooks are optional, for labs with an ingress. PR events through polling use the forge API (open PRs and their heads). | M2 |
+| D16 | Forge credentials | A fine-grained token per forge in `config.yaml` (GitHub, GitLab, Forgejo/Gitea). A GitHub App comes later, when someone asks. | M3 |
+| D17 | Who counts as trusted | Pushes to branches of the polled repo and PRs whose author has write access are `trusted`; fork PRs are `untrusted`. Approval is per commit (`jigworks approve <sha>` or a `/jigworks approve` PR comment by a maintainer); any new commit needs a new approval. | M4 |
+| D18 | Remote agent protocol | HTTP calls per driver method (`POST /stations/{id}/power/on`), WebSocket per lease for console bytes, meter samples and heartbeats, JSON messages with a JSON Schema each. Artifacts are pushed to the agent by hash (it caches them). The coordinator holds the queue; agents hold station locks and run teardown. | M5 |
+| D19 | What a lost agent means | No heartbeat for 15 s: the attempt is `broken` with `agent_unreachable` (station kind), the agent's stations are `suspect`, and the agent runs teardown on its own when its lease expires. Same rules as a lost device. | M5 |
+| D20 | Where test code runs with a remote agent | **On the coordinator**, calling drivers over the network (as the spec's identical-handle rule implies). Tests that need tight timing use gpio/meter primitives that run on the agent (`wait_edge`, `sample`), not round trips. | M5 |
+| D21 | gpio and meter libraries | `gpiod` (libgpiod v2 bindings) on the agent host; `ppk2-api` for the Nordic PPK2. Both behind `jigworks[hardware]`. | M7 |
+| D22 | MCP server | The official `mcp` Python SDK, stdio transport, tools mapping to API calls (no new logic). | M8 |
+| D23 | PostgreSQL in CI | A GitHub Actions service container; the index layer is already SQLAlchemy Core. | M1 |
+
+---
+
+## 3. Milestones
+
+About 16 weeks for one engineer, matching the spec's ~4 person-months. Each milestone ends
+with a demo and the tests that keep it working. Weeks are estimates; order is by dependency and
+by what a first outside team needs.
+
+### M1 · Phase 1 leftovers, Postgres, formats (1 week)
+
+**Build**
+- Postgres CI matrix (D23); fix whatever SQLite-only SQL it finds.
+- nRF `dut_id` via `nrfutil device` (no `nrfjprog`); bound a hung `uhubctl` (run detached,
+  abandon after the timeout, mark the station `suspect`).
+- Format compatibility: fixtures of v1 plan, inventory and record files that every later version
+  must keep loading (spec: "format churn breaks adopters").
+- Release plumbing: version from git tags, a wheel and sdist built in CI, changelog.
+
+**Demo:** CI green on both databases; a tagged pre-release wheel installs on the Pi.
+
+### M2 · TCP API, tokens, webhooks, schedules (2 weeks)
+
+**Build**
+- FastAPI app (D13) on the UDS socket and an optional TCP listener: `POST /runs`, `/runs/{id}`,
+  `/jobs/{id}`, `/jobs/{id}/record`, `/jobs/{id}/attachments`, `/stations`, `/leases`. The CLI
+  client moves over unchanged. OpenAPI document generated and committed like the schemas.
+- Tokens with scopes (D14); `jigworks token create|list|revoke`.
+- Webhook receiver for GitHub, GitLab, Forgejo/Gitea push and PR events (signature checked);
+  the poller learns PR heads through the forge API (D15).
+- Cron schedules from scheduled events (`croniter`), run by the daemon.
+
+**Tests:** API contract tests from the OpenAPI document; signature checks with recorded
+payloads; schedule firing with a fake clock.
+
+**Demo:** a GitHub webhook and a nightly schedule both start runs on the bench daemon.
+
+### M3 · Forge and chat adapters; first outside team (2 weeks)
+
+**Build**
+- Commit status per gate plus a summary (GitHub, GitLab, Forgejo); `incomplete` → pending.
+- PR comment, edited in place: status counts, diagnosis categories, ROM/RAM deltas, links.
+- Chat: failures on main and quarantines to Slack, Matrix or Zulip (incoming webhooks).
+- `jigworks override <run-id> --reason R` (only all-`station` non-passing jobs), published as
+  success with who and why.
+- Report: **categories**, grouping non-passing jobs by diagnosis code (from the inspiration
+  review), plus `jigworks triage link` for known issues.
+- PyPI release 0.2 (D12) and an adopter guide: what to set up, what to send back.
+
+**Tests:** adapters against recorded forge API responses; override refusal on a `test`-kind
+diagnosis.
+
+**Demo:** a PR on the reference repo gets per-gate statuses and one PR comment from the bench.
+**Then hand 0.2 to the first outside team**; their month starts here. Run criterion 1's timed
+test with them.
+
+### M4 · Trust, approval, guardrails, operator commands (2 weeks)
+
+**Build**
+- Trust levels and per-commit approval (D17): untrusted runs build and run emulated tests, and
+  their hardware jobs wait as `pending_approval`; the PR comment says how to approve.
+- Driver guardrails: flash drivers refuse fuse, option-byte and debug-lock writes (APPROTECT,
+  eFuse burns) unless the station allows it; Twister hardware variants become `trusted`-only.
+- Teardown reflash: stations with a canary are reflashed with it before returning to `ready`.
+- `jigworks lab drain <station>` and `undrain`; `jigworks lab lease <selector> [--for 30m]`
+  dropping into a Python shell with the station handle; `jigworks repro <job-id>` rebuilding
+  from stored provenance (D5's saved build metadata) and rerunning on a local or leased station.
+
+**Tests:** a fork PR never gets a lease until approval, and a new push resets approval;
+guardrail refusals per driver with the commands they would have run.
+
+**Demo:** a fork PR waits for approval, runs on approval; `repro` reruns a failed job on the
+bench.
+
+### M5–M6 · Remote station agent (4 weeks)
+
+**Build**
+- `jigworks agent` on a bench host: serves its inventory's stations (D18), holds the
+  host-wide station locks, streams console and heartbeats over WebSocket, caches artifacts by
+  hash, runs teardown itself when a lease expires (D19).
+- A remote implementation of the `Station`/`Node` handle and driver protocols. Tests can't
+  tell the difference (D20).
+- Coordinator side: agents register with an `agent` token; the matcher sees their stations;
+  canaries, requalify and health run through the agent.
+- `jigworks lab check` and `status` show each agent and its link health.
+- Bench drills against an agent: power cut, cable pull, network cut (criteria 4 and 5).
+
+**Tests:** the whole fake-driver scenario suite runs a second time through a loopback agent;
+network faults (drop, delay, half-open connection) in-process; record equivalence local vs
+remote.
+
+**Demo:** the Pi runs `jigworks agent` and a second machine runs the daemon. The soak (20 runs)
+and the drills pass across the network. **Second outside team** if their lab needs more than
+one host.
+
+### M7 · gpio, meter, monitors, richer test kit (3 weeks)
+
+**Build**
+- `gpio` driver (`set`, `get`, `wait_edge` on the agent host, D21); the example's `timing` test
+  runs on hardware (needs the jumpers).
+- `meter` driver: PPK2 `sample(rate, duration)` → series attachment plus summary measurements
+  (mean, p99, max).
+- Test kit: `@monitors` (a series sampled during a phase), checkpoints, subtests, marginal
+  limits (`passed` with a marginal flag, shown in the report), custom diagnosers.
+- Example project: an idle-current test with a limit and a power gate (criterion 6).
+
+**Tests:** each primitive on fakes; monitors stop cleanly on phase failure and timeout.
+
+**Demo:** a push that disables sleep mode fails the power gate, with the current trace in the
+report.
+
+### M8 · pytest runner, MCP, docs, the gate (2 weeks)
+
+**Build**
+- pytest plugin: tests written in pytest get the station handle as a fixture, and their results
+  become test records (spec risk: "test kit overlaps with pytest habits").
+- `jigworks mcp` (D22): run, status, record, lease and repro as MCP tools.
+- Docs: adopter guide finished from the outside teams' notes, operator guide (agents, tokens,
+  TLS proxy), the API reference from OpenAPI.
+
+**Then:** the gate review (`docs/decisions/`), with criterion results, both teams' month of
+use, and the inspiration review for Phase 2b.
+
+---
+
+## 4. Dependencies and parallel work
+
+- M2 → M3 → M4 is a chain (API, then publishing results, then gating who may run).
+- M5–M6 needs only M2's API and tokens; it can start after M2 if a second person helps.
+- M7's drivers don't depend on the agent (drivers are transport-agnostic), but the `timing` and
+  power tests should run through it once it exists.
+- Phase 2b may start once the agent is stable (end of M6), per the spec; it is not in this plan.
+
+## 5. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| No outside teams by M3: the gate can't start its month | Recruit during M1–M2 (Zephyr Discord, the nRF and ESP communities, people who've asked for HIL CI); the adopter guide states what they get and what's asked of them |
+| Adopters' labs differ from the bench (other hubs, probes, boards) | `init` detection and `lab check` messages are the first thing to fix from their notes; budget a week of M8 for it |
+| The remote agent turns timing-sensitive tests flaky | D20: timing runs on the agent (`wait_edge`, `sample`), not through round trips; criterion 4 compares records, including durations |
+| Forge API differences eat time | One adapter interface, GitHub first, recorded API fixtures; the second forge only to the depth adopters need |
+| Security of a TCP API on a lab network | Tokens with scopes, TLS through a reverse proxy, the API off by default (UDS only) |
+
+## 6. Needs from the maintainer
+
+| What | Needed by |
+| --- | --- |
+| D12: publish to PyPI and make the repo public (or another way for outside teams to install) | M3 |
+| Candidate outside teams, or a go-ahead to look for them | M3 (start asking in M1) |
+| A Nordic PPK2 for the bench | M7 |
+| Jumper wires on one nRF52840 DK (P0.03↔P0.04) for the `timing` test | M7 |
+| A second machine on the bench network for the daemon (any Linux box or the Mac) | M6 |
+| A Slack, Matrix or Zulip webhook for the chat adapter demo | M3 |
