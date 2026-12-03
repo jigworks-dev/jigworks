@@ -308,3 +308,63 @@ def test_shared_port_is_handed_to_the_flash_tool(tmp_path):
         con.close()
         _os.close(master)
         _os.close(slave)
+
+
+def test_port_that_never_enumerates_is_powered_off(tmp_path):
+    """A wedged USB device makes the kernel retry enumeration forever while the port is powered,
+    stalling the whole hub, so a port that never appears is switched off before failing."""
+    from jigworks.station.drivers.base import DeviceGone
+    from jigworks.station.handle import Node, _ConsoleAwarePower, _power_up_for_console
+    from jigworks.testkit.diagnosers import diagnose_exception
+
+    calls: list[str] = []
+
+    class Power:
+        name = "fakepower"
+
+        def on(self):
+            calls.append("on")
+
+        def off(self):
+            calls.append("off")
+
+    console = SerialConsole(str(tmp_path / "never-appears"))
+    node = Node("dut", "esp32c3", {}, Power(), None, console, ActionLog())
+    assert isinstance(node.power, _ConsoleAwarePower)
+    with pytest.raises(DeviceGone) as e:
+        _power_up_for_console(node, timeout=0.3)
+    assert calls == ["on", "off"]
+    assert e.value.code == "port_not_enumerating" and "now powered off" in str(e.value)
+    diag = diagnose_exception(e.value, "setup", "setup", console_ever_spoke=False)
+    assert (diag.code, diag.kind) == ("port_not_enumerating", "station")
+
+
+def _sysfs_port(root: Path, hub: str, port: int) -> Path:
+    d = root / f"{hub}:1.0" / f"{hub}-port{port}"
+    d.mkdir(parents=True)
+    (d / "disable").write_text("0")
+    return d / "disable"
+
+
+def test_uhubctl_off_disables_the_port_in_sysfs_first(tmp_path):
+    disable = _sysfs_port(tmp_path, "1-1.2", 3)
+    rec = Recorder(ExecResult(0, "New status\n  Port 3: 0000 off\n"))
+    UhubctlPower("1-1.2", 3, exec_=rec, sysfs_root=tmp_path).off()
+    assert disable.read_text() == "1" and rec.calls[0][-2:] == ["-a", "off"]
+
+
+def test_uhubctl_on_that_hangs_switches_the_port_back_off(tmp_path):
+    """A device that won't enumerate makes 'uhubctl on' hang; the port must not stay powered."""
+    disable = _sysfs_port(tmp_path, "1-1.2", 3)
+    calls: list[list[str]] = []
+
+    def exec_(argv, timeout):
+        calls.append(list(argv))
+        if argv[-1] == "on":
+            raise DriverError(f"uhubctl on timed out after {timeout}s", code="tool_timeout")
+        return ExecResult(0, "New status\n  Port 3: 0000 off\n")
+
+    with pytest.raises(DriverError, match="the port is now off") as e:
+        UhubctlPower("1-1.2", 3, exec_=exec_, sysfs_root=tmp_path).on()
+    assert e.value.code == "tool_timeout"
+    assert [c[-1] for c in calls] == ["on", "off"] and disable.read_text() == "1"

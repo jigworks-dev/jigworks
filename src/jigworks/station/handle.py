@@ -69,9 +69,7 @@ class _ConsoleAwarePower:
                 except DriverError:
                     pass
             time.sleep(0.2)
-        from jigworks.station.drivers.base import DeviceGone
-
-        err = DeviceGone(f"console port {c.port} did not come back after power on")
+        err = _port_not_enumerating(self._power, c.port, "did not come back after power on")
         c._set_gone(err)
         raise err
 
@@ -282,6 +280,27 @@ def open_station(
     return handle
 
 
+def _port_not_enumerating(power: Any, port: str, what: str) -> DriverError:
+    """The board's port never showed up after power on: switch the port off before failing.
+
+    A device that fails USB enumeration (wedged USB-serial bridge, dead hub port) is retried by
+    the kernel indefinitely while the port is powered, and those retries stall every other
+    request to the same hub, so other stations' power commands time out too. Seen on the
+    reference bench: one bad VL817 port made ``uhubctl on`` for healthy ports take 20-60 s.
+    """
+    from jigworks.station.drivers.base import DeviceGone
+
+    try:
+        power.off()
+        state = "the port is now powered off"
+    except DriverError as e:
+        state = f"powering the port off also failed: {e}"
+    return DeviceGone(
+        f"console port {port} {what} (USB enumeration failed or nothing attached); {state}",
+        code="port_not_enumerating",
+    )
+
+
 def _power_up_for_console(node: Node, timeout: float = 15.0) -> None:
     import os
     import time
@@ -295,8 +314,6 @@ def _power_up_for_console(node: Node, timeout: float = 15.0) -> None:
     deadline = time.monotonic() + timeout
     while not os.path.exists(port):
         if time.monotonic() > deadline:
-            from jigworks.station.drivers.base import DeviceGone
-
-            raise DeviceGone(f"console port {port} did not appear after power on")
+            raise _port_not_enumerating(node.power._power, port, "did not appear after power on")
         time.sleep(0.2)
     time.sleep(0.3)  # let udev finish with the new port

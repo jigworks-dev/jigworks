@@ -19,6 +19,7 @@ STATION_CODES: dict[str, tuple[str, str]] = {
     "reset_failed": ("reset_failed", "station"),
     "power_failed": ("power_failed", "station"),
     "device_gone": ("device_gone", "station"),
+    "port_not_enumerating": ("port_not_enumerating", "station"),
     "console_open_failed": ("console_open_failed", "station"),
     "tool_missing": ("tool_missing", "station"),
     "tool_timeout": ("tool_timeout", "station"),
@@ -58,7 +59,7 @@ def diagnose_exception(
             )
         return DiagnosisRecord(code="expect_timeout", kind="code", message=str(err), phase=phase)
     if isinstance(err, DeviceGone):
-        return DiagnosisRecord(code="device_gone", kind="station", message=str(err), phase=phase)
+        return DiagnosisRecord(code=err.code, kind="station", message=str(err), phase=phase)
     if isinstance(err, DriverError):
         code, kind = STATION_CODES.get(err.code, (err.code, "station"))
         msg = str(err) + (f"\n{err.detail}" if err.detail else "")
