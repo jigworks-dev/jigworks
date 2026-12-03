@@ -160,7 +160,7 @@ class Daemon:
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
         self.writer.acquire("daemon")
-        self.index = Index(self.home.index_db)
+        self.index = Index(self.home.index_location)
         n = self.index.requeue_running()
         if n:
             log.info("requeued %d runs left running by a previous daemon", n)

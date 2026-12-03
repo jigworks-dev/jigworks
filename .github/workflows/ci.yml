@@ -21,3 +21,27 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pyright
       - run: uv run pytest
+
+  postgres:
+    # The same suite with the index on PostgreSQL (each test in its own schema).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jigworks
+          POSTGRES_PASSWORD: jigworks
+          POSTGRES_DB: jigworks
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U jigworks" --health-interval 2s --health-timeout 5s
+          --health-retries 20
+    env:
+      JIGWORKS_TEST_PG_URL: postgresql+psycopg://jigworks:jigworks@localhost:5432/jigworks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --group dev --extra postgres
+      - run: uv run pytest

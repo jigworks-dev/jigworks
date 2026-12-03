@@ -38,9 +38,9 @@ def station_states(h: Home) -> dict[str, dict]:
         from jigworks.records.index import Index
     except ImportError:  # pragma: no cover
         return {}
-    if not h.index_db.exists():
+    if not h.has_index():
         return {}
-    return Index(h.index_db).station_states()
+    return Index(h.index_location).station_states()
 
 
 @lab_app.command("list")
@@ -83,10 +83,10 @@ def lab_show(
         raise typer.Exit(2) from e
     state = station_states(h).get(st.qualified_id, {})
     events: list[dict] = []
-    if h.index_db.exists():
+    if h.has_index():
         from jigworks.records.index import Index
 
-        events = Index(h.index_db).station_events(st.qualified_id, limit=20)
+        events = Index(h.index_location).station_events(st.qualified_id, limit=20)
     data = {"station": st.model_dump(), "state": state, "events": events}
     if json_out:
         emit_json("lab.show", data)
@@ -225,7 +225,7 @@ def lab_requalify(
             raise typer.Exit(2) from e
         try:
             cfg = h.config()
-            index = Index(h.index_db)
+            index = Index(h.index_location)
             book = StationBook(
                 inv,
                 h.locks,

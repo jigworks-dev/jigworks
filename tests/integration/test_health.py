@@ -13,7 +13,7 @@ from tests.conftest import FIXTURES
 
 
 def run(project, home, fake_lab, config=None, **kw):
-    engine = Engine(home, config or Config(), inventory=fake_lab, index=Index(home.index_db))
+    engine = Engine(home, config or Config(), inventory=fake_lab, index=Index(home.index_location))
     return engine.execute(engine.prepare(RunRequest(plan_root=project, **kw))), engine
 
 
@@ -68,7 +68,7 @@ def test_quarantine_notifies_and_requalify_restores(project, home, fake_lab, tmp
     FakeBoard("nrf-a").update(plugged=True)
     r = runner.invoke(app, ["lab", "requalify", "nrf-a", "-i", inv, "--home", str(home.root)])
     assert r.exit_code == 0, r.output
-    assert Index(home.index_db).station_states()["fake-bench/nrf-a"]["state"] == "ready"
+    assert Index(home.index_location).station_states()["fake-bench/nrf-a"]["state"] == "ready"
 
 
 def test_health_threshold_quarantines(tmp_path, fake_lab):
@@ -119,7 +119,7 @@ def test_requalify_leaves_a_ready_station_ready(home, fake_lab):
     r = runner.invoke(app, ["lab", "requalify", "nrf-a", "-i", inv, "--home", str(home.root)])
     assert r.exit_code == 0, r.output
     assert "now ready" in r.output
-    assert Index(home.index_db).station_states()["fake-bench/nrf-a"]["state"] == "ready"
+    assert Index(home.index_location).station_states()["fake-bench/nrf-a"]["state"] == "ready"
 
 
 def test_board_that_goes_silent_mid_test_is_retried_on_the_sibling(project, home, fake_lab):

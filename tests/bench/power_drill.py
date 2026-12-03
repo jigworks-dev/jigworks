@@ -87,7 +87,7 @@ def requalify_not_ready(args: argparse.Namespace, home: Home, inventory: Invento
     """Like an operator replugging a board after a pull: requalify any station of the target
     that the previous cut left suspect or quarantined (the health keeper quarantines a station
     after ~3 station-caused breaks in a short window, which a drill reaches by design)."""
-    states = Index(home.index_db).station_states() if home.index_db.exists() else {}
+    states = Index(home.index_location).station_states() if home.has_index() else {}
     done = []
     for sid in target_stations(inventory, args.target):
         if states.get(sid, {}).get("state", "ready") != "ready":
@@ -178,7 +178,7 @@ def evaluate(
     tree = ResultsTree(home.results)
     first = tree.read_record(Path(out["attempt"]) / "record.json")
     station_diag = [d.code for d in first.diagnoses if d.kind == "station"]
-    events = Index(home.index_db).station_events(out["station"], limit=50)
+    events = Index(home.index_location).station_events(out["station"], limit=50)
     went_bad = any(
         ("->suspect" in e["kind"] or "->quarantined" in e["kind"])
         for e in events

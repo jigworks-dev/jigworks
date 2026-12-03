@@ -26,6 +26,7 @@ dependencies = [
 esptool = ["esptool>=4.7"]
 pyocd = ["pyocd>=0.36"]
 hardware = ["esptool>=4.7", "pyocd>=0.36"]
+postgres = ["psycopg[binary]>=3.1"]
 
 [project.scripts]
 jigworks = "jigworks.cli:main"

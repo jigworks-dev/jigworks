@@ -28,8 +28,8 @@ def rec(job="j_1", attempt=1, status="passed", **kw) -> TestRecord:
     )
 
 
-def test_ingest_and_query(tmp_path):
-    idx = Index(tmp_path / "i.db")
+def test_ingest_and_query(index_location):
+    idx = Index(index_location)
     idx.upsert_run(
         RunRecord(
             run_id="r_1", project="demo", event="push", outcome="passed", ref="main", commit="abc"
@@ -62,8 +62,8 @@ def test_ingest_and_query(tmp_path):
     assert idx.find_runs(project="demo", ref="main")[0]["id"] == "r_1"
 
 
-def test_leases_expire_without_heartbeat(tmp_path):
-    idx = Index(tmp_path / "i.db")
+def test_leases_expire_without_heartbeat(index_location):
+    idx = Index(index_location)
     lid = idx.grant_lease("j_1", ["lab/a"], owner="t", ttl_s=600)
     assert idx.heartbeat(lid)
     assert idx.revoke_stale_leases(now=time.time() + 30) == []
@@ -73,8 +73,8 @@ def test_leases_expire_without_heartbeat(tmp_path):
     assert idx.revoke_stale_leases(now=time.time() + 2) == [lid2]
 
 
-def test_queue_priority_then_fifo(tmp_path):
-    idx = Index(tmp_path / "i.db")
+def test_queue_priority_then_fifo(index_location):
+    idx = Index(index_location)
     idx.enqueue("r_a", 50, {"n": "a"})
     time.sleep(0.01)
     idx.enqueue("r_b", 80, {"n": "b"})
@@ -102,7 +102,7 @@ def test_station_priority_arbitration(tmp_path, fake_lab):
 def test_rebuild_matches_live_index(project, home, fake_lab):
     from jigworks.sched.engine import Engine, RunRequest
 
-    idx = Index(home.index_db)
+    idx = Index(home.index_location)
     engine = Engine(home, inventory=fake_lab, index=idx)
     engine.execute(engine.prepare(RunRequest(plan_root=project)))
     live = idx.counts()

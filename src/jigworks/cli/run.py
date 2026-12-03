@@ -171,4 +171,4 @@ def _exit_code(outcome: str | None) -> int:
 def _open_index(h: Home) -> Any:
     from jigworks.records.index import Index
 
-    return Index(h.index_db)
+    return Index(h.index_location)

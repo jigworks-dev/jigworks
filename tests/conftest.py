@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import uuid
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,42 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def _isolated_station_locks(tmp_path: Path, monkeypatch):
     """Station locks are host-wide; give every test its own lock directory."""
     monkeypatch.setenv("JIGWORKS_LOCK_DIR", str(tmp_path / "station-locks"))
+
+
+@pytest.fixture(autouse=True)
+def _index_backend(monkeypatch, request):
+    """With JIGWORKS_TEST_PG_URL set (CI's PostgreSQL job), every test's index lives in its own
+    PostgreSQL schema, so the whole suite runs on both backends."""
+    base = os.environ.get("JIGWORKS_TEST_PG_URL")
+    if not base:
+        monkeypatch.delenv("JIGWORKS_INDEX_URL", raising=False)
+        yield
+        return
+    from sqlalchemy import create_engine, text
+
+    schema = "t_" + uuid.uuid4().hex[:12]
+    admin = create_engine(base)
+    with admin.begin() as c:
+        c.execute(text(f"CREATE SCHEMA {schema}"))
+    sep = "&" if "?" in base else "?"
+    monkeypatch.setenv("JIGWORKS_INDEX_URL", f"{base}{sep}options=-csearch_path%3D{schema}")
+    yield
+    with admin.begin() as c:
+        # Indexes the test made keep pooled connections; close them so they don't pile up.
+        c.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE pid <> pg_backend_pid() AND datname = current_database()"
+            )
+        )
+        c.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+    admin.dispose()
+
+
+@pytest.fixture
+def index_location(tmp_path: Path) -> Path | str:
+    """A fresh index for tests that build one directly."""
+    return os.environ.get("JIGWORKS_INDEX_URL") or tmp_path / "i.db"
 
 
 @pytest.fixture

@@ -106,6 +106,15 @@ class Home:
         return self.root / "index.db"
 
     @property
+    def index_location(self) -> Path | str:
+        """Where the index lives: ``$JIGWORKS_INDEX_URL`` (a SQLAlchemy URL, e.g. PostgreSQL)
+        if set, else ``index.db`` in the home."""
+        return os.environ.get("JIGWORKS_INDEX_URL") or self.index_db
+
+    def has_index(self) -> bool:
+        return "JIGWORKS_INDEX_URL" in os.environ or self.index_db.exists()
+
+    @property
     def locks(self) -> Path:
         """Per-station lock files. Host-wide, not per home: two Jigworks homes on one bench host
         must never drive the same board. ``$JIGWORKS_LOCK_DIR`` overrides (tests use it)."""
