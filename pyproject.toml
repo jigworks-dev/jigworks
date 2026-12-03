@@ -57,6 +57,10 @@ raw-options = { fallback_version = "0.0.0" }
 [tool.hatch.build.targets.wheel]
 packages = ["src/jigworks"]
 
+# The sdist ships the package only; docs, decisions and bench fixtures stay in the repo.
+[tool.hatch.build.targets.sdist]
+only-include = ["src/jigworks", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
