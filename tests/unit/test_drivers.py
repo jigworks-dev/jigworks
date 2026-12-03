@@ -408,3 +408,81 @@ def test_send_to_a_lost_device_is_logged(tmp_path):
     with pytest.raises(DeviceGone):
         c.send("ping")
     assert "send FAILED" in (tmp_path / "actions.log").read_text()
+
+
+def test_nrf_device_id_from_nrfutil(monkeypatch):
+    # nrfutil's output on the bench (nrfjprog isn't installed there)
+    out = "683930094\n0x10000060: 17AE454D 2A19D7DA                     |ME.....*|\n"
+    monkeypatch.setattr(
+        "jigworks.station.drivers.west.shutil.which",
+        lambda t: f"/x/{t}" if t == "nrfutil" else None,
+    )
+    rec = Recorder(ExecResult(0, out))
+    drv = WestFlash(serial="000683930094", runner="nrfutil", exec_=rec)
+    assert drv.device_id() == "ficr:17ae454d2a19d7da"
+    assert rec.calls[0][:3] == ["nrfutil", "device", "read"]
+    assert rec.calls[0][-2:] == ["--serial-number", "000683930094"]
+
+    rec = Recorder(ExecResult(1, "Error: No devices with requested serial number(s) found"))
+    drv = WestFlash(serial="000683930094", runner="nrfutil", exec_=rec)
+    assert drv.device_id() == "probe:000683930094"
+
+
+def test_exec_timeout_kills_children_and_returns_promptly(tmp_path):
+    import time as _time
+
+    from jigworks.station.drivers.base import default_exec
+
+    marker = tmp_path / "child-alive"
+    # The child outlives a plain kill of its parent unless the whole group is killed.
+    script = f"sh -c 'sleep 3; touch {marker}' & wait"
+    t0 = _time.monotonic()
+    with pytest.raises(DriverError) as e:
+        default_exec(["sh", "-c", script], 0.5)
+    assert e.value.code == "tool_timeout"
+    assert _time.monotonic() - t0 < 2
+    _time.sleep(3.5)
+    assert not marker.exists()
+
+
+def test_exec_abandons_a_process_that_cannot_be_killed(monkeypatch):
+    import subprocess as sp
+
+    from jigworks.station.drivers import base
+
+    class Stuck:
+        pid = 999999
+        returncode = None
+
+        def communicate(self, timeout=None):
+            raise sp.TimeoutExpired("uhubctl", timeout)
+
+        def wait(self):
+            return 0
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(base.subprocess, "Popen", lambda *a, **k: Stuck())
+    monkeypatch.setattr(base, "KILL_GRACE_S", 0.01)
+    with pytest.raises(DriverError, match="abandoned") as e:
+        base.default_exec(["uhubctl", "-a", "on"], 0.01)
+    assert e.value.code == "tool_timeout"
+
+
+def test_exec_kills_the_tool_when_the_attempt_is_stopped(monkeypatch):
+    from jigworks.station.drivers import base
+
+    killed = []
+
+    class Running:
+        pid = 4242
+
+        def communicate(self, timeout=None):
+            raise KeyboardInterrupt  # what the attempt's SIGTERM handler or Ctrl-C raises here
+
+    monkeypatch.setattr(base.subprocess, "Popen", lambda *a, **k: Running())
+    monkeypatch.setattr(base, "_kill_group", lambda p: killed.append(p.pid))
+    with pytest.raises(KeyboardInterrupt):
+        base.default_exec(["west", "flash"], 60)
+    assert killed == [4242]

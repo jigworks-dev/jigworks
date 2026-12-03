@@ -108,3 +108,10 @@ def test_rebuild_matches_live_index(project, home, fake_lab):
     live = idx.counts()
     rebuilt = Index.rebuild(home.root / "rebuilt.db", home.results).counts()
     assert {k: v for k, v in live.items()} == rebuilt
+
+
+def test_index_backend_is_the_one_ci_asked_for(home):
+    import os
+
+    dialect = Index(home.index_location).engine.dialect.name
+    assert dialect == ("postgresql" if os.environ.get("JIGWORKS_TEST_PG_URL") else "sqlite")

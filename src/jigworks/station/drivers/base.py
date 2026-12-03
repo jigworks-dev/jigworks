@@ -140,18 +140,56 @@ class ExecResult:
 Exec = Callable[[Sequence[str], float], ExecResult]
 
 
+KILL_GRACE_S = 2.0
+
+
 def default_exec(argv: Sequence[str], timeout: float) -> ExecResult:
+    """Run a tool; on timeout kill its whole process group (``west flash`` runs nrfutil or
+    JLinkExe as children).
+
+    A process stuck in an uninterruptible kernel call (``uhubctl`` on a hub whose port keeps
+    failing enumeration) can't die until the kernel lets go, which took minutes on the bench.
+    Rather than wait for it, it is abandoned after ``KILL_GRACE_S``: a background thread reaps
+    it whenever it exits, and the caller gets ``tool_timeout`` now.
+    """
     try:
-        proc = subprocess.run(
-            list(argv), capture_output=True, text=True, timeout=timeout, check=False
+        proc = subprocess.Popen(
+            list(argv),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            start_new_session=True,
         )
     except FileNotFoundError as e:
         raise DriverError(f"{argv[0]} not found on PATH", code="tool_missing") from e
-    except subprocess.TimeoutExpired as e:
-        raise DriverError(
-            f"{shlex.join(argv)} timed out after {timeout:g}s", code="tool_timeout"
-        ) from e
-    return ExecResult(proc.returncode, (proc.stdout or "") + (proc.stderr or ""))
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except BaseException as e:
+        if not isinstance(e, subprocess.TimeoutExpired):
+            # Stopped from outside (the test's timeout, Ctrl-C): the tool is in its own process
+            # group, so it would outlive the attempt unless killed here.
+            _kill_group(proc)
+            raise
+        _kill_group(proc)
+        msg = f"{shlex.join(argv)} timed out after {timeout:g}s"
+        try:
+            proc.communicate(timeout=KILL_GRACE_S)
+        except subprocess.TimeoutExpired:
+            threading.Thread(target=proc.wait, name="reap", daemon=True).start()
+            msg += " and didn't exit when killed (stuck in the kernel?); abandoned it"
+        raise DriverError(msg, code="tool_timeout") from None
+    return ExecResult(proc.returncode, out or "")
+
+
+def _kill_group(proc: subprocess.Popen[str]) -> None:
+    import os
+    import signal
+
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        proc.kill()
 
 
 # --- capability interfaces ----------------------------------------------------------------------

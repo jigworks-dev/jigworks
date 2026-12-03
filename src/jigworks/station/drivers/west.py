@@ -114,18 +114,34 @@ class WestFlash(ToolFlash):
 
     def device_id(self) -> str | None:
         """Board-intrinsic ID (nRF FICR DEVICEID) when readable, else the probe serial."""
-        if self.runner in ("nrfutil", "jlink", "nrfjprog") and shutil.which("nrfjprog"):
-            argv = ["nrfjprog", "--memrd", NRF_FICR_DEVICEID, "--n", "8"] + (
-                ["-s", self.serial] if self.serial else []
-            )
+        argv = self._ficr_read_argv()
+        if argv:
             try:
                 out = self.run("device_id", argv, "device_id_failed", timeout=20)
             except DriverError:
                 out = ""
-            words = re.findall(r"\b([0-9A-Fa-f]{8})\b", out.split(":", 1)[-1])
-            if len(words) >= 2:
-                return "ficr:" + (words[0] + words[1]).lower()
+            # Both tools print "0x10000060: 17AE454D 2A19D7DA ..." (the two DEVICEID words).
+            m = re.search(
+                rf"{NRF_FICR_DEVICEID}:\s+([0-9A-Fa-f]{{8}})\s+([0-9A-Fa-f]{{8}})", out, re.I
+            )
+            if m:
+                return "ficr:" + (m.group(1) + m.group(2)).lower()
         return f"probe:{self.serial}" if self.serial else None
+
+    def _ficr_read_argv(self) -> list[str] | None:
+        """A command that reads the nRF FICR DEVICEID: ``nrfutil device`` (current tooling),
+        else ``nrfjprog`` (deprecated by Nordic)."""
+        if self.runner not in ("nrfutil", "jlink", "nrfjprog"):
+            return None
+        if shutil.which("nrfutil"):
+            return [
+                "nrfutil", "device", "read", "--address", NRF_FICR_DEVICEID, "--bytes", "8",
+            ] + (["--serial-number", self.serial] if self.serial else [])  # fmt: skip
+        if shutil.which("nrfjprog"):
+            return ["nrfjprog", "--memrd", NRF_FICR_DEVICEID, "--n", "8"] + (
+                ["-s", self.serial] if self.serial else []
+            )
+        return None
 
     def self_check(self) -> list[tuple[bool, str]]:
         checks = [(which("west") is not None, "west found")]
