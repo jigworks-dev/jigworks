@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -170,6 +171,9 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
             )
         else:
             msg = f"build failed with exit code {rc}"
+            reason = _error_line(log_text)
+            if reason:
+                msg += f": {reason}"
             diag = DiagnosisRecord(code="build_failed", kind="code", message=msg, phase="build")
         record.status = "broken" if diag.kind == "test" else "failed"
         record.message = msg
@@ -220,3 +224,17 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
     phase.duration_ms = int(elapsed * 1000)
     record.duration_ms = phase.duration_ms
     return record
+
+
+_ERROR_RX = re.compile(
+    r"(error|fatal|unknown command|not found|No such file|FAILED)", re.IGNORECASE
+)
+
+
+def _error_line(log_text: str) -> str | None:
+    """The most telling line of a failed build's log (the last one that looks like an error)."""
+    lines = [ln.strip() for ln in log_text.splitlines() if ln.strip() and not ln.startswith("$ ")]
+    for ln in reversed(lines):
+        if _ERROR_RX.search(ln) and not ln.lower().startswith("usage:"):
+            return ln[:200]
+    return lines[-1][:200] if lines else None

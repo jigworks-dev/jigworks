@@ -123,3 +123,16 @@ def test_materialize_keeps_names_and_store_clean(tmp_path):
     assert path.name == "zephyr.hex" and path.read_text() == ":00000001FF\n"
     (path.parent / "scratch.json").write_text("{}")  # a flash tool writing next to the image
     assert not list((tmp_path / "artifacts").rglob("scratch.json"))
+
+
+def test_failed_build_summary_names_the_error():
+    from jigworks.build.runner import _error_line
+
+    log = (
+        "$ west build -b nrf52840dk/nrf52840 app\n"
+        "usage: west [-h] [-z ZEPHYR_BASE] [-v] [-q] [-V] <command> ...\n"
+        'west: unknown command "build"; do you need to run this inside a workspace?\n'
+    )
+    assert _error_line(log).startswith('west: unknown command "build"')
+    cmake = "-- Configuring\nCMake Error at CMakeLists.txt:3 (find_package):\n  Could not find Zephyr\n-- Configuring incomplete, errors occurred!\n"
+    assert "errors occurred" in _error_line(cmake)

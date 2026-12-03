@@ -80,6 +80,8 @@ def test_filters(spec_example):
     inv = Inventory.load(spec_example / "lab")
     g = compile_plan(lp.plan, "push", inv, Filters(kinds=["emulated"]))
     assert [j.key for j in g.jobs if j.kind == "test"] == ["test:smoke:emu:qemu_cortex_m3"]
+    # a narrowed run builds only what its tests run on
+    assert {j.target for j in g.jobs if j.kind == "build"} == {"qemu_cortex_m3"}
     g = compile_plan(lp.plan, "push", inv, Filters(targets=["qemu_cortex_m3"]))
     assert {j.target for j in g.jobs} == {"qemu_cortex_m3"}
     with pytest.raises(CompileError, match="needs"):

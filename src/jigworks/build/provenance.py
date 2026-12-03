@@ -107,6 +107,13 @@ def west_workspace(start: Path) -> Path | None:
     return None
 
 
+NO_WORKSPACE_HELP = (
+    "west can't find a Zephyr workspace from {root}, so `west build` won't work. Either check "
+    "the app out inside your west workspace, or point west at it: "
+    "export ZEPHYR_BASE=<your workspace>/zephyr (e.g. ~/zephyrproject/zephyr)"
+)
+
+
 def west_lock(workspace: Path) -> str | None:
     """``west manifest --freeze`` output, or None when not in a west workspace."""
     return _run([tool("west"), "manifest", "--freeze"], cwd=workspace, timeout=120)

@@ -13,44 +13,60 @@ diagnoses, and tells you whether a failure is **your code** (`failed`) or **the 
 * **Trustworthy signal.** A lab failure never turns a run red on its own.
 
 > **Status: proof of concept.** Zephyr only, single machine, trusted lab (see
-> [docs/security.md](docs/security.md)). Tested so far against fake boards and a fake QEMU only:
-> the hardware drivers (west/nrfutil, esptool, uhubctl, serial) and the example app in
-> `examples/` have not yet been run on real devices or compiled with a Zephyr SDK. The full design is in
-> [docs/jigworks_specification.md](docs/jigworks_specification.md); the build-out plan is in
-> [docs/implementation_plan.md](docs/implementation_plan.md).
+> [docs/security.md](docs/security.md)). Verified on a reference bench (Raspberry Pi 4, two
+> nRF52840 DKs, two ESP32-C3 DevKitCs, a VIA VL817 hub with per-port power): 100 consecutive
+> hardware runs with no lab failure reported as `failed`, and 20 power cuts plus guided cable
+> pulls mid-test, each reported `broken` and retried on the other board
+> ([review](docs/decisions/0003-phase1-review.md)). The full design is in
+> [docs/jigworks_specification.md](docs/jigworks_specification.md).
 
-## Quickstart (about an hour, most of it hardware setup)
+## Quickstart (under an hour)
 
-**You need:** Linux or macOS, Python 3.11+, a [Zephyr workspace and SDK](https://docs.zephyrproject.org/latest/develop/getting_started/index.html)
-(`west` working), QEMU for emulated tests, and for hardware tests a supported board (the
-reference bench uses nRF52840 DKs and an ESP32-S3 DevKitC). See [docs/bench-guide.md](docs/bench-guide.md).
+**You need**, before starting the clock:
+
+* Linux for hardware (on macOS, builds and QEMU work; hardware is untested there), Python 3.11+.
+* A working [Zephyr workspace and SDK](https://docs.zephyrproject.org/latest/develop/getting_started/index.html):
+  `west build -b <your board> samples/hello_world` works.
+* Your app's repo. No app handy? Copy `zephyr/samples/hello_world` into a new git repo.
+* A supported board on USB: an nRF52840 DK (also needs [nrfutil](https://www.nordicsemi.com/Products/Development-tools/nRF-Util)
+  with its `device` command, and SEGGER J-Link) or an ESP32 DevKitC. Tool installs, permissions
+  and pitfalls: [docs/bench-guide.md](docs/bench-guide.md).
+* Optional: `qemu-system-arm` for the emulated test, and a USB hub that switches per-port
+  power for power-cycling ([bench guide](docs/bench-guide.md#usb-hub-power-switching)).
 
 ```sh
-# not on PyPI yet: install from the repo
+# install into the same Python environment as west
 pip install "jigworks[hardware] @ git+https://github.com/jigworks-dev/jigworks"
+
 cd your-zephyr-app-repo
-jigworks init --board nrf52840dk/nrf52840   # writes jigworks.yaml, tests/hil/smoke.py, lab/stations.yaml
+export ZEPHYR_BASE=~/zephyrproject/zephyr   # if the app lives outside your west workspace
+jigworks init --board nrf52840dk/nrf52840   # or esp32c3_devkitc/esp32c3, esp32s3_devkitc/esp32s3/procpu, ...
 ```
 
-1. **Describe your bench.** Edit `lab/stations.yaml`: the probe serial, the console port
-   (`/dev/serial/by-id/...`) and, if you have a per-port-power USB hub, its `uhubctl` location.
-2. **Check the plan and the lab.**
+`init` writes `jigworks.yaml` (the plan), `tests/hil/smoke.py` (a hardware test) and
+`lab/stations.yaml` (your bench), filled in from the boards it finds on USB: probe serial,
+stable console port and, on a switchable hub, the hub port. It prints what it found; plug the
+board in first.
+
+1. **Check the plan and the lab.**
 
    ```sh
    jigworks check            # validates the plan, prints the job graph per event
-   jigworks lab check        # driver self-checks, then power-cycle + canary on every station
+   jigworks lab check        # driver self-checks for every station
    ```
-3. **Run it.**
+
+   Both say what's missing (a tool, a permission, the workspace) and how to fix it.
+2. **Run it.**
 
    ```sh
-   jigworks run                       # everything the `manual` event selects
-   jigworks run --only emulated       # just QEMU
-   jigworks run --only hardware --station nrf52840dk-a
-   jigworks report && open ~/.local/share/jigworks/report/index.html
+   jigworks run                       # build, QEMU and hardware: everything `manual` selects
+   jigworks run --only hardware       # just the boards
+   jigworks report && xdg-open ~/.local/share/jigworks/report/index.html
    ```
 
-   Exit codes: `0` passed, `1` failed, `3` incomplete (only lab failures), `2` usage or plan error.
-4. **Run on every push.** Add your repo to `~/.local/share/jigworks/config.yaml` and start the daemon:
+   A first run takes a couple of minutes (builds). Exit codes: `0` passed, `1` failed,
+   `3` incomplete (only lab failures), `2` usage or plan error.
+3. **Run on every push.** Add your repo to `~/.local/share/jigworks/config.yaml` and start the daemon:
 
    ```yaml
    repos:
@@ -66,8 +82,14 @@ jigworks init --board nrf52840dk/nrf52840   # writes jigworks.yaml, tests/hil/sm
    While a daemon runs, `jigworks run` submits to it and streams the output, so CI and people
    never fight over a board.
 
-A complete example (unit tests on `native_sim`, a smoke test on QEMU and on boards, a timing test
-with limits, a ROM-growth gate) is in [examples/zephyr-hil-demo](examples/zephyr-hil-demo).
+With two boards of the same kind, a lab failure (unplugged board, flash failure, a console that
+goes silent) is retried on the other one; add a canary image per station
+([how](examples/zephyr-hil-demo/lab/canaries/README.md)) so Jigworks can tell a broken board
+from broken code.
+
+A complete example (unit tests on `native_sim`, a smoke test on QEMU and on boards, a
+stability test, a timing test with limits, a ROM-growth gate) is in
+[examples/zephyr-hil-demo](examples/zephyr-hil-demo).
 
 ## Writing a hardware test
 
@@ -107,7 +129,7 @@ become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that
 
 | Command | Does |
 | --- | --- |
-| `jigworks init` | Scaffold a plan, a sample test and an inventory template |
+| `jigworks init [--board B]` | Scaffold a plan and a sample test; write the inventory from the boards on USB |
 | `jigworks check [--event E]` | Validate the plan; print the job graph |
 | `jigworks run [--event E] [--only KIND] [--test T] [--variant V] [--target X] [--station S]` | Run now (or through the daemon) |
 | `jigworks daemon` | Queue, scheduler, poller, health checks, local API |

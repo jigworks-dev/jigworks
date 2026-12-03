@@ -127,6 +127,7 @@ def map_labels(inventory_path: Path, home: Home) -> None:
 
     yaml = YAML()
     yaml.preserve_quotes = True
+    yaml.width = 4096  # keep each station entry on its lines
     by_file: dict[Path, list[Station]] = {}
     for st in stations:
         if st.qualified_id in found and st._source is not None:

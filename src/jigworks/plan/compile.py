@@ -274,6 +274,12 @@ def compile_plan(
                     jobs[key].depends_on.append(dep)
                     jobs[key].needs.append(dep)
 
+    narrowed = any((filters.tests, filters.variants, filters.kinds, filters.targets))
+    if narrowed and not filters.builds_only:
+        # e.g. --only hardware: don't build targets that no selected test runs on.
+        used = {d for j in jobs.values() for d in j.depends_on}
+        jobs = {k: j for k, j in jobs.items() if j.kind != "build" or k in used}
+
     graph = JobGraph(
         plan=plan.name,
         plan_hash=plan_hash,
