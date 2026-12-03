@@ -57,3 +57,16 @@ def test_open_station_powers_on_a_board_left_off(fake_lab, tmp_path):
         assert FakeBoard("nrf-a").read()["powered"] is True
     finally:
         h.close()
+
+
+def test_station_locks_are_shared_across_homes(tmp_path):
+    from jigworks.home import Home
+    from jigworks.station.lock import StationBusy, StationLock
+
+    a, b = Home.resolve(tmp_path / "a"), Home.resolve(tmp_path / "b")
+    assert a.locks == b.locks
+    with StationLock(a.locks, "lab/x"):
+        import pytest
+
+        with pytest.raises(StationBusy):
+            StationLock(b.locks, "lab/x").acquire()

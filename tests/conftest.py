@@ -7,6 +7,12 @@ import pytest
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_station_locks(tmp_path: Path, monkeypatch):
+    """Station locks are host-wide; give every test its own lock directory."""
+    monkeypatch.setenv("JIGWORKS_LOCK_DIR", str(tmp_path / "station-locks"))
+
+
 @pytest.fixture
 def spec_example() -> Path:
     return FIXTURES / "spec_example"

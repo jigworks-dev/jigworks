@@ -107,7 +107,10 @@ class Home:
 
     @property
     def locks(self) -> Path:
-        return self.root / "locks"
+        """Per-station lock files. Host-wide, not per home: two Jigworks homes on one bench host
+        must never drive the same board. ``$JIGWORKS_LOCK_DIR`` overrides (tests use it)."""
+        env = os.environ.get("JIGWORKS_LOCK_DIR")
+        return Path(env) if env else Path("/tmp") / f"jigworks-locks-{os.getuid()}"
 
     @property
     def work(self) -> Path:

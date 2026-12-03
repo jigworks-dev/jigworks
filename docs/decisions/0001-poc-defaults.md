@@ -4,7 +4,7 @@ Status: accepted (Dec 2026). Proposed in `docs/implementation_plan.md` §2 and a
 
 | # | Decision |
 | --- | --- |
-| D1 | Jigworks home: `$JIGWORKS_HOME`, default `~/.local/share/jigworks/` (`results/`, `artifacts/`, `index.db`, `locks/`, `work/`, `config.yaml`). |
+| D1 | Jigworks home: `$JIGWORKS_HOME`, default `~/.local/share/jigworks/` (`results/`, `artifacts/`, `index.db`, `work/`, `config.yaml`). Station locks are host-wide (`/tmp/jigworks-locks-<uid>`, or `$JIGWORKS_LOCK_DIR`), so two homes on one bench host never drive the same board. |
 | D2 | Inventory: `--inventory`, else `config.yaml: inventory`, else `./lab/`. |
 | D3 | Daemon config is `config.yaml` in the home (schema in `schemas/config.schema.json`). |
 | D4 | CLI ↔ daemon: HTTP over a Unix socket (`daemon.sock`; a short path under `/tmp` when the home path is too long for a socket). |
