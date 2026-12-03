@@ -82,6 +82,22 @@ board in first.
    While a daemon runs, `jigworks run` submits to it and streams the output, so CI and people
    never fight over a board.
 
+   Optional, in the same `config.yaml`:
+
+   ```yaml
+   api:
+     listen: 127.0.0.1:8470             # HTTP API over TCP; every request needs a token
+   repos:
+     - url: git@github.com:you/your-app.git
+       webhook_secret: env:JIGWORKS_HOOK_SECRET   # a verified push webhook polls the repo now
+   ```
+
+   `jigworks token create ci --scope submit --scope read` makes a token (scopes: `read`,
+   `submit`, `lab`, `admin`). Point your forge's push webhook at `/hooks` (GitHub, GitLab,
+   Forgejo and Gitea). Plan events with `cron` (`events.nightly: {cron: "0 2 * * *"}`) run on
+   the default branch at those times. The API's OpenAPI document is
+   [schemas/openapi.json](schemas/openapi.json).
+
 With two boards of the same kind, a lab failure (unplugged board, flash failure, a console that
 goes silent) is retried on the other one; add a canary image per station
 ([how](examples/zephyr-hil-demo/lab/canaries/README.md)) so Jigworks can tell a broken board
@@ -139,6 +155,7 @@ become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that
 | `jigworks logs <job-id> [-f]` | Console and runner logs of a job |
 | `jigworks report [--out DIR]` | Generate the static HTML report |
 | `jigworks lab list \| show \| check \| requalify` | Inventory, state, self-checks, requalification |
+| `jigworks token create \| list \| revoke` | API tokens for the daemon's TCP listener |
 
 Commands that report results take `--json` (versioned envelopes, `{"schema": "jigworks.cli.<cmd>/1", ...}`)
 and commands that touch results take `--home` (default `$JIGWORKS_HOME` or `~/.local/share/jigworks`).

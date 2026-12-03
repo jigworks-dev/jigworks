@@ -77,6 +77,14 @@ class Mirror:
                 continue
         raise GitError(f"{self.url}: no ref {ref!r}")
 
+    def default_branch(self) -> str | None:
+        """The remote's default branch (the mirror's HEAD), e.g. ``main``."""
+        try:
+            ref = _git(["symbolic-ref", "--quiet", "HEAD"], cwd=self.path).strip()
+        except GitError:
+            return None
+        return ref.removeprefix("refs/heads/") or None
+
     def show(self, sha: str, path: str) -> str | None:
         try:
             return _git(["show", f"{sha}:{path}"], cwd=self.path)

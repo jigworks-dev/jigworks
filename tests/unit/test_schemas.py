@@ -15,3 +15,11 @@ def test_committed_schemas_are_fresh():
         or (SCHEMA_DIR / name).read_text() != render(model, name)
     ]
     assert not stale, f"regenerate with: python -m jigworks.plan.schema  (stale: {stale})"
+
+
+def test_committed_openapi_is_fresh():
+    from jigworks.api.app import openapi_document
+
+    assert (SCHEMA_DIR / "openapi.json").read_text() == openapi_document(), (
+        "regenerate with: python -m jigworks.plan.schema"
+    )

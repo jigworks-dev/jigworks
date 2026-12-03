@@ -18,6 +18,22 @@ class RepoConfig(BaseModel):
     name: str | None = None
     poll_interval: str | int = "60s"
     plan: str = "jigworks.yaml"
+    # Shared secret for this repo's webhooks (GitHub, GitLab, Forgejo/Gitea). "env:NAME" reads
+    # it from the environment. A verified push webhook makes the daemon poll the repo now.
+    webhook_secret: str | None = None
+
+    def secret(self) -> str | None:
+        if self.webhook_secret and self.webhook_secret.startswith("env:"):
+            return os.environ.get(self.webhook_secret[4:])
+        return self.webhook_secret
+
+
+class ApiConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # TCP listener for the HTTP API, e.g. "127.0.0.1:8470" or "0.0.0.0:8470"; off by default
+    # (the CLI uses the Unix socket). Every TCP request needs a token (`jigworks token create`).
+    # Put TLS in front with a reverse proxy.
+    listen: str | None = None
 
 
 class HealthConfig(BaseModel):
@@ -59,6 +75,7 @@ class Config(BaseModel):
     health: HealthConfig = Field(default_factory=HealthConfig)
     adapters: AdaptersConfig = Field(default_factory=AdaptersConfig)
     report: ReportConfig = Field(default_factory=ReportConfig)
+    api: ApiConfig = Field(default_factory=ApiConfig)
     build_cache_size: int = 20
 
 
@@ -104,6 +121,10 @@ class Home:
     @property
     def index_db(self) -> Path:
         return self.root / "index.db"
+
+    @property
+    def tokens(self) -> Path:
+        return self.root / "tokens.json"
 
     @property
     def index_location(self) -> Path | str:

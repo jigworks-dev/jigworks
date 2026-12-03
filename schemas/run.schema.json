@@ -355,6 +355,18 @@
       "default": null,
       "title": "Repo"
     },
+    "requested_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Requested By"
+    },
     "run_id": {
       "title": "Run Id",
       "type": "string"

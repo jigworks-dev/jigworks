@@ -54,6 +54,7 @@ def daemon(
         raise typer.Exit(2) from e
     typer.echo(
         f"jigworks daemon: home {h.root}, socket {h.socket}, {len(inv.stations) if inv else 0} stations, {len(config.repos)} repos"
+        + (f", API on http://{config.api.listen} (tokens required)" if config.api.listen else "")
     )
     try:
         while not d.stop_event.wait(0.5):

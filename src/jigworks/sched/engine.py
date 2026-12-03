@@ -76,6 +76,7 @@ class RunRequest:
     ref: str | None = None
     commit: str | None = None
     run_id: str | None = None
+    requested_by: str | None = None
 
 
 @dataclass
@@ -215,6 +216,7 @@ class Engine:
             ref=req.ref or provenance.ref,
             event=req.event,
             trigger=req.trigger,  # type: ignore[arg-type]
+            requested_by=req.requested_by,
             priority=req.priority,
             plan_hash=lp.plan_hash,
             outcome="queued",

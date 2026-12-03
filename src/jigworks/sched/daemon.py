@@ -7,18 +7,14 @@ The daemon is the only writer to the index while it runs (it holds ``writer.lock
 from __future__ import annotations
 
 import fcntl
-import json
 import logging
 import os
-import socketserver
 import threading
 import time
 import traceback
 from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
 
 from jigworks.home import Config, Home
 from jigworks.plan.compile import Filters
@@ -112,6 +108,7 @@ def request_to_json(req: RunRequest, **extra: Any) -> dict[str, Any]:
         "repo": req.repo,
         "ref": req.ref,
         "commit": req.commit,
+        "requested_by": req.requested_by,
         **extra,
     }
 
@@ -127,6 +124,7 @@ def request_from_json(d: dict[str, Any], plan_root: Path) -> RunRequest:
         repo=d.get("repo"),
         ref=d.get("ref"),
         commit=d.get("commit"),
+        requested_by=d.get("requested_by"),
     )
 
 
@@ -154,7 +152,9 @@ class Daemon:
         self.stations: StationBook | None = None
         self.health: HealthKeeper | None = None
         self._lock = threading.Lock()
-        self._server: socketserver.BaseServer | None = None
+        self._servers: list[Any] = []
+        self._next_poll: dict[str, float] = {}
+        self.schedule_tick_s = 20.0
         self._threads: list[threading.Thread] = []
 
     # ------------------------------------------------------------------ lifecycle
@@ -184,6 +184,7 @@ class Daemon:
             (self._dispatch_loop, "dispatch"),
             (self._lease_sweeper, "leases"),
             (self._poll_loop, "poller"),
+            (self._schedule_loop, "schedule"),
         ):
             t = threading.Thread(target=target, name=name, daemon=True)
             t.start()
@@ -197,9 +198,8 @@ class Daemon:
             t.join(timeout=60)
         if self.health is not None:
             self.health.stop()
-        if self._server is not None:
-            self._server.shutdown()
-            self._server.server_close()
+        for server in self._servers:
+            server.should_exit = True
         self.home.socket.unlink(missing_ok=True)
         self.writer.release()
 
@@ -226,6 +226,7 @@ class Daemon:
                 ref=body.get("ref"),
                 event=body.get("event") or "manual",
                 trigger=body.get("trigger") or "api",
+                requested_by=body.get("requested_by"),
                 priority=priority,
                 outcome="queued",
             )
@@ -353,11 +354,49 @@ class Daemon:
             for lid in self.index.revoke_stale_leases():
                 log.warning("lease %s revoked: no heartbeat", lid)
 
+    def _schedule_loop(self) -> None:
+        """Start runs for plan events with ``cron`` (triggers/schedule.py)."""
+        from datetime import datetime
+
+        from jigworks.plan.models import Plan
+        from jigworks.triggers.schedule import due
+        from jigworks.util.yamlio import load_yaml
+
+        since = datetime.now().astimezone()
+        while not self.stop_event.wait(self.schedule_tick_s):
+            if not self.poll_enabled:
+                continue
+            now = datetime.now().astimezone()
+            for repo in self.config.repos:
+                try:
+                    mirror = Mirror(self.home.work / "repos", repo.url)
+                    if not mirror.path.exists():
+                        mirror.fetch()
+                    default = mirror.default_branch() or "main"
+                    text = mirror.show(f"refs/heads/{default}", repo.plan)
+                    if text is None:
+                        continue
+                    plan = Plan.model_validate(load_yaml(text, name=repo.plan).data)
+                    for d in due(plan, since, now):
+                        rid = self.submit(
+                            {
+                                "repo": repo.url,
+                                "ref": d.branch or default,
+                                "event": d.event,
+                                "trigger": "schedule",
+                                "priority": "nightly",
+                            }
+                        )
+                        log.info("scheduled %s on %s -> run %s", d.event, repo.url, rid)
+                except Exception:
+                    log.error("schedule %s: %s", repo.url, traceback.format_exc())
+            since = now
+
     def _poll_loop(self) -> None:
         from jigworks.triggers.poller import poll_repo
 
         assert self.index is not None
-        next_poll: dict[str, float] = {}
+        next_poll = self._next_poll
         while not self.stop_event.wait(1):
             if not self.poll_enabled:
                 continue
@@ -392,85 +431,58 @@ class Daemon:
                     )
                     log.info("%s %s@%s -> run %s (%s)", t.event, t.ref, t.sha[:10], rid, t.priority)
 
-    # ------------------------------------------------------------------ HTTP over a Unix socket
+    # ------------------------------------------------------------------ HTTP API
     def _start_server(self) -> None:
-        daemon = self
-        sock = self.home.socket
-        sock.unlink(missing_ok=True)
+        """The API on the Unix socket (the CLI's), plus TCP if ``api.listen`` is set."""
+        import socket as socketlib
 
-        class Handler(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
+        import uvicorn
 
-            def address_string(self) -> str:
-                return "unix"
+        from jigworks.api.app import create_app
 
-            def log_message(self, format: str, *args: Any) -> None:
-                log.debug("api: " + format, *args)
+        path = self.home.socket
+        path.unlink(missing_ok=True)
+        # Bound here, not by uvicorn, which would make the socket world-writable.
+        uds = socketlib.socket(socketlib.AF_UNIX, socketlib.SOCK_STREAM)
+        old = os.umask(0o177)
+        try:
+            uds.bind(str(path))
+        finally:
+            os.umask(old)
+        os.chmod(path, 0o600)
+        servers: list[tuple[uvicorn.Server, list[socketlib.socket] | None]] = [
+            (self._uvicorn(create_app(self, tcp=False)), [uds])
+        ]
+        if self.config.api.listen:
+            host, _, port = self.config.api.listen.rpartition(":")
+            servers.append(
+                (
+                    self._uvicorn(
+                        create_app(self, tcp=True), host=host or "127.0.0.1", port=int(port)
+                    ),
+                    None,
+                )
+            )
+        for server, socks in servers:
+            t = threading.Thread(
+                target=server.run, kwargs={"sockets": socks}, name="api", daemon=True
+            )
+            t.start()
+            self._threads.append(t)
+            deadline = time.monotonic() + 10
+            while not server.started and t.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            if not server.started:
+                raise RuntimeError("the API server didn't start (port in use?)")
+        self._servers = [s for s, _ in servers]
 
-            def _send(self, code: int, obj: Any) -> None:
-                data = json.dumps(obj, default=str).encode()
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+    @staticmethod
+    def _uvicorn(app: Any, **kw: Any) -> Any:
+        import uvicorn
 
-            def _body(self) -> dict[str, Any]:
-                n = int(self.headers.get("Content-Length") or 0)
-                return json.loads(self.rfile.read(n) or b"{}")
+        cfg = uvicorn.Config(app, log_level="warning", lifespan="off", access_log=False, **kw)
+        return uvicorn.Server(cfg)
 
-            def do_GET(self) -> None:
-                url = urlparse(self.path)
-                q = parse_qs(url.query)
-                parts = [p for p in url.path.split("/") if p]
-                try:
-                    if parts == ["status"]:
-                        return self._send(200, daemon.status())
-                    if len(parts) == 2 and parts[0] == "runs":
-                        path = daemon.home.results / "runs" / parts[1] / "run.json"
-                        if not path.exists():
-                            return self._send(404, {"error": "no such run"})
-                        return self._send(200, json.loads(path.read_text()))
-                    if len(parts) == 3 and parts[0] == "runs" and parts[2] == "events":
-                        ev = daemon.logs.get(parts[1])
-                        if ev is None:
-                            return self._send(
-                                404,
-                                {
-                                    "error": "no events for this run (finished before this daemon started?)"
-                                },
-                            )
-                        after = int(q.get("after", ["0"])[0])
-                        wait = min(float(q.get("wait", ["10"])[0]), 30)
-                        items, done = ev.since(after, wait)
-                        return self._send(
-                            200, {"events": items, "next": after + len(items), "done": done}
-                        )
-                    return self._send(404, {"error": "not found"})
-                except Exception as e:
-                    return self._send(500, {"error": str(e)})
-
-            def do_POST(self) -> None:
-                parts = [p for p in urlparse(self.path).path.split("/") if p]
-                try:
-                    if parts == ["runs"]:
-                        return self._send(201, {"run_id": daemon.submit(self._body())})
-                    if len(parts) == 3 and parts[0] == "stations" and parts[2] == "requalify":
-                        return self._send(200, daemon.requalify(parts[1].replace("~", "/")))
-                    if parts == ["shutdown"]:
-                        self._send(202, {"ok": True})
-                        daemon.stop_event.set()
-                        return None
-                    return self._send(404, {"error": "not found"})
-                except Exception as e:
-                    return self._send(500, {"error": str(e)})
-
-        class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-            daemon_threads = True
-            allow_reuse_address = True
-
-        self._server = Server(str(sock), Handler)
-        os.chmod(sock, 0o600)
-        t = threading.Thread(target=self._server.serve_forever, name="api", daemon=True)
-        t.start()
-        self._threads.append(t)
+    def poll_now(self, repo_url: str) -> None:
+        """Poll this repo at the next poller tick (a verified webhook)."""
+        self._next_poll[repo_url] = 0.0

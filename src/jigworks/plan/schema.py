@@ -45,6 +45,11 @@ def export(outdir: Path) -> list[Path]:
         p = outdir / name
         p.write_text(render(model, name))
         written.append(p)
+    from jigworks.api.app import openapi_document
+
+    p = outdir / "openapi.json"
+    p.write_text(openapi_document())
+    written.append(p)
     return written
 
 

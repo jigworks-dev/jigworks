@@ -236,7 +236,12 @@ def _check_events(lp: LoadedPlan, plan: Plan) -> None:
             )
         if name in BUILTIN_EVENTS and ev.cron:
             lp.diag("error", "event_cron", f"built-in event {name!r} can't have 'cron'", *loc)
-        if name not in TRIGGERED_EVENTS:
+        if ev.cron:
+            from croniter import croniter
+
+            if not croniter.is_valid(ev.cron):
+                lp.diag("error", "event_cron", f"event {name!r}: invalid cron {ev.cron!r}", *loc)
+        if name not in TRIGGERED_EVENTS and not ev.cron:
             lp.diag(
                 "warning",
                 "not_triggered",

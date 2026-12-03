@@ -2,7 +2,20 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased (Phase 2a, M1)
+## Unreleased (Phase 2a, M2)
+
+* The daemon's API moves to FastAPI (served by uvicorn): the CLI's Unix socket as before, plus
+  an optional TCP listener (`api.listen`) where every request needs a token
+  (`jigworks token create|list|revoke`; scopes `read`, `submit`, `lab`, `admin`).
+* New endpoints: `/runs` (list), `/runs/{id}/jobs`, `/jobs/{id}`, `/jobs/{id}/record`,
+  `/jobs/{id}/attachments[/{name}]`, `/stations`, `/stations/{id}/events`, `/leases`. OpenAPI
+  document committed as `schemas/openapi.json`.
+* Webhooks on `/hooks` for GitHub, GitLab and Forgejo/Gitea (`repos[].webhook_secret`): a
+  verified push or tag polls the repo at once. Pull request webhooks are ignored until M4.
+* Scheduled runs: plan events with `cron` start runs on the default branch.
+* Run records gain `requested_by` (the token's name for runs started over TCP).
+
+## Phase 2a, M1
 
 * The index runs on PostgreSQL too (`jigworks[postgres]`, `$JIGWORKS_INDEX_URL`); CI runs the
   whole suite on both databases.

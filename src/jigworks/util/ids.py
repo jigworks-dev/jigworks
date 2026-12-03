@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ulid import ULID
 
-PREFIXES = {"run": "r", "job": "j", "lease": "l", "attempt": "a"}
+PREFIXES = {"run": "r", "job": "j", "lease": "l", "attempt": "a", "token": "t"}
 
 
 def new_id(kind: str) -> str:

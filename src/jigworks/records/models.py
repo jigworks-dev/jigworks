@@ -175,6 +175,7 @@ class RunRecord(_Model):
     ref: str | None = None
     event: str
     trigger: Literal["manual", "poller", "hook", "api", "schedule"] = "manual"
+    requested_by: str | None = None  # the API token's name for runs started over TCP
     priority: str = "interactive"
     plan_hash: str = ""
     outcome: RunOutcome = "queued"

@@ -12,6 +12,25 @@
       "title": "AdaptersConfig",
       "type": "object"
     },
+    "ApiConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "listen": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Listen"
+        }
+      },
+      "title": "ApiConfig",
+      "type": "object"
+    },
     "HealthConfig": {
       "additionalProperties": false,
       "properties": {
@@ -106,6 +125,18 @@
         "url": {
           "title": "Url",
           "type": "string"
+        },
+        "webhook_secret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Webhook Secret"
         }
       },
       "required": [
@@ -172,6 +203,9 @@
   "properties": {
     "adapters": {
       "$ref": "#/$defs/AdaptersConfig"
+    },
+    "api": {
+      "$ref": "#/$defs/ApiConfig"
     },
     "build_cache_size": {
       "default": 20,
