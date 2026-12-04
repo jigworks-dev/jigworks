@@ -25,6 +25,12 @@ dependencies = [
   "croniter>=2.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/jigworks-dev/jigworks"
+Documentation = "https://github.com/jigworks-dev/jigworks#docs"
+Issues = "https://github.com/jigworks-dev/jigworks/issues"
+Changelog = "https://github.com/jigworks-dev/jigworks/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 esptool = ["esptool>=4.7"]
 pyocd = ["pyocd>=0.36"]

@@ -59,4 +59,5 @@ Results stay on your machine; Jigworks sends nothing anywhere except what you co
 (your forge, your chat room). Before sharing a results tarball, check it for anything
 confidential: console logs and attachments are what your firmware printed.
 
-File issues on the Jigworks repo or send them to the maintainer directly.
+File issues at https://github.com/jigworks-dev/jigworks/issues, or send them to the maintainer
+directly if they include anything you'd rather not post publicly.

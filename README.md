@@ -13,12 +13,12 @@ diagnoses, and tells you whether a failure is **your code** (`failed`) or **the 
 * **Trustworthy signal.** A lab failure never turns a run red on its own.
 
 > **Status: proof of concept.** Zephyr only, single machine, trusted lab (see
-> [docs/security.md](docs/security.md)). Verified on a reference bench (Raspberry Pi 4, two
+> [docs/security.md](https://github.com/jigworks-dev/jigworks/blob/main/docs/security.md)). Verified on a reference bench (Raspberry Pi 4, two
 > nRF52840 DKs, two ESP32-C3 DevKitCs, a VIA VL817 hub with per-port power): 100 consecutive
 > hardware runs with no lab failure reported as `failed`, and 20 power cuts plus guided cable
 > pulls mid-test, each reported `broken` and retried on the other board
-> ([review](docs/decisions/0003-phase1-review.md)). The full design is in
-> [docs/jigworks_specification.md](docs/jigworks_specification.md).
+> ([review](https://github.com/jigworks-dev/jigworks/blob/main/docs/decisions/0003-phase1-review.md)). The full design is in
+> [docs/jigworks_specification.md](https://github.com/jigworks-dev/jigworks/blob/main/docs/jigworks_specification.md).
 
 ## Quickstart (under an hour)
 
@@ -30,9 +30,9 @@ diagnoses, and tells you whether a failure is **your code** (`failed`) or **the 
 * Your app's repo. No app handy? Copy `zephyr/samples/hello_world` into a new git repo.
 * A supported board on USB: an nRF52840 DK (also needs [nrfutil](https://www.nordicsemi.com/Products/Development-tools/nRF-Util)
   with its `device` command, and SEGGER J-Link) or an ESP32 DevKitC. Tool installs, permissions
-  and pitfalls: [docs/bench-guide.md](docs/bench-guide.md).
+  and pitfalls: [docs/bench-guide.md](https://github.com/jigworks-dev/jigworks/blob/main/docs/bench-guide.md).
 * Optional: `qemu-system-arm` for the emulated test, and a USB hub that switches per-port
-  power for power-cycling ([bench guide](docs/bench-guide.md#usb-hub-power-switching)).
+  power for power-cycling ([bench guide](https://github.com/jigworks-dev/jigworks/blob/main/docs/bench-guide.md#usb-hub-power-switching)).
 
 ```sh
 # install into the same Python environment as west
@@ -103,7 +103,7 @@ board in first.
    `submit`, `lab`, `admin`). Point your forge's push webhook at `/hooks` (GitHub, GitLab,
    Forgejo and Gitea). Plan events with `cron` (`events.nightly: {cron: "0 2 * * *"}`) run on
    the default branch at those times. The API's OpenAPI document is
-   [schemas/openapi.json](schemas/openapi.json).
+   [schemas/openapi.json](https://github.com/jigworks-dev/jigworks/blob/main/schemas/openapi.json).
 
    With `forge` set, each run posts `jigworks/<project>` and `jigworks/<project>/<gate>`
    statuses (an `incomplete` run stays pending: a lab failure proves nothing) and, when the
@@ -113,12 +113,12 @@ board in first.
 
 With two boards of the same kind, a lab failure (unplugged board, flash failure, a console that
 goes silent) is retried on the other one; add a canary image per station
-([how](examples/zephyr-hil-demo/lab/canaries/README.md)) so Jigworks can tell a broken board
+([how](https://github.com/jigworks-dev/jigworks/blob/main/examples/zephyr-hil-demo/lab/canaries/README.md)) so Jigworks can tell a broken board
 from broken code.
 
 A complete example (unit tests on `native_sim`, a smoke test on QEMU and on boards, a
 stability test, a timing test with limits, a ROM-growth gate) is in
-[examples/zephyr-hil-demo](examples/zephyr-hil-demo).
+[examples/zephyr-hil-demo](https://github.com/jigworks-dev/jigworks/tree/main/examples/zephyr-hil-demo).
 
 ## Writing a hardware test
 
@@ -177,11 +177,11 @@ and commands that touch results take `--home` (default `$JIGWORKS_HOME` or `~/.l
 
 ## Docs
 
-* [Plan format](docs/plan-format.md) · [Inventory format](docs/inventory-format.md) · [Record format](docs/record-format.md)
-* [Bench guide](docs/bench-guide.md) · [Security and trust](docs/security.md) · [Adopting Jigworks](docs/adopting.md)
-* [Concept mapping to Jumpstarter, OpenHTF and Allure](docs/concept-mapping.md)
-* JSON Schemas for every format: [schemas/](schemas)
-* Decisions: [docs/decisions/](docs/decisions)
+* [Plan format](https://github.com/jigworks-dev/jigworks/blob/main/docs/plan-format.md) · [Inventory format](https://github.com/jigworks-dev/jigworks/blob/main/docs/inventory-format.md) · [Record format](https://github.com/jigworks-dev/jigworks/blob/main/docs/record-format.md)
+* [Bench guide](https://github.com/jigworks-dev/jigworks/blob/main/docs/bench-guide.md) · [Security and trust](https://github.com/jigworks-dev/jigworks/blob/main/docs/security.md) · [Adopting Jigworks](https://github.com/jigworks-dev/jigworks/blob/main/docs/adopting.md)
+* [Concept mapping to Jumpstarter, OpenHTF and Allure](https://github.com/jigworks-dev/jigworks/blob/main/docs/concept-mapping.md)
+* JSON Schemas for every format: [schemas/](https://github.com/jigworks-dev/jigworks/tree/main/schemas)
+* Decisions: [docs/decisions/](https://github.com/jigworks-dev/jigworks/tree/main/docs/decisions)
 
 ## Developing Jigworks
 

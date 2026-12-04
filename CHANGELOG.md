@@ -2,6 +2,11 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+* The repository is public. README links are absolute (they work on PyPI); project URLs
+  in the package metadata.
+
 ## 0.2.0 (Phase 2a, milestones 1–3)
 
 The first release on PyPI: `pip install "jigworks[hardware]"`.
