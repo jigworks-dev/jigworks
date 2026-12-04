@@ -219,7 +219,10 @@ def test_network_cut_mid_test_is_broken_never_failed(
         assert took < 25, f"gave up after {took:.0f}s, not after LOST_S"
         # D19: the agent tore the station down on its own once the heartbeats stopped
         deadline = time.monotonic() + LOST * 3
-        while lb.agent.leases and time.monotonic() < deadline:
+        # the lease is dropped first, then torn down: wait for the power-off itself
+        while (
+            lb.agent.leases or FakeBoard("nrf-a").read()["powered"]
+        ) and time.monotonic() < deadline:
             time.sleep(0.1)
         assert not lb.agent.leases
         assert FakeBoard("nrf-a").read()["powered"] is False
@@ -256,7 +259,10 @@ def test_coordinator_gone_agent_tears_down(local_lab, tmp_path, short_lost):
         assert FakeBoard("nrf-a").read()["powered"] is True
         lb.net.set("blackhole")
         deadline = time.monotonic() + LOST * 4
-        while lb.agent.leases and time.monotonic() < deadline:
+        # the lease is dropped first, then torn down: wait for the power-off itself
+        while (
+            lb.agent.leases or FakeBoard("nrf-a").read()["powered"]
+        ) and time.monotonic() < deadline:
             time.sleep(0.1)
         assert not lb.agent.leases
         assert FakeBoard("nrf-a").read()["powered"] is False
