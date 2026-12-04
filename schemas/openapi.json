@@ -719,6 +719,35 @@
             "title": "Outcome",
             "type": "string"
           },
+          "samples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Samples"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "summary": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Summary",
+            "type": "object"
+          },
           "unit": {
             "default": "",
             "title": "Unit",

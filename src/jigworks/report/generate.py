@@ -37,16 +37,28 @@ def slug(*parts: str | None) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", text)
 
 
-def fmt_value(m: MeasurementRecord) -> str:
-    v = m.value
-    if not isinstance(v, int | float) or isinstance(v, bool):
-        return "unset" if v is None else str(v)
-    unit = m.display_unit or m.unit
+def _num(v: float, unit: str) -> str:
     try:
         u = parse_unit(unit)
         return f"{u.from_base(v):.4g}{u.name}"
     except ValueError:
         return f"{v:.4g}{unit}"
+
+
+def fmt_value(m: MeasurementRecord) -> str:
+    unit = m.display_unit or m.unit
+    if m.samples is not None:  # a monitor: its range over the phase
+        if not m.summary:
+            return f"{m.samples} samples"
+        s = m.summary
+        return (
+            f"{_num(s['min'], unit)}..{_num(s['max'], unit)} "
+            f"(mean {_num(s['mean'], unit)}, {m.samples} samples)"
+        )
+    v = m.value
+    if not isinstance(v, int | float) or isinstance(v, bool):
+        return "unset" if v is None else str(v)
+    return _num(v, unit)
 
 
 def fmt_bounds(m: MeasurementRecord) -> str:

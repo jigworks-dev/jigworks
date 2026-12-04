@@ -10,6 +10,11 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   of the subtest, not the test. Subtests nest; each is a group in the record's case tree, and
   phase records carry their `subtest` path.
 * `checkpoint()` stops the test (or the subtest it's in) if anything earlier in it failed.
+* `@monitors(measurement, fn, period="100ms")` samples `fn(t)` on its own thread while a phase
+  runs. Limits (the test's or the plan's) apply to every sample: one out of range fails the
+  phase, naming when. The measurement records `samples` and a `summary` (min, max, mean, p99);
+  the series is attached as CSV. A sampling error stops the monitor and is diagnosed (driver
+  errors are the station's, others the test's).
 
 ## 0.4.0 (Phase 2a, M5)
 

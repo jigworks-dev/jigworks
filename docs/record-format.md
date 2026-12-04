@@ -29,6 +29,7 @@ artifacts/sha256/<ab>/<hash>  # content-addressed files; a build's artifact id h
 | `marginal`, `flaky` | Passed within marginal limits; passed after failing on the same artifact |
 | `phases[]` | `name`, `kind` (setup/main/teardown), `subtest` (`wifi`, or `radio/wifi` when nested; absent outside subtests), `result` (continue/stop/repeat/skip/fail/error), `duration_ms`, `measurements[]`, `attachments[]` |
 | `measurements[]` | `value` in SI base units (`unit`), `display_unit`, `validators`, `marginal`, `outcome`, `limit_source` (test/plan) |
+| `phases[].measurements[]` from a monitor | `samples` (count), `summary` (`min`, `max`, `mean`, `p99`, SI), `series` (attachment path of a `t_s,<name>_<unit>` CSV). `value` is empty; `outcome` is `fail` if any sample broke a limit |
 | `cases[]` | Runner results tree: groups → leaves with `status`, `duration_ms`, `message`. For the Jigworks test kit, one group per subtest with its phases as leaves |
 | `diagnoses[]` | `code`, `kind` (station/code/test/info), `message`, `phase` |
 | `labels`, `environment` | Owner/severity; toolchain, host, lab |

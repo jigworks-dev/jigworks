@@ -30,6 +30,7 @@ from jigworks.testkit.measurement import (
     to_si,
     validators_from_limit,
 )
+from jigworks.testkit.monitor import MonitorRun, monitor_error
 from jigworks.util.timefmt import iso
 
 
@@ -104,6 +105,7 @@ def run_test(
             t0 = time.monotonic()
             err: BaseException | None = None
             result: str = PhaseResult.CONTINUE
+            running = [MonitorRun(mon, t).start() for mon in p.monitors]
             try:
                 ret = p.func(t)
                 result = ret if isinstance(ret, str) else PhaseResult.CONTINUE
@@ -115,7 +117,11 @@ def run_test(
             except Exception as e:
                 err = e
                 result = "error"
+            finally:
+                for run in running:
+                    run.stop()
             rec.duration_ms = int((time.monotonic() - t0) * 1000)
+            monitor_failure = _record_monitors(p, running, t, rec, plan_limits, outcome)
             rec.attachments = list(t._attachments)
 
             if result == PhaseResult.REPEAT:
@@ -126,6 +132,7 @@ def run_test(
 
             if result in ("continue", "stop"):
                 failed_measurement = _record_measurements(p, declared, t, rec, plan_limits, outcome)
+                failed_measurement = failed_measurement or monitor_failure
                 if failed_measurement:
                     result = "fail"
                     rec.message = rec.message or failed_measurement
@@ -304,3 +311,50 @@ def _case_status(rec: PhaseRecord, outcome: TestOutcome) -> Status:
         return "passed"
     kinds = {d.kind for d in outcome.diagnoses if d.phase == rec.name}
     return "broken" if kinds & {"station", "test"} else "failed"
+
+
+def _record_monitors(
+    p: Phase,
+    running: list[MonitorRun],
+    t: TestContext,
+    rec: PhaseRecord,
+    plan_limits: dict[str, Limit],
+    outcome: TestOutcome,
+) -> str | None:
+    """Add each monitor's measurement (summary, series attachment) to the phase record; the
+    first failure, if any, as a message."""
+    failure: str | None = None
+    for run in running:
+        m = run.monitor.measurement
+        try:
+            if m.name in plan_limits:
+                validators, source = validators_from_limit(plan_limits[m.name]), "plan"
+            else:
+                validators, source = m.validators, "test"
+            mrec, bad = run.record(validators, source)
+        except ValidatorError as e:
+            outcome.diagnoses.append(
+                DiagnosisRecord(
+                    code="invalid_limit", kind="test", message=f"{m.name}: {e}", phase=p.name
+                )
+            )
+            failure = failure or f"{m.name}: invalid limit"
+            continue
+        if run.samples:
+            mrec.series = t.attach(f"{m.name}.csv", run.csv(), "text/csv")
+        rec.measurements.append(mrec)
+        if run.error is not None:
+            outcome.diagnoses.append(monitor_error(run.error, m.name, p.name))
+            failure = failure or f"monitor {m.name} failed: {run.error}"
+        elif mrec.outcome == "unset":
+            failure = failure or f"monitor {m.name} took no samples"
+        if bad:
+            failure = failure or bad
+            outcome.diagnoses.append(
+                DiagnosisRecord(
+                    code="limit_exceeded", kind="code", message=f"{bad} ({source})", phase=p.name
+                )
+            )
+        if mrec.is_marginal:
+            outcome.marginal = True
+    return failure

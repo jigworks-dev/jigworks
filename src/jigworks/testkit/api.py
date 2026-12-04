@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, overload
 
 from jigworks.testkit.measurement import Measurement
+from jigworks.testkit.monitor import Monitor, as_monitor
 
 PhaseKind = Literal["setup", "main", "teardown"]
 
@@ -46,6 +47,7 @@ class Phase:
     kind: PhaseKind = "main"
     measurements: list[Measurement] = field(default_factory=list)
     diagnosers: list[Diagnoser] = field(default_factory=list)
+    monitors: list[Monitor] = field(default_factory=list)
     repeat_limit: int = 3
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
@@ -58,6 +60,7 @@ def _as_phase(obj: Callable[..., Any] | Phase) -> Phase:
     p = Phase(func=obj, name=getattr(obj, "__name__", "phase"))
     p.measurements = list(getattr(obj, "_jw_measurements", []))
     p.diagnosers = list(getattr(obj, "_jw_diagnosers", []))
+    p.monitors = list(getattr(obj, "_jw_monitors", []))
     return p
 
 
@@ -190,6 +193,8 @@ class TestDef:
         for p in self.phases:
             for m in p.measurements:
                 out[m.name] = m
+            for mon in p.monitors:  # plan limits apply to monitors too
+                out[mon.measurement.name] = mon.measurement
         return out
 
 
@@ -210,6 +215,11 @@ def test(
                     f"test {name!r}: {inner.kind} phase {inner.name!r} inside subtest "
                     f"{st.name!r}; setup and teardown belong to the test"
                 )
+    for p in ps:
+        declared = {m.name for m in p.measurements}
+        clash = sorted(declared & {mon.measurement.name for mon in p.monitors})
+        if clash:
+            raise ValueError(f"test {name!r}: phase {p.name!r} both measures and monitors {clash}")
     names = [p.name for p in ps]
     dupes = {n for n in names if names.count(n) > 1}
     if dupes:
@@ -220,5 +230,19 @@ def test(
 test.__test__ = False  # type: ignore[attr-defined]
 
 
-def monitors(*_: Any, **__: Any) -> Callable[[Any], Any]:
-    raise NotImplementedError("@monitors arrives in Phase 2a")
+def monitors(
+    measurement: Measurement | str, fn: Callable[[Any], Any], period: str | float = "100ms"
+) -> Callable[[Any], Any]:
+    """Sample ``fn(t)`` every ``period`` while the phase runs, into a time-series measurement
+    whose limits apply to every sample (see ``jigworks.testkit.monitor``). Above or below
+    ``@phase``."""
+    mon = as_monitor(measurement, fn, period)
+
+    def wrap(f: Any) -> Any:
+        if isinstance(f, Phase):
+            f.monitors.append(mon)
+            return f
+        f._jw_monitors = [mon, *getattr(f, "_jw_monitors", [])]
+        return f
+
+    return wrap

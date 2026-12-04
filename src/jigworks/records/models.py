@@ -44,6 +44,10 @@ class MeasurementRecord(_Model):
     is_marginal: bool = False
     limit_source: Literal["test", "plan", "none"] = "none"
     dimensions: list[str] = Field(default_factory=list)
+    # monitors: limits apply to every sample; value stays None, the series is an attachment
+    samples: int | None = None
+    summary: dict[str, float] = Field(default_factory=dict)  # min, max, mean, p99 (SI)
+    series: str | None = None  # attachment path of the CSV (t_s, value)
 
 
 class DiagnosisRecord(_Model):

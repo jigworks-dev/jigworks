@@ -330,3 +330,150 @@ def test_subtests_hold_main_phases_only():
         test("t", [subtest("s", [teardown])])
     with pytest.raises(ValueError, match="duplicate phase names"):
         test("t", [after, subtest("s", [after])])
+
+
+# ---------------------------------------------------------------------------------- monitors
+def volts(values):
+    it = iter(values)
+    last = [values[-1]]
+
+    def read(t):
+        last[0] = next(it, last[0])
+        return last[0]
+
+    return read
+
+
+def vbus(*a, **kw):
+    return Measurement("vbus").with_unit(units.VOLT).in_range("4.75V", "5.25V", **kw)
+
+
+def test_monitor_samples_during_the_phase(tmp_path):
+    import time
+
+    from jigworks import monitors
+
+    @phase
+    @monitors(vbus(), volts([5.0, 5.1, 4.9]), period="20ms")
+    def soak(t):
+        time.sleep(0.2)
+
+    out, status = run(tmp_path, soak)
+    m = out.phases[0].measurements[0]
+    assert status == "passed" and m.outcome == "pass" and m.value is None
+    assert m.samples is not None and 8 <= m.samples <= 12
+    assert m.summary["min"] == 4.9 and m.summary["max"] == 5.1 and m.unit == "V"
+    assert m.series is not None and m.series in out.phases[0].attachments
+    lines = (tmp_path / m.series).read_text().splitlines()
+    assert lines[0] == "t_s,vbus_V" and len(lines) == m.samples + 1
+
+
+def test_one_bad_sample_fails_the_phase(tmp_path):
+    import time
+
+    from jigworks import monitors
+
+    @phase
+    @monitors(vbus(), volts([5.0, 5.0, 4.5, 5.0]), period="10ms")
+    def soak(t):
+        time.sleep(0.1)
+
+    out, status = run(tmp_path, soak)
+    assert status == "failed" and out.phases[0].result == "fail"
+    (d,) = [d for d in out.diagnoses if d.code == "limit_exceeded"]
+    assert d.kind == "code" and "vbus=4.5V at 0.0" in d.message
+
+
+def test_marginal_samples_and_plan_limits(tmp_path):
+    import time
+
+    from jigworks import monitors
+
+    @phase
+    @monitors(vbus(marginal_min="4.85V"), volts([5.0, 4.8]), period="10ms")
+    def soak(t):
+        time.sleep(0.05)
+
+    out, status = run(tmp_path, soak)
+    assert status == "passed" and out.marginal and out.phases[0].measurements[0].is_marginal
+    # the plan's limits replace the test's, as for measurements
+    out, status = run(tmp_path, soak, limits={"vbus": Limit(min="4.9V")})
+    assert status == "failed" and out.phases[0].measurements[0].limit_source == "plan"
+
+
+@pytest.mark.parametrize(
+    ("err", "kind_", "status_"),
+    [
+        (DriverError("meter unplugged", code="device_gone"), "station", "broken"),
+        (ValueError("bad parse"), "test", "broken"),
+    ],
+)
+def test_a_sampling_error_is_diagnosed(tmp_path, err, kind_, status_):
+    import time
+
+    from jigworks import monitors
+
+    calls = []
+
+    def read(t):
+        calls.append(1)
+        if len(calls) > 2:
+            raise err
+        return 5.0
+
+    @phase
+    @monitors(vbus(), read, period="10ms")
+    def soak(t):
+        time.sleep(0.1)
+
+    out, status = run(tmp_path, soak)
+    assert status == status_ and len(calls) == 3  # the monitor stopped at the error
+    (d,) = [d for d in out.diagnoses if d.message.startswith("monitor vbus")]
+    assert d.kind == kind_
+
+
+def test_monitors_stop_when_the_phase_fails(tmp_path):
+    import threading
+    import time
+
+    from jigworks import monitors
+
+    calls = []
+
+    @phase
+    @monitors(vbus(), lambda t: calls.append(1) or 5.0, period="10ms")
+    def soak(t):
+        time.sleep(0.05)
+        raise AssertionError("firmware said no")
+
+    out, status = run(tmp_path, soak)
+    n = len(calls)
+    time.sleep(0.1)
+    assert status == "failed" and len(calls) == n  # no sampling after the phase
+    assert not [th for th in threading.enumerate() if th.name.startswith("monitor-")]
+    assert out.phases[0].measurements[0].samples == n  # what it saw is still recorded
+
+
+def test_a_name_both_measured_and_monitored_is_rejected():
+    from jigworks import monitors
+
+    with pytest.raises(ValueError, match="both measures and monitors"):
+
+        @phase
+        @measures(Measurement("vbus"))
+        @monitors("vbus", lambda t: 5.0)
+        def soak(t):
+            pass
+
+        test("t", [soak])
+
+
+def test_monitors_count_as_declared_for_plan_limits():
+    from jigworks import monitors
+
+    @phase
+    @monitors(vbus(), lambda t: 5.0)
+    def soak(t):
+        pass
+
+    assert test("t", [soak]).measurement_decls()["vbus"].unit.base == "V"

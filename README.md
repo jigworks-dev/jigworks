@@ -177,6 +177,22 @@ radio = test("radio", phases=[
 ])
 ```
 
+A **monitor** samples a value while a phase runs; its limits apply to every sample, and the
+whole series is attached as a CSV:
+
+```python
+from jigworks import monitors
+
+@phase
+@monitors(Measurement("die_temp").with_unit(units.CELSIUS).in_range(maximum="85C"),
+          read_die_temp, period="500ms")
+def soak(t):
+    ...
+```
+
+The sampling function runs on its own thread, so it should read something the phase isn't
+using at that moment (a meter, a gpio, a sysfs file), not the console the phase talks to.
+
 To time output against output, use when the matched text arrived, not when `expect()`
 returned (a line may already be waiting in the buffer): `t.dut.console.matched_at` is on the
 same clock as `t.clock()`.
