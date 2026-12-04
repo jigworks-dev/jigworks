@@ -2,7 +2,11 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased (Phase 2a, M5)
+## 0.4.0 (Phase 2a, M5)
+
+Remote stations: a bench host runs `jigworks agent`, the coordinator's daemon schedules onto its
+boards over the network, and tests can't tell the difference. Verified on two bench hosts (a
+Raspberry Pi 4 on Wi-Fi, an Orange Pi 5 over Tailscale) driven from a Mac.
 
 ### Remote stations (D18-D20)
 
@@ -10,35 +14,44 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   a WebSocket per console, artifacts cached by sha256. Tests can't tell a remote station from a
   local one. See [docs/remote-agent.md](docs/remote-agent.md).
 * Agents register with `POST /agents/register` using a token with the new `agent` scope.
-  `jigworks status` shows each agent and its link.
-* A network cut mid-test is `broken` with `agent_unreachable` (a station diagnosis). An agent
-  silent for 15 s makes its stations `suspect` until it's back; the agent tears down a lease whose
-  heartbeats stopped.
-* `lab`, `run` and `repro` on the coordinator see registered agents' stations.
-* Console drivers can be subscribed to (`Console.subscribe`), which is how the agent streams them.
-* Console timing across the network: chunks carry the agent's timestamp and are replayed with
-  their original spacing after a 250 ms jitter buffer, so tests that time console lines measure
-  the board, not the network.
-* The bench drills run through the daemon and remote agents: `power_drill.py` cuts power on
-  the agent's host over SSH, `unplug_guided.py` notices remote pulls, and the new
-  `net_drill_guided.py` walks you through unplugging a bench host's network. The guided
-  drills interrupt 3-minute tests (`hold` in the demo, `listen` in mcx-ticker), say "pull now"
-  aloud on macOS and give you `--pull-window` seconds (150) to get to the bench.
-* `examples/mcx-ticker`: NXP FRDM-MCXA153 with pyOCD (`tick` measures the period; `listen`
-  runs 30 s for the drills).
-* An agent whose station definitions change (labels, ports, power wiring) but not their ids is
-  refreshed on the coordinator; it used to keep the old copy, even across daemon restarts.
-* A remote console `expect` that times out while the link to the agent was down or stalled is
-  `agent_unreachable` (a station problem), not the firmware's fault: a network outage shorter
-  than the lost-agent threshold made a test `failed` in the Orange Pi network-pull drill.
-* A console counts as silent if only whitespace arrived (a line ending read on its own).
-* CLI calls that run canaries (`lab requalify`, `undrain`, `lease` start and end) wait up to
-  15 min for the daemon instead of 60 s; three canary cycles through an agent take over a minute.
-* `console.matched_at`: when the text an `expect()` matched arrived, on the `t.clock()` clock.
-  Time output against output with it; `expect()` may return later than the line arrived.
-* The serial console stamps a line when its first byte arrives (it could be up to 100 ms late).
+  `jigworks status` shows each agent and its link. An edit to an agent's stations (labels,
+  ports, power wiring) reaches the coordinator at the next registration.
+* `lab`, `run` and `repro` on the coordinator see registered agents' stations; canaries,
+  requalify and health checks run through the agent.
+* A network cut mid-test is `broken` with `agent_unreachable` (a station diagnosis), never
+  `failed`: also an outage shorter than the 15 s lost-agent limit that holds up a console
+  `expect`. An agent silent for 15 s makes its stations `suspect` until it's back; the agent
+  tears down a lease whose heartbeats stopped.
 * Stations held by something else on the agent's host (its own daemon, `lab lease`) aren't
   scheduled; a lease that races one gets `station_busy`.
+
+### Console timing
+
+* `console.matched_at`: when the text an `expect()` matched arrived, on the `t.clock()` clock.
+  Time output against output with it; `expect()` may return later than the line arrived.
+* Across the network, console chunks carry the agent's timestamp and are replayed with their
+  original spacing after a 250 ms jitter buffer: a 500 ms tick measures 497 ms from the Mac and
+  on the bench host alike.
+* The serial console stamps a line when its first byte arrives (it could be up to 100 ms late).
+* A console counts as silent if only whitespace arrived (a line ending read on its own).
+* Console drivers can be subscribed to (`Console.subscribe`), which is how the agent streams them.
+
+### Bench drills and examples
+
+* The drills run from the coordinator through the daemon and agents: `power_drill.py` cuts power
+  on the agent's host over SSH, `unplug_guided.py` notices remote pulls, and the new
+  `net_drill_guided.py` walks you through unplugging a bench host's network. The guided drills
+  interrupt 3-minute tests (`hold` in the demo, `listen` in mcx-ticker), say "pull now" aloud on
+  macOS and give you `--pull-window` seconds (150) to get to the bench.
+* `examples/mcx-ticker`: NXP FRDM-MCXA153 flashed with pyOCD (`tick` measures the period;
+  `listen` runs 3 minutes for the drills).
+
+### Fixes
+
+* The pyOCD flash driver's self-check (`lab check`) requires the probe to be visible and the
+  target known, and points at the Linux udev rule (bench guide) or the missing device pack.
+* CLI calls that run canaries (`lab requalify`, `undrain`, `lease` start and end) wait up to
+  15 min for the daemon instead of 60 s; three canary cycles through an agent take over a minute.
 * West builds set `ZEPHYR_TOOLCHAIN_VARIANT=zephyr` when it's unset (Zephyr 4.2 with CMake 4).
 
 ### macOS
@@ -46,7 +59,6 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Serial ports by USB serial number: `port: usb:000683612121` (or `usb:<serial>#<n>` for a device
   with several ports) resolves through pyserial on macOS and Linux, every time the port opens.
   Works for the serial console, esptool, power-cycle reattach and `lab check --wiring`.
-
 * CI runs the suite on macOS; [docs/macos.md](docs/macos.md) lists what works and the gaps.
 
 ### Tests

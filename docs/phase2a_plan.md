@@ -159,7 +159,11 @@ agents (`tests/bench/`, run from the coordinator):
   didn't enumerate; Jigworks quarantined it and passed on the replugged one.
 * **Network pull** (criterion 5, `net_drill_guided.py`, the Orange Pi's Ethernet): the first run
   found a bug, fixed with a regression test: an outage shorter than the 15 s lost-agent limit made
-  a short console `expect` time out as the test's fault. **Open:** the re-run on the bench.
+  a short console `expect` time out as the test's fault. Re-run after the fix: 2/2 `broken`
+  with `agent_unreachable`, including a cable back in after ~10 s; the station returned to
+  `ready` on its own both times.
+
+**M5 done** (0.4.0). M6's second outside team waits with the outside-team plans.
 
 The bench work also fixed console timing (`console.matched_at`, serial stamping), agent station
 edits that never reached the coordinator, and canary-length CLI timeouts.
