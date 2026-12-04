@@ -138,10 +138,14 @@ def sizes(tree: ResultsTree, run: RunRecord, baseline: RunRecord | None) -> list
 
 
 def read_baseline(tree: ResultsTree, run: RunRecord) -> RunRecord | None:
-    if not run.baseline_run:
+    """The run sizes are compared with: the first size gate's baseline (``gate.baseline: main``
+    makes a PR branch compare with main), else the run's own baseline."""
+    gate_bases = [g.baseline_run for g in run.gates if g.kind == "measurement" and g.baseline_run]
+    rid = gate_bases[0] if gate_bases else run.baseline_run
+    if not rid:
         return None
     try:
-        return tree.read_run(run.baseline_run)
+        return tree.read_run(rid)
     except FileNotFoundError:
         return None
 

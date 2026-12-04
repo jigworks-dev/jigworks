@@ -143,6 +143,7 @@ class GateRecord(_Model):
     id: str
     result: GateResult
     kind: Literal["tests", "measurement"] | None = None  # None in records before 0.2
+    baseline_run: str | None = None  # measurement gates: the run compared against
     details: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 

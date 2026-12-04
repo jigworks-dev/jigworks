@@ -265,3 +265,22 @@ def test_ntfy_posts_json_to_the_server_root_with_title_and_click():
     assert "failed gates: hw" in c.body["message"] and c.body["markdown"] is True
     with pytest.raises(ValueError, match="topic"):
         chat.send(NotifyConfig(kind="ntfy", url="https://ntfy.lab/"), "x", http)
+
+
+def test_sizes_compare_with_the_size_gates_baseline(tmp_path):
+    from jigworks.records.writer import ResultsTree
+    from jigworks.report.summary import read_baseline
+
+    tree = ResultsTree(tmp_path)
+    for rid in ("r_01MAIN", "r_01BRANCH"):
+        tree.write_run(a_run(run_id=rid, gates=[]))
+    pr = a_run(
+        run_id="r_01PR",
+        baseline_run="r_01BRANCH",  # previous run on the PR branch
+        gates=[GateRecord(id="rom", result="passed", kind="measurement", baseline_run="r_01MAIN")],
+    )
+    base = read_baseline(tree, pr)
+    assert base is not None and base.run_id == "r_01MAIN"
+    plain = a_run(run_id="r_01X", baseline_run="r_01BRANCH", gates=[])
+    base = read_baseline(tree, plain)
+    assert base is not None and base.run_id == "r_01BRANCH"

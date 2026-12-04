@@ -218,6 +218,17 @@
       "GateRecord": {
         "additionalProperties": false,
         "properties": {
+          "baseline_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Run"
+          },
           "details": {
             "items": {
               "type": "string"

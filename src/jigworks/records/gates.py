@@ -233,6 +233,7 @@ def evaluate_gates(engine: Engine, p: PreparedRun) -> None:
                 gb = tree.read_run(bid) if bid else None
             g = evaluate_measurement_gate(gate, rule, run, gb, tree, p.plan)
             g.kind = "measurement"
+            g.baseline_run = gb.run_id if gb is not None else None
         gates.append(g)
         engine.listener(
             "gate", {"id": g.id, "result": g.result, "details": "; ".join(g.details + g.notes)}
