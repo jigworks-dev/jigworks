@@ -426,7 +426,8 @@ def test_console_playout_removes_network_jitter():
     po.close()
     gaps = [b[0] - a[0] for a, b in itertools.pairwise(got)]
     assert [d for _, d in got] == ["line 0.0", "line 0.1", "line 0.2", "line 0.3"]
-    assert all(abs(g - 0.1) < 0.02 for g in gaps), gaps
+    # 40 ms: CI VMs wake threads late (macOS runners up to ~20 ms); broken playout is 50+ ms off
+    assert all(abs(g - 0.1) < 0.04 for g in gaps), gaps
 
 
 def test_mark_flushes_buffered_output():
@@ -456,7 +457,7 @@ def test_console_playout_keeps_spacing_when_latency_drops():
     time.sleep(0.7)
     po.close()
     gaps = [b - a for a, b in itertools.pairwise(got)]
-    assert len(got) == 6 and all(abs(g - 0.1) < 0.02 for g in gaps), gaps
+    assert len(got) == 6 and all(abs(g - 0.1) < 0.04 for g in gaps), gaps
 
 
 def test_a_station_being_torn_down_is_not_reported_busy(local_lab, tmp_path, monkeypatch):
