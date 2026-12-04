@@ -850,6 +850,17 @@
               }
             ],
             "title": "Started At"
+          },
+          "subtest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtest"
           }
         },
         "required": [

@@ -2,6 +2,15 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased (Phase 2a, M7)
+
+### Test kit
+
+* `subtest("wifi", [...])` groups main phases that report on their own: a failure stops the rest
+  of the subtest, not the test. Subtests nest; each is a group in the record's case tree, and
+  phase records carry their `subtest` path.
+* `checkpoint()` stops the test (or the subtest it's in) if anything earlier in it failed.
+
 ## 0.4.0 (Phase 2a, M5)
 
 Remote stations: a bench host runs `jigworks agent`, the coordinator's daemon schedules onto its

@@ -17,7 +17,7 @@
 {% if latest.diagnoses %}<h2>Diagnoses</h2><div class="card"><table><tr><th>Code</th><th>Kind</th><th>Phase</th><th>Message</th></tr>
 {% for d in latest.diagnoses %}<tr><td class="mono">{{ d.code }}</td><td>{{ d.kind }}</td><td>{{ d.phase or '' }}</td><td><pre class="mono">{{ d.message }}</pre></td></tr>{% endfor %}</table></div>{% endif %}
 {% if latest.phases %}<h2>Phases</h2><div class="card"><table><tr><th>Phase</th><th>Result</th><th class="num">ms</th><th>Measurements</th><th>Attachments</th></tr>
-{% for p in latest.phases %}<tr><td>{{ p.name }} <span class="muted">{{ p.kind }}</span></td><td>{{ p.result }}{% if p.message %}<div class="muted">{{ p.message }}</div>{% endif %}</td><td class="num">{{ p.duration_ms }}</td>
+{% for p in latest.phases %}<tr><td>{% if p.subtest %}<span class="muted">{{ p.subtest }} /</span> {% endif %}{{ p.name }} <span class="muted">{{ p.kind }}</span></td><td>{{ p.result }}{% if p.message %}<div class="muted">{{ p.message }}</div>{% endif %}</td><td class="num">{{ p.duration_ms }}</td>
 <td>{% for m in p.measurements %}<div>{{ m.name }} = <b>{{ fmt(m) }}</b> {% if m.validators %}<span class="muted">[{{ bounds(m) }}] {{ m.limit_source }}</span>{% endif %} {{ status('passed' if m.outcome == 'pass' else ('failed' if m.outcome == 'fail' else 'skipped')) }}{% if m.is_marginal %} <span class="tag">marginal</span>{% endif %}</div>{% endfor %}</td>
 <td>{% for a in p.attachments %}<div><a href="{{ attach_root }}{{ a }}">{{ a.split('/')[-1] }}</a></div>{% endfor %}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if latest.cases %}<h2>Cases</h2><div class="card"><table><tr><th>Case</th><th>Status</th><th class="num">ms</th><th>Message</th></tr>

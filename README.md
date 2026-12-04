@@ -161,6 +161,22 @@ def power_off(t):
 ble = test("ble", phases=[flash_and_boot, pair, power_off])
 ```
 
+Group main phases into **subtests** to report them separately: a failure stops the rest of its
+subtest, not the test. A **checkpoint** stops the test if anything before it failed.
+
+```python
+from jigworks import checkpoint, subtest
+
+radio = test("radio", phases=[
+    flash_and_boot,
+    subtest("wifi", [wifi_connect, wifi_throughput]),
+    subtest("ble", [ble_advertise, ble_pair]),
+    checkpoint(),        # both radios must pass before the soak
+    soak,
+    power_off,
+])
+```
+
 To time output against output, use when the matched text arrived, not when `expect()`
 returned (a line may already be waiting in the buffer): `t.dut.console.matched_at` is on the
 same clock as `t.clock()`.

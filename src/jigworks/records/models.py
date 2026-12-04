@@ -56,6 +56,7 @@ class DiagnosisRecord(_Model):
 class PhaseRecord(_Model):
     name: str
     kind: Literal["setup", "main", "teardown"] = "main"
+    subtest: str | None = None  # "wifi", or "radio/wifi" when nested
     result: PhaseResult = "continue"
     started_at: str | None = None
     duration_ms: int = 0

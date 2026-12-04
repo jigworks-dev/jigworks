@@ -81,6 +81,7 @@ def run(spec: AttemptSpec, station: StationHandle, record: TestRecord) -> TestRe
     )
     outcome = run_test(testdef, t, test.limits)
     record.phases = outcome.phases
+    record.cases = outcome.cases
     record.diagnoses += outcome.diagnoses
     record.marginal = outcome.marginal
     record.message = outcome.message

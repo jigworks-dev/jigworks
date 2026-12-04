@@ -1,4 +1,4 @@
-"""Authoring API: ``test``, ``phase``, ``measures``, ``diagnoses``.
+"""Authoring API: ``test``, ``phase``, ``measures``, ``diagnoses``, ``subtest``, ``checkpoint``.
 
 ::
 
@@ -120,12 +120,70 @@ def diagnoses(*fns: Diagnoser) -> Callable[[Any], Any]:
 
 
 @dataclass
+class Checkpoint:
+    """Stops its scope (the test, or the subtest it's in) if anything earlier in it failed,
+    including subtests, whose failures otherwise don't stop what follows them."""
+
+    name: str = "checkpoint"
+
+
+@dataclass
+class Subtest:
+    """A named group of main phases that reports on its own: a failure inside stops the rest
+    of the subtest, not the test."""
+
+    name: str
+    items: list[Phase | Subtest | Checkpoint]
+
+
+Item = Phase | Subtest | Checkpoint
+
+
+def checkpoint(name: str = "checkpoint") -> Checkpoint:
+    """A point in the phase list that stops the test (or subtest) if an earlier phase failed."""
+    return Checkpoint(name)
+
+
+def subtest(
+    name: str, phases: Sequence[Callable[..., Any] | Phase | Subtest | Checkpoint]
+) -> Subtest:
+    """``subtest("wifi", [connect, throughput])``: reports independently; its failure doesn't
+    stop the phases and subtests after it (put a ``checkpoint()`` after it for that)."""
+    if not name or "/" in name:
+        raise ValueError(f"subtest name {name!r}: must be non-empty, without '/'")
+    return Subtest(name, [_as_item(p) for p in phases])
+
+
+def _as_item(obj: Any) -> Item:
+    if isinstance(obj, Subtest | Checkpoint):
+        return obj
+    return _as_phase(obj)
+
+
+def _phases_in(items: Sequence[Item]) -> list[Phase]:
+    out: list[Phase] = []
+    for it in items:
+        if isinstance(it, Phase):
+            out.append(it)
+        elif isinstance(it, Subtest):
+            out += _phases_in(it.items)
+    return out
+
+
+@dataclass
 class TestDef:
     __test__ = False  # not a pytest class
 
     name: str
-    phases: list[Phase]
+    phases: list[Phase]  # every phase, subtests' included, in order
     diagnosers: list[Diagnoser] = field(default_factory=list)
+    # the main part as written: phases, subtests and checkpoints (None: ``phases``' main ones)
+    main: list[Item] | None = None
+
+    def main_items(self) -> list[Item]:
+        if self.main is not None:
+            return self.main
+        return [p for p in self.phases if p.kind == "main"]
 
     def measurement_decls(self) -> dict[str, Measurement]:
         out: dict[str, Measurement] = {}
@@ -136,26 +194,30 @@ class TestDef:
 
 
 def test(
-    name: str, phases: Sequence[Callable[..., Any] | Phase], diagnosers: Sequence[Diagnoser] = ()
+    name: str,
+    phases: Sequence[Callable[..., Any] | Phase | Subtest | Checkpoint],
+    diagnosers: Sequence[Diagnoser] = (),
 ) -> TestDef:
-    """Define a test: an ordered list of phases (setup, main, teardown)."""
-    ps = [_as_phase(p) for p in phases]
+    """Define a test: an ordered list of phases (setup, main, teardown), with subtests and
+    checkpoints among the main ones."""
+    items = [_as_item(p) for p in phases]
+    main = [it for it in items if not (isinstance(it, Phase) and it.kind != "main")]
+    ps = _phases_in(items)
+    for st in (it for it in items if isinstance(it, Subtest)):
+        for inner in _phases_in(st.items):
+            if inner.kind != "main":
+                raise ValueError(
+                    f"test {name!r}: {inner.kind} phase {inner.name!r} inside subtest "
+                    f"{st.name!r}; setup and teardown belong to the test"
+                )
     names = [p.name for p in ps]
     dupes = {n for n in names if names.count(n) > 1}
     if dupes:
         raise ValueError(f"test {name!r}: duplicate phase names {sorted(dupes)}")
-    return TestDef(name=name, phases=ps, diagnosers=list(diagnosers))
+    return TestDef(name=name, phases=ps, diagnosers=list(diagnosers), main=main)
 
 
 test.__test__ = False  # type: ignore[attr-defined]
-
-
-def checkpoint(*_: Any, **__: Any) -> Phase:
-    raise NotImplementedError("checkpoint() arrives in Phase 2a")
-
-
-def subtest(*_: Any, **__: Any) -> Phase:
-    raise NotImplementedError("subtest() arrives in Phase 2a")
 
 
 def monitors(*_: Any, **__: Any) -> Callable[[Any], Any]:

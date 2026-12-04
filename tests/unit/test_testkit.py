@@ -227,3 +227,106 @@ def test_attach_and_record_shape(tmp_path):
 def test_duplicate_phase_names_rejected():
     with pytest.raises(ValueError):
         test("t", [after, after])
+
+
+# ------------------------------------------------------------------- subtests and checkpoints
+@phase
+def wifi_connect(t):
+    raise AssertionError("no AP")
+
+
+@phase
+def wifi_throughput(t):
+    pass
+
+
+@phase
+def ble_adv(t):
+    pass
+
+
+def test_a_failing_subtest_does_not_stop_the_rest(tmp_path):
+    from jigworks import subtest
+
+    out, status = run(
+        tmp_path,
+        ok_setup,
+        subtest("wifi", [wifi_connect, wifi_throughput]),
+        subtest("ble", [ble_adv]),
+        after,
+        teardown,
+    )
+    assert status == "failed"
+    got = [(p.subtest, p.name, p.result) for p in out.phases]
+    assert got == [
+        (None, "ok_setup", "continue"),
+        ("wifi", "wifi_connect", "error"),
+        ("wifi", "wifi_throughput", "skip"),  # the rest of its own subtest
+        ("ble", "ble_adv", "continue"),  # the next subtest still runs
+        (None, "after", "continue"),
+        (None, "teardown", "continue"),
+    ]
+    assert "subtest 'wifi'" in (out.phases[2].message or "")
+    wifi, ble = out.cases
+    assert (wifi.name, [(c.name, c.status) for c in wifi.children]) == (
+        "wifi",
+        [("wifi_connect", "failed"), ("wifi_throughput", "skipped")],
+    )
+    assert [(c.name, c.status) for c in ble.children] == [("ble_adv", "passed")]
+
+
+def test_checkpoint_stops_after_a_failed_subtest(tmp_path):
+    from jigworks import checkpoint, subtest
+
+    out, status = run(
+        tmp_path,
+        subtest("wifi", [wifi_connect]),
+        checkpoint("radios_up"),
+        after,
+        teardown,
+    )
+    assert status == "failed"
+    assert results(out) == [
+        ("wifi_connect", "error"),
+        ("after", "skip"),
+        ("teardown", "continue"),  # teardown still runs
+    ]
+    assert "checkpoint 'radios_up'" in (out.phases[1].message or "")
+
+
+def test_checkpoint_passes_when_nothing_failed(tmp_path):
+    from jigworks import checkpoint, subtest
+
+    out, status = run(tmp_path, subtest("ble", [ble_adv]), checkpoint(), after)
+    assert status == "passed" and results(out) == [("ble_adv", "continue"), ("after", "continue")]
+
+
+def test_nested_subtests_and_stop(tmp_path):
+    from jigworks import subtest
+
+    @phase
+    def halt(t):
+        return PhaseResult.STOP
+
+    out, _ = run(
+        tmp_path,
+        subtest("radio", [subtest("wifi", [wifi_throughput, halt]), subtest("ble", [ble_adv])]),
+        after,
+    )
+    assert [(p.subtest, p.name, p.result) for p in out.phases] == [
+        ("radio/wifi", "wifi_throughput", "continue"),
+        ("radio/wifi", "halt", "stop"),
+        ("radio/ble", "ble_adv", "skip"),  # stop ends the whole test
+        (None, "after", "skip"),
+    ]
+    (radio,) = out.cases
+    assert [g.name for g in radio.children] == ["wifi", "ble"]
+
+
+def test_subtests_hold_main_phases_only():
+    from jigworks import subtest
+
+    with pytest.raises(ValueError, match="inside subtest"):
+        test("t", [subtest("s", [teardown])])
+    with pytest.raises(ValueError, match="duplicate phase names"):
+        test("t", [after, subtest("s", [after])])

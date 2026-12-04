@@ -296,6 +296,18 @@
           ],
           "default": null,
           "title": "Started At"
+        },
+        "subtest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtest"
         }
       },
       "required": [
