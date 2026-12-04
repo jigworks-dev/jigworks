@@ -24,6 +24,14 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   `wait_edge` return bench-host times (the edge's kernel timestamp), and through an agent they
   run on the agent, so their difference measures the board, not the network. No edge is
   `edge_timeout` (kind `code`); a gpio the station doesn't have is `no_gpio` (kind `test`).
+* meter (D21): a station instrument of kind `meter` (`ppk2` through ppk2-api, or `fake`).
+  `t.meter.sample(rate, duration)` returns a series of currents (`mean`, `p99`, `max`, `min`,
+  `charge`) and attaches it to the test as CSV; `t.meter.read()` is a short mean, for monitors.
+  Through an agent the sampling runs there and the samples come back as float32. A missing meter
+  is `no_meter` (kind `test`), a meter error `meter_failed` (`station`).
+* The agent runs gpio and meter calls alongside board operations (power, flash, reset), as a
+  local station does, so a monitor can read the meter while a phase uses the console; lease
+  teardown waits for all of them.
 
 ## 0.4.0 (Phase 2a, M5)
 

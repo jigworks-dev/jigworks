@@ -35,7 +35,7 @@ Changelog = "https://github.com/jigworks-dev/jigworks/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 esptool = ["esptool>=4.7"]
 pyocd = ["pyocd>=0.36"]
-hardware = ["esptool>=4.7", "pyocd>=0.36", "gpiod>=2.1; sys_platform == 'linux'"]
+hardware = ["esptool>=4.7", "pyocd>=0.36", "ppk2-api>=0.9.2", "gpiod>=2.1; sys_platform == 'linux'"]
 postgres = ["psycopg[binary]>=3.1"]
 
 [project.scripts]

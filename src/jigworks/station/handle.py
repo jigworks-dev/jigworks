@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import Any
 
 from jigworks.station import ports
-from jigworks.station.drivers import make_console, make_flash, make_gpio, make_power
+from jigworks.station.drivers import (
+    make_console,
+    make_flash,
+    make_gpio,
+    make_meter,
+    make_power,
+    meter_role,
+)
 from jigworks.station.drivers.base import ActionLog, Console, DriverError, FlashImage
 from jigworks.station.inventory import Device, Station
 
@@ -97,9 +104,11 @@ class Node:
         actions: ActionLog,
         allow_protection_writes: bool = False,
         gpio: Any = None,
+        meter: Any = None,
     ):
         self.role = role
         self._gpio = gpio
+        self._meter = meter
         self.allow_protection_writes = allow_protection_writes
         self.target = target
         self.labels = labels
@@ -121,6 +130,13 @@ class Node:
     @property
     def has_console(self) -> bool:
         return self._console is not None
+
+    @property
+    def meter(self) -> Any:
+        """The meter instrument wired to this device (``station/drivers/meter.py``)."""
+        if self._meter is None:
+            raise DriverError(f"node {self.role!r} has no meter", code="no_meter")
+        return self._meter
 
     @property
     def gpio(self) -> Any:
@@ -199,6 +215,8 @@ class Node:
             self._console.close()
         if self._gpio is not None:
             self._gpio.close()
+        if self._meter is not None:
+            self._meter.close()
 
     def self_check(self) -> list[tuple[str, bool, str]]:
         out = []
@@ -207,6 +225,7 @@ class Node:
             ("flash", self._flash),
             ("console", self._console),
             ("gpio", self._gpio),
+            ("meter", self._meter),
         ):
             if drv is None:
                 continue
@@ -265,6 +284,11 @@ def open_station(
         return open_remote_station(station, attachments, actions, roles, open_consoles)
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
     nodes: dict[str, Node] = {}
+    meters = {
+        meter_role(station, inst): make_meter(inst, actions)
+        for inst in station.instruments
+        if inst.kind == "meter"
+    }
     for role, device in (roles or {d.role: d for d in station.devices}).items():
         log = attachments / f"console-{role}.log" if attachments else None
         nodes[role] = Node(
@@ -277,6 +301,7 @@ def open_station(
             actions=actions,
             allow_protection_writes=device.allow_protection_writes,
             gpio=make_gpio(device.gpio, device, actions),
+            meter=meters.get(device.role),
         )
     handle = StationHandle(
         id=station.qualified_id,

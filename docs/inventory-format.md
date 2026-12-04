@@ -40,7 +40,8 @@ eFuse settings, which the flash guardrails otherwise refuse
 | flash | `pyocd` | `target`; `serial` from the device |
 | console | `serial` | `port` (see [Serial ports](#serial-ports)), `baud` |
 | gpio | `gpiod` | `chip` (default `gpiochip0`), `lines` (below). Linux, libgpiod v2 (`jigworks[hardware]` installs the bindings); the user needs access to `/dev/gpiochip*` (the `gpio` group on Raspberry Pi OS) |
-| any | `fake` | `board`, `state_dir`: scriptable fake for tests (see `station/drivers/fake.py`). gpio: `lines`, `echo` (`{out_line: in_line}`: the "firmware" copies one to the other), `echo_delay` |
+| meter (instrument) | `ppk2` | `port` (default: the first PPK2; `usb:<serial>` works), `mode` (`ampere`, in series with the board's supply, default; or `source`, the PPK2 powers the board), `voltage` (source voltage, and the VDD level in ampere mode; default `3.0V`). Needs `ppk2-api` (`jigworks[hardware]`) |
+| any | `fake` | `board`, `state_dir`: scriptable fake for tests (see `station/drivers/fake.py`). gpio: `lines`, `echo` (`{out_line: in_line}`: the "firmware" copies one to the other), `echo_delay`. meter: the board state's `current` (or `currents` keyed by an image substring), 0 while off; `noise` |
 
 ### gpio
 
@@ -100,3 +101,26 @@ A `port` (serial console, esptool) can be:
 `usb:` works on Linux and macOS alike, so one inventory can move between hosts. `jigworks lab
 check` shows what each port resolved to.
 
+
+### Meters
+
+A meter is a station instrument, measuring the device named by `wired_to` (by default the dut):
+
+```yaml
+    instruments:
+      - id: ppk2-a
+        kind: meter
+        driver: ppk2
+        wired_to: dut
+        mode: source
+        voltage: 3.0V
+```
+
+The instrument's kind is also a label of the devices it measures (`meter: ppk2-a`), so a test
+can require `{ meter: ppk2-a }`, or any value with a label of your own on the station.
+
+Tests call `t.meter.sample(rate, duration)` (attached to the test as `meter-<n>.csv`; a
+`Series` with `mean()`, `p99()`, `max()`, `min()`, `charge()`) or `t.meter.read(duration)`, a
+short sample's mean, for monitors. The PPK2 samples at 100 kHz and averages down to the rate
+asked. A meter takes one acquisition at a time: a monitor reading it waits while the phase
+samples it. No meter is `no_meter` (kind `test`), a meter error `meter_failed` (`station`).

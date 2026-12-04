@@ -83,3 +83,44 @@ def test_edge_timeout_is_the_codes_fault():
 
     d = diagnose_exception(EdgeTimeout("led", "rising", 0.1), "p", "main", True)
     assert (d.code, d.kind) == ("edge_timeout", "code")
+
+
+def test_agent_runs_instrument_calls_alongside_board_ops():
+    import threading
+
+    from jigworks.remote.agent import Lease
+
+    lease = Lease.__new__(Lease)  # only the operation bookkeeping
+    lease.ops = threading.Lock()
+    lease._inflight = 0
+    lease._idle = threading.Condition()
+    order: list[str] = []
+    in_flash = threading.Event()
+    release = threading.Event()
+
+    def flash():
+        with lease.operation("flash"):
+            in_flash.set()
+            release.wait(2)
+            order.append("flash done")
+
+    th = threading.Thread(target=flash)
+    th.start()
+    in_flash.wait(2)
+    with lease.operation("meter/read"):  # doesn't wait for the flash
+        order.append("meter read")
+    assert not lease.ops.acquire(blocking=False)  # a second board op would wait
+    ended = threading.Event()
+
+    def teardown():
+        with lease.ops:
+            lease.wait_idle(5)
+            ended.set()
+
+    td = threading.Thread(target=teardown)
+    td.start()
+    assert not ended.wait(0.1)
+    release.set()
+    th.join(2)
+    td.join(2)
+    assert ended.is_set() and order == ["meter read", "flash done"]

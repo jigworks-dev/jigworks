@@ -26,6 +26,7 @@ from typing import Any
 
 from jigworks.remote import protocol
 from jigworks.remote.protocol import AgentUnreachable, raise_error
+from jigworks.station.drivers import meter_role
 from jigworks.station.drivers.base import (
     ActionLog,
     Console,
@@ -443,6 +444,39 @@ class _RemoteGpio:
         pass  # the agent releases the lines when the lease ends
 
 
+class _RemoteMeter:
+    """A node's meter on the agent: ``sample`` runs there and the series comes back whole."""
+
+    def __init__(self, node: RemoteNode, driver: str):
+        self._node = node
+        self.name = driver
+
+    def sample(self, rate: str | float = "10kHz", duration: str | float = "1s") -> Any:
+        from jigworks.station.drivers.meter import Series
+
+        seconds = parse_duration(duration)
+        with self._node.actions.track("agent:meter", "sample", f"{rate} {seconds:g}s"):
+            wire = self._node._lease.call(
+                f"nodes/{self._node.role}/meter/sample",
+                {"rate": rate, "duration": seconds},
+                seconds + OP_TIMEOUT_S,
+            )
+        return Series.from_wire(wire)
+
+    def read(self, duration: str | float = "10ms") -> float:
+        seconds = parse_duration(duration)
+        return float(
+            self._node._lease.call(
+                f"nodes/{self._node.role}/meter/read",
+                {"duration": seconds},
+                seconds + OP_TIMEOUT_S,
+            )
+        )
+
+    def close(self) -> None:
+        pass
+
+
 class RemoteNode:
     """A node on an agent: the interface of :class:`~jigworks.station.handle.Node`."""
 
@@ -470,6 +504,13 @@ class RemoteNode:
         )
         self._dut_id: str | None = None
         self._gpio = _RemoteGpio(self) if device.gpio and device.gpio.driver != "none" else None
+        self._meter: _RemoteMeter | None = None  # set by open_remote_station
+
+    @property
+    def meter(self) -> Any:
+        if self._meter is None:
+            raise DriverError(f"node {self.role!r} has no meter", code="no_meter")
+        return self._meter
 
     @property
     def gpio(self) -> Any:
@@ -572,6 +613,10 @@ def open_remote_station(
     for role, device in (roles or {d.role: d for d in station.devices}).items():
         log = attachments / f"console-{role}.log" if attachments else None
         nodes[role] = RemoteNode(lease, role, device, station.device_labels(device), actions, log)
+    for inst in station.instruments:
+        if inst.kind == "meter" and meter_role(station, inst) in nodes:
+            node = nodes[meter_role(station, inst)]
+            node._meter = _RemoteMeter(node, inst.driver)
     handle = RemoteStationHandle(
         id=station.qualified_id,
         nodes=nodes,

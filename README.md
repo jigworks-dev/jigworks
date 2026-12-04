@@ -204,6 +204,25 @@ same clock as `t.clock()`.
     t.measure("tick_period", t.dut.console.matched_at - t0)
 ```
 
+Stations with a **meter** (a Nordic PPK2) or **gpio** lines wired to the board give tests
+current and timing on hardware. Both run next to the board, on the agent for a remote station,
+so the network doesn't blur them:
+
+```python
+@phase
+@measures(Measurement("idle_current").with_unit(units.MICROAMP).in_range(maximum="20uA"))
+def idle(t):
+    series = t.meter.sample(rate="10kHz", duration="5s")   # attached as meter-1.csv
+    t.measure("idle_current", series.mean())             # also p99(), max(), charge()
+
+@phase
+@measures(Measurement("button_to_led").with_unit(units.MILLISECOND).in_range(maximum="10ms"))
+def response(t):
+    t0 = t.dut.gpio.set("button", 1)                     # lines named in the inventory
+    t1 = t.dut.gpio.wait_edge("led", "rising", timeout="100ms")
+    t.measure("button_to_led", t1 - t0)                  # times on the bench host's clock
+```
+
 Teardown phases run whenever setup completed, even after failures and timeouts. Driver errors
 become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that mark the result
 `broken` instead of `failed`, retry it on a sibling station and send the station for a canary.

@@ -35,6 +35,8 @@ STATION_CODES: dict[str, tuple[str, str]] = {
     "no_console": ("no_console", "test"),
     "no_gpio": ("no_gpio", "test"),
     "gpio_failed": ("gpio_failed", "station"),
+    "no_meter": ("no_meter", "test"),
+    "meter_failed": ("meter_failed", "station"),
     # No edge from the board: like an expect timeout, the firmware didn't answer.
     "edge_timeout": ("edge_timeout", "code"),
     # The image would lock the part (station/guard.py): the code asked for it.

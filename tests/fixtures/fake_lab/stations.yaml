@@ -14,6 +14,8 @@ stations:
           lines: { button: { line: 1, direction: out }, led: { line: 2, direction: in } }
           echo: { button: led }
           echo_delay: 5ms
+    instruments:
+      - { id: meter-a, kind: meter, driver: fake, board: nrf-a }
   - id: nrf-b
     labels: { board: nrf52840dk, rev: "B", radio: ble }
     canary: { image: canaries/nrf52840dk.hex, expect: "canary ok", timeout: 5s }
@@ -27,3 +29,5 @@ stations:
           lines: { button: { line: 1, direction: out }, led: { line: 2, direction: in } }
           echo: { button: led }
           echo_delay: 5ms
+    instruments:
+      - { id: meter-b, kind: meter, driver: fake, board: nrf-b }

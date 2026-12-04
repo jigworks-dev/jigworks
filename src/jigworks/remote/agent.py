@@ -19,6 +19,7 @@ import shutil
 import threading
 import time
 import traceback
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -47,7 +48,29 @@ class Lease:
     handle: StationHandle
     workdir: Path
     beat: float = field(default_factory=time.monotonic)
-    ops: threading.Lock = field(default_factory=threading.Lock)  # one node operation at a time
+    # One board operation (power, flash, reset...) at a time. gpio and meter calls run alongside
+    # them, as on a local station (a monitor reads the meter while the phase uses the console).
+    ops: threading.Lock = field(default_factory=threading.Lock)
+    _inflight: int = 0
+    _idle: threading.Condition = field(default_factory=threading.Condition)
+
+    @contextlib.contextmanager
+    def operation(self, op: str) -> Iterator[None]:
+        concurrent = op.startswith(("gpio/", "meter/"))
+        with contextlib.nullcontext() if concurrent else self.ops:
+            with self._idle:
+                self._inflight += 1
+            try:
+                yield
+            finally:
+                with self._idle:
+                    self._inflight -= 1
+                    self._idle.notify_all()
+
+    def wait_idle(self, timeout: float = 60.0) -> None:
+        """Wait for operations in flight (the caller holds ``ops``, so no board op starts)."""
+        with self._idle:
+            self._idle.wait_for(lambda: self._inflight == 0, timeout)
 
 
 class AgentError(Exception):
@@ -177,7 +200,8 @@ class Agent:
     def _end(self, lease: Lease, lease_id: str, why: str) -> dict[str, Any]:
         from jigworks.sched.executor import station_teardown
 
-        with lease.ops:  # wait for an operation in flight
+        with lease.ops:  # wait for operations in flight
+            lease.wait_idle()
             try:
                 lease.handle.close()
             except Exception:  # pragma: no cover - closing must not stop teardown
@@ -239,7 +263,7 @@ class Agent:
             node = lease.handle.node(role)
         except KeyError as e:
             raise AgentError(404, str(e)) from e
-        with lease.ops:
+        with lease.operation(op):
             lease.beat = time.monotonic()  # an operation is as good as a heartbeat
             try:
                 if op in ("power/on", "power/off", "power/cycle"):
@@ -263,6 +287,12 @@ class Agent:
                     return node.gpio.set(str(body["line"]), int(body.get("value", 1)))
                 if op == "gpio/get":
                     return node.gpio.get(str(body["line"]))
+                if op == "meter/sample":  # sampled here; samples cross as float32
+                    return node.meter.sample(
+                        body.get("rate", "10kHz"), body.get("duration", 1.0)
+                    ).to_wire()
+                if op == "meter/read":
+                    return node.meter.read(body.get("duration", "10ms"))
                 if op == "gpio/wait_edge":
                     return node.gpio.wait_edge(
                         str(body["line"]),

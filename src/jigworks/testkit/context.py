@@ -36,6 +36,7 @@ class TestContext:
     ):
         self.station = station
         self.artifact = artifact
+        self._meter_samples = 0
         self.attachments_dir = attachments_dir
         self.target = target
         self.variant = variant
@@ -59,7 +60,8 @@ class TestContext:
 
     @property
     def meter(self) -> Any:
-        raise NotImplementedError("the meter capability arrives in Phase 2a")
+        """The dut's meter; every ``sample()`` is attached to the test as CSV."""
+        return _AttachingMeter(self.dut.meter, self)
 
     # time
     def clock(self) -> float:
@@ -104,3 +106,22 @@ class TestContext:
 
 def unit_of(declared: Any) -> Any:
     return getattr(declared, "unit", parse_unit(""))
+
+
+class _AttachingMeter:
+    """``t.meter``: the dut's meter, attaching each series (``meter-1.csv``, ...)."""
+
+    def __init__(self, meter: Any, t: TestContext):
+        self._meter = meter
+        self._t = t
+
+    def sample(self, rate: str | float = "10kHz", duration: str | float = "1s") -> Any:
+        series = self._meter.sample(rate, duration)
+        self._t._meter_samples += 1
+        series.attachment = self._t.attach(
+            f"meter-{self._t._meter_samples}.csv", series.csv(), "text/csv"
+        )
+        return series
+
+    def __getattr__(self, item: str) -> Any:  # read(), and anything driver-specific
+        return getattr(self._meter, item)

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from jigworks.station.drivers.base import ActionLog, Console, DriverError, Exec, default_exec
-from jigworks.station.inventory import Device, DriverConfig
+from jigworks.station.inventory import Device, DriverConfig, Instrument, Station
 
 
 def _settings(cfg: DriverConfig, device: Device) -> dict[str, Any]:
@@ -79,6 +79,24 @@ def make_gpio(cfg: DriverConfig | None, device: Device, actions: ActionLog) -> A
 
         return FakeGpio(actions=actions, **s)
     raise DriverError(f"unknown gpio driver {cfg.driver!r}", code="unknown_driver")
+
+
+def make_meter(inst: Instrument, actions: ActionLog) -> Any:
+    s = dict(inst.model_extra or {})
+    if inst.driver == "ppk2":
+        from jigworks.station.drivers.meter import Ppk2Meter
+
+        return Ppk2Meter(actions=actions, **s)
+    if inst.driver == "fake":
+        from jigworks.station.drivers.meter import FakeMeter
+
+        return FakeMeter(actions=actions, **s)
+    raise DriverError(f"unknown meter driver {inst.driver!r}", code="unknown_driver")
+
+
+def meter_role(station: Station, inst: Instrument) -> str:
+    """The role of the device a meter measures: ``wired_to``, else the dut (or only device)."""
+    return inst.wired_to or station.device().role
 
 
 def make_console(
