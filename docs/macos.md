@@ -24,12 +24,12 @@ On an Apple-silicon MacBook (macOS 27), with a Raspberry Pi 4 running `jigworks 
 | --- | --- | --- |
 | Building Zephyr firmware | Works: Zephyr SDK 0.17.2 (`macos-aarch64` minimal bundle plus the ARM toolchain) and a west workspace; a blinky for the nRF52840 DK builds in about 8 s | With Homebrew's CMake 4, Zephyr 4.2 fails unless `ZEPHYR_TOOLCHAIN_VARIANT` is set; Jigworks now sets it to `zephyr` for west builds when it's unset |
 | Emulated tests (QEMU) | The Zephyr SDK ships QEMU for Linux only | `brew install qemu`; Jigworks finds `qemu-system-*` on `PATH` |
-| Stable console port names | There's no `/dev/serial/by-id` on macOS; ports are `/dev/cu.usbmodem<…>` | Name ports by USB serial number (resolved with pyserial, on both OSes): planned |
+| Stable console port names | Done: `port: usb:<serial number>` resolves through pyserial on macOS and Linux (macOS has no `/dev/serial/by-id`) | Verified on the Pi's J-Links; on a Mac with a board attached, not yet |
 | `jigworks init` board detection | Linux only (reads sysfs) | The same detection through pyserial's port list (VID, PID, serial number): planned |
 | USB hub power (`uhubctl`) | `brew install uhubctl`; works with hubs uhubctl supports, without the Linux sysfs fallback for a port stuck in enumeration | Verify on a hub; until then prefer a Linux bench host |
 | Running as a service | The bench guide covers systemd only | A launchd agent (`~/Library/LaunchAgents`), with `caffeinate`/`pmset` so the Mac doesn't sleep: an agent that sleeps is a lost agent |
 | Application firewall | Off on the reference Mac | When on, allow incoming connections for the Python running the daemon or agent |
-| Port permission hints | Error text mentions the Linux `dialout` group and udev rules | Platform-specific hints |
+| Port permission hints | The console's hint is platform-specific now; uhubctl's still mentions udev | Platform-specific hints everywhere |
 
 Probes and flash tools: SEGGER J-Link and `nrfutil` have macOS (arm64) builds; `nrfjprog` does
 not (Nordic deprecated it; use `nrfutil`). `esptool` and `pyocd` are Python and work.

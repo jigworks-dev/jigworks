@@ -25,6 +25,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ### macOS
 
+* Serial ports by USB serial number: `port: usb:000683612121` (or `usb:<serial>#<n>` for a device
+  with several ports) resolves through pyserial on macOS and Linux, every time the port opens.
+  Works for the serial console, esptool, power-cycle reattach and `lab check --wiring`.
+
 * CI runs the suite on macOS; [docs/macos.md](docs/macos.md) lists what works and the gaps.
 
 ### Tests

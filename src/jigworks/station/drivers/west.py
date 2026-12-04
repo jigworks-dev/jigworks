@@ -144,7 +144,8 @@ class WestFlash(ToolFlash):
         return None
 
     def self_check(self) -> list[tuple[bool, str]]:
-        checks = [(which("west") is not None, "west found")]
+        found = which("west") is not None
+        checks = [(found, "west found" if found else "west is not on PATH")]
         tool = {
             "nrfutil": "nrfutil",
             "jlink": "JLinkExe",

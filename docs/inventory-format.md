@@ -36,9 +36,9 @@ eFuse settings, which the flash guardrails otherwise refuse
 | power | `uhubctl` | `hub`, `port`, `sudo` (bool), `off_time` (seconds off in a power cycle, default 5; shorter can leave on-board probes such as the nRF DK J-Link booting in the wrong mode) |
 | power | `none` | No power control (station teardown resets instead) |
 | flash | `west` | `runner` (`nrfutil`, `jlink`, `nrfjprog`, `pyocd`, `openocd`), `extra_args`; `serial` from the device |
-| flash | `esptool` | `port`, `chip` (default `auto`), `baud`, `offset` (default `0x0`) |
+| flash | `esptool` | `port` (see [Serial ports](#serial-ports)), `chip` (default `auto`), `baud`, `offset` (default `0x0`) |
 | flash | `pyocd` | `target`; `serial` from the device |
-| console | `serial` | `port` (prefer `/dev/serial/by-id/...`; `socket://host:port` also works), `baud` |
+| console | `serial` | `port` (see [Serial ports](#serial-ports)), `baud` |
 | any | `fake` | `board`, `state_dir`: scriptable fake for tests (see `station/drivers/fake.py`) |
 
 `dut_id` is board-intrinsic when the flash driver can read it (nRF FICR via `nrfjprog`, ESP32
@@ -58,3 +58,18 @@ After every job and lease, a station with a canary is reflashed with it
 finishes its job or lease first) and `jigworks lab undrain` returns it.
 `jigworks lab lease` holds a station for a person (`leased`) until they exit, their `--for` time
 runs out, or the shell stops sending heartbeats.
+
+## Serial ports
+
+A `port` (serial console, esptool) can be:
+
+| Form | Example | Notes |
+| --- | --- | --- |
+| `usb:<serial number>` | `usb:000683612121` | Any OS. The USB device's serial number (a J-Link's is printed on it and in `nrfutil device list`); resolved to the current device name every time it's opened, so it survives re-enumeration |
+| `usb:<serial number>#<n>` | `usb:001050012345#1` | A device with several serial ports (an nRF5340 DK's J-Link has three): the `n`th, from 0, in interface order |
+| A path | `/dev/serial/by-id/usb-SEGGER_J-Link_000683612121-if00` | Linux by-id names are stable too; macOS has no `/dev/serial/by-id`, and its `/dev/cu.usbmodem...` names depend on the USB port |
+| A pyserial URL | `socket://bench:4000`, `rfc2217://bench:4000` | A console on the network |
+
+`usb:` works on Linux and macOS alike, so one inventory can move between hosts. `jigworks lab
+check` shows what each port resolved to.
+

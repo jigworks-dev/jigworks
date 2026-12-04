@@ -29,6 +29,7 @@ class SerialConsole(Console):
         self._serial: Any = None
         self._thread: threading.Thread | None = None
         self._gen = 0
+        self.device: str | None = None  # what self.port resolved to when last opened
 
     def _open(self) -> None:
         self._connect()
@@ -36,14 +37,14 @@ class SerialConsole(Console):
     def _connect(self) -> None:
         import serial  # pyserial
 
-        if not self.port.startswith(("socket://", "rfc2217://", "loop://")) and not os.path.exists(
-            self.port
-        ):
+        from jigworks.station import ports
+
+        device = ports.resolve(self.port)
+        if device is None:
             raise DeviceGone(f"serial port {self.port} does not exist")
+        self.device = device
         try:
-            ser = serial.serial_for_url(
-                self.port, baudrate=self.baud, timeout=0.1, do_not_open=True
-            )
+            ser = serial.serial_for_url(device, baudrate=self.baud, timeout=0.1, do_not_open=True)
             # Boards like ESP32 DevKitC wire DTR/RTS to reset and boot-mode pins: set them before
             # opening so opening the console doesn't glitch the chip into reset.
             if self.settings.get("dtr") is not None:
@@ -53,7 +54,7 @@ class SerialConsole(Console):
             ser.open()
             self._serial = ser
         except serial.SerialException as e:
-            if not os.path.exists(self.port):
+            if not ports.present(self.port):
                 raise DeviceGone(f"serial port {self.port} disappeared: {e}") from e
             raise DriverError(f"cannot open {self.port}: {e}", code="console_open_failed") from e
         self._gen += 1
@@ -126,12 +127,24 @@ class SerialConsole(Console):
             self._thread.join(timeout=1)
 
     def self_check(self) -> list[tuple[bool, str]]:
-        if self.port.startswith(("socket://", "rfc2217://", "loop://")):
+        import sys
+
+        from jigworks.station import ports
+
+        if ports.is_network(self.port):
             return [(True, f"console {self.port} (network)")]
-        if not os.path.exists(self.port):
+        try:
+            device = ports.resolve(self.port)
+        except DriverError as e:
+            return [(False, str(e))]
+        if device is None:
             return [(False, f"console port {self.port} does not exist")]
-        if not os.access(self.port, os.R_OK | os.W_OK):
-            return [
-                (False, f"no read/write access to {self.port} (add yourself to the dialout group)")
-            ]
-        return [(True, f"console port {self.port}")]
+        shown = self.port if device == self.port else f"{self.port} ({device})"
+        if not os.access(device, os.R_OK | os.W_OK):
+            fix = (
+                "add yourself to the dialout group"
+                if sys.platform.startswith("linux")
+                else "check the device's permissions"
+            )
+            return [(False, f"no read/write access to {shown} ({fix})")]
+        return [(True, f"console port {shown}")]

@@ -7,7 +7,14 @@ import shutil
 import sys
 
 from jigworks.station.drivers._flashcommon import ToolFlash
-from jigworks.station.drivers.base import ActionLog, DriverError, Exec, FlashImage, default_exec
+from jigworks.station.drivers.base import (
+    ActionLog,
+    DeviceGone,
+    DriverError,
+    Exec,
+    FlashImage,
+    default_exec,
+)
 from jigworks.util.tools import which
 
 
@@ -42,7 +49,14 @@ class EsptoolFlash(ToolFlash):
         self.after = "hard_reset"
 
     def _base(self) -> list[str]:
-        return [*esptool_argv(), "--chip", self.chip, "--port", self.port]
+        from jigworks.station import ports
+
+        device = self.port  # a path or URL goes to esptool as-is (it reports a missing port)
+        if ports.is_usb(self.port):
+            device = ports.resolve(self.port) or ""
+            if not device:
+                raise DeviceGone(f"serial port {self.port} does not exist")
+        return [*esptool_argv(), "--chip", self.chip, "--port", device]
 
     def flash(self, image: FlashImage) -> None:
         binary = image.pick("zephyr.bin", ".bin")
@@ -80,7 +94,6 @@ class EsptoolFlash(ToolFlash):
         return f"efuse_mac:{m.group(1).lower()}" if m else None
 
     def self_check(self) -> list[tuple[bool, str]]:
-        import os
 
         ok_tool = bool(shutil.which("esptool") or shutil.which("esptool.py"))
         if not ok_tool:
@@ -94,5 +107,11 @@ class EsptoolFlash(ToolFlash):
                 if ok_tool
                 else "esptool missing (pip install 'jigworks[esptool]')",
             ),
-            (os.path.exists(self.port), f"port {self.port}"),
+            (_present(self.port), f"port {self.port}"),
         ]
+
+
+def _present(spec: str) -> bool:
+    from jigworks.station import ports
+
+    return ports.present(spec)
