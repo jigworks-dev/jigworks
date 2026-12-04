@@ -2,7 +2,7 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased (Phase 2a, M4)
+## 0.3.0 (Phase 2a, M4)
 
 ### Trust and approval (D17)
 
