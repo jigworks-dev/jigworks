@@ -975,6 +975,11 @@
             ],
             "title": "Override"
           },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
           "plan_hash": {
             "default": "",
             "title": "Plan Hash",
@@ -1062,7 +1067,8 @@
               "hook",
               "api",
               "schedule",
-              "approval"
+              "approval",
+              "repro"
             ],
             "title": "Trigger",
             "type": "string"

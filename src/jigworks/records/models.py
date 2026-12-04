@@ -180,13 +180,16 @@ class RunRecord(_Model):
     commit: str | None = None
     ref: str | None = None
     event: str
-    trigger: Literal["manual", "poller", "hook", "api", "schedule", "approval"] = "manual"
+    trigger: Literal["manual", "poller", "hook", "api", "schedule", "approval", "repro"] = "manual"
     # trusted: the repo's own branches, or a PR by someone with write access; untrusted: a PR
     # from a fork; approved: an untrusted commit a maintainer approved (jigworks approve).
     trust: Trust = "trusted"
     pr: int | None = None
     author: str | None = None  # the PR's author, for PR runs
     approval: dict[str, str] | None = None  # {by, at} for approved runs
+    # Only some of the event's jobs ran (filters, repro): such a run says nothing about the
+    # commit as a whole, so it publishes no statuses, PR comment or chat message.
+    partial: bool = False
     requested_by: str | None = None  # the API token's name for runs started over TCP
     priority: str = "interactive"
     plan_hash: str = ""

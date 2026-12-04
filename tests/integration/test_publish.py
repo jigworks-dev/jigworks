@@ -97,7 +97,7 @@ def test_failure_on_main_goes_to_chat(project, home, fake_lab):
         )
     )
     http = forge_http()
-    record = run(project, home, fake_lab, http, filters=Filters(kinds=["hardware"]))
+    record = run(project, home, fake_lab, http)
     assert record.outcome == "failed"
     [msg] = http.sent("POST", "slack")
     assert msg.body["text"].startswith("*demo*: `main` @ `0f3c2a9d1b` *failed*")
@@ -107,7 +107,7 @@ def test_lab_failure_can_be_overridden_and_republishes(project, home, fake_lab):
     for b in ("nrf-a", "nrf-b"):
         FakeBoard(b).update(plugged=False)
     http = forge_http()
-    record = run(project, home, fake_lab, http, filters=Filters(kinds=["hardware"]))
+    record = run(project, home, fake_lab, http)
     assert record.outcome == "incomplete"
     tree = ResultsTree(home.results)
     assert refusals(tree, record) == []
@@ -226,11 +226,7 @@ def test_publish_errors_never_change_the_outcome(project, home, fake_lab):
     engine.publish_http = http
     errors: list[str] = []
     engine.listener = lambda k, d: errors.append(d["error"]) if k == "error" else None
-    p = engine.prepare(
-        RunRequest(
-            plan_root=project, repo=REPO, ref="main", commit=SHA, filters=Filters(kinds=["host"])
-        )
-    )
+    p = engine.prepare(RunRequest(plan_root=project, repo=REPO, ref="main", commit=SHA))
     assert engine.execute(p).outcome == "passed"
     assert errors and all(e.startswith("publish: ") for e in errors)
     assert any("HTTP 404" in e for e in errors)
@@ -276,3 +272,20 @@ def test_an_unreachable_forge_is_tried_once_per_publish(home):
     pub = Publisher(home, config(), down)
     pub.finished(run)
     assert len(calls) == 1 and len(pub.errors) == 1 and "timed out" in pub.errors[0]
+
+
+def test_partial_runs_publish_nothing_and_cannot_be_overridden(project, home, fake_lab):
+    """A run of some jobs only (filters, repro) says nothing about the commit."""
+    plan = project / "jigworks.yaml"
+    plan.write_text(
+        plan.read_text().replace(
+            "    timeout: 30s\n",
+            "    timeout: 30s\n    limits:\n      boot_to_ready: { max: 0s }\n",
+            1,
+        )
+    )
+    http = forge_http()
+    record = run(project, home, fake_lab, http, filters=Filters(kinds=["hardware"]))
+    assert record.partial and record.outcome == "failed"
+    assert http.calls == []  # no statuses, no PR comment, no chat
+    assert "only some jobs" in refusals(ResultsTree(home.results), record)[0]

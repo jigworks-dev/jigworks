@@ -43,7 +43,7 @@ def find_baseline(index: Index | None, run: RunRecord, override: str | None = No
         rows = [
             r
             for r in index.find_runs(project=run.project, ref=run.ref, before=run.run_id)
-            if r["commit"] != run.commit
+            if r["commit"] != run.commit and r["trigger"] != "repro"  # a rerun of an old commit
         ]
         return rows[0]["id"] if rows else None
     if run.event == "pr" and run.baseline_run:

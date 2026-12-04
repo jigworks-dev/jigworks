@@ -16,7 +16,11 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   `/jigworks approve <sha>` PR comment reruns that commit as `approved`. Approval is per commit.
 * A commit on no branch or tag is never trusted, whoever submits it.
 * Twister hardware variants run for trusted code only.
-* Run records gain `trust`, `pr`, `author`, `approval`; trigger `approval`.
+* Run records gain `trust`, `pr`, `author`, `approval`, `partial`; triggers `approval`, `repro`.
+* Fix: a run of only some jobs (filters, repro) published commit statuses, the PR comment and
+  chat messages as if it covered the commit (a repro of an old failure on main alerted
+  "main failed"). Partial runs now publish nothing, can't be overridden, and repro runs are
+  never a baseline.
 
 ### Guardrails and environments
 

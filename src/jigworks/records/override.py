@@ -34,6 +34,8 @@ def refusals(tree: ResultsTree, run: RunRecord) -> list[str]:
         return [f"the run is {run.outcome}: only failed or incomplete runs can be overridden"]
     if run.override:
         return [f"already overridden by {run.override.get('by')}: {run.override.get('reason')}"]
+    if run.partial:
+        return ["the run covered only some jobs (filters or repro): it can't stand for the commit"]
     out: list[str] = []
     for g in run.gates:
         if g.kind == "measurement" and g.result != "passed":

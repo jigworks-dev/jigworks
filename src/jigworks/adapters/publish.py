@@ -263,6 +263,8 @@ class Publisher:
             return None
 
     def started(self, run: RunRecord, gate_ids: list[str]) -> None:
+        if run.partial:  # some jobs only: says nothing about the commit
+            return
         found = self._try("forge", self._forge, run)
         if not found or not found[0].forge or not found[0].forge.statuses:
             return
@@ -280,6 +282,8 @@ class Publisher:
             )
 
     def finished(self, run: RunRecord, previous_outcome: str | None = None) -> None:
+        if run.partial:
+            return
         url = run_link(self.config, run)
         found = self._try("forge", self._forge, run)
         if found:

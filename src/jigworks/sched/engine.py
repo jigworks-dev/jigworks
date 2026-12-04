@@ -248,6 +248,7 @@ class Engine:
             author=req.author,
             approval=req.approval,
             baseline_run=req.baseline_run,
+            partial=_partial(req.filters),
         )
         jobs: dict[str, JobState] = {}
         for job in graph.topo_order():
@@ -895,7 +896,7 @@ class Engine:
 
         run = p.run
         cfg = repo_config(self.config, run)
-        if cfg is None or (cfg.forge is None and not self.config.notify):
+        if cfg is None or (cfg.forge is None and not self.config.notify) or run.partial:
             return
         pub = self.publisher()
         if started:
@@ -903,7 +904,13 @@ class Engine:
         else:
             previous = None
             if self.index is not None and run.ref:
-                rows = self.index.find_runs(project=run.project, ref=run.ref, before=run.run_id)
+                rows = [
+                    r
+                    for r in self.index.find_runs(
+                        project=run.project, ref=run.ref, before=run.run_id
+                    )
+                    if r["trigger"] != "repro"
+                ]
                 previous = rows[0]["outcome"] if rows else None
             pub.finished(run, previous)
         for err in pub.errors:
@@ -938,6 +945,10 @@ class Engine:
                 )
             except Exception as e:
                 self.listener("error", {"error": f"report: {e}"})
+
+
+def _partial(f: Filters) -> bool:
+    return bool(f.tests or f.variants or f.kinds or f.targets or f.builds_only)
 
 
 def describe_job(js: JobState) -> str:

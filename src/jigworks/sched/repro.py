@@ -62,7 +62,7 @@ def request_body(
         "event": run.event,
         "filters": filters,
         "station": station,
-        "trigger": "manual",
+        "trigger": "repro",
         "priority": "interactive",
         "requested_by": f"{by} (repro of {job.job_id})",
         "trust": run.trust,
