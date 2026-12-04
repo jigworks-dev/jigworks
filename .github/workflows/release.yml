@@ -2,7 +2,8 @@ name: release
 
 # A tag vX.Y.Z builds the wheel and sdist, publishes them to PyPI (trusted publishing: PyPI
 # trusts this workflow in the `pypi` environment, so no API token is stored), and attaches them
-# to a draft GitHub release.
+# to a draft GitHub release whose notes are that version's CHANGELOG section (a tag without one
+# stops before anything is published).
 on:
   push:
     tags: ["v*"]
@@ -20,10 +21,24 @@ jobs:
       - run: uv build
       - name: version matches the tag
         run: ls dist | grep -F "jigworks-${GITHUB_REF_NAME#v}"
+      - name: release notes from the CHANGELOG section "## X.Y.Z ..."
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '
+            /^## / { if (on) exit; on = ($0 == "## " v || index($0, "## " v " ") == 1); next }
+            on
+          ' CHANGELOG.md | sed -e '/./,$!d' > notes.md
+          if ! grep -q . notes.md; then
+            echo "::error::CHANGELOG.md has no '## ${GITHUB_REF_NAME#v}' section"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
 
   pypi:
     needs: build
@@ -49,6 +64,9 @@ jobs:
         with:
           name: dist
           path: dist/
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --notes-file CHANGELOG.md
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
