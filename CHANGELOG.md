@@ -2,7 +2,11 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased (Phase 2a, M3)
+## 0.2.0 (Phase 2a, milestones 1–3)
+
+The first release on PyPI: `pip install "jigworks[hardware]"`.
+
+### Forges, chat, overrides (M3)
 
 * Forge publishing (`repos[].forge`): commit statuses `jigworks/<project>` and
   `jigworks/<project>/<gate>` on GitHub, GitLab and Forgejo/Gitea (pending while running;
@@ -24,7 +28,7 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Docs: [adopting Jigworks](docs/adopting.md), a systemd unit in the bench guide.
 * Releases publish to PyPI through trusted publishing (no stored token).
 
-## Phase 2a, M2
+### HTTP API, tokens, webhooks, schedules (M2)
 
 * The daemon's API moves to FastAPI (served by uvicorn): the CLI's Unix socket as before, plus
   an optional TCP listener (`api.listen`) where every request needs a token
@@ -37,7 +41,7 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Scheduled runs: plan events with `cron` start runs on the default branch.
 * Run records gain `requested_by` (the token's name for runs started over TCP).
 
-## Phase 2a, M1
+### PostgreSQL, device IDs, formats (M1)
 
 * The index runs on PostgreSQL too (`jigworks[postgres]`, `$JIGWORKS_INDEX_URL`); CI runs the
   whole suite on both databases.
