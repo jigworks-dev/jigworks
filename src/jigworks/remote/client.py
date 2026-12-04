@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import queue
+import re
 import threading
 import time
 import urllib.error
@@ -25,7 +26,13 @@ from typing import Any
 
 from jigworks.remote import protocol
 from jigworks.remote.protocol import AgentUnreachable, raise_error
-from jigworks.station.drivers.base import ActionLog, Console, DriverError, FlashImage
+from jigworks.station.drivers.base import (
+    ActionLog,
+    Console,
+    DriverError,
+    ExpectTimeout,
+    FlashImage,
+)
 from jigworks.station.handle import StationHandle
 from jigworks.station.inventory import AgentRef, Device, Station
 
@@ -90,6 +97,10 @@ class AgentClient:
         return self.request("GET", "/info")
 
 
+SLOW_HEARTBEAT_S = 2.0  # a heartbeat answered slower than this means the link stalled
+PROBE_TIMEOUT_S = 3.0  # asking the agent after an expect timed out
+
+
 class _Lease:
     """A lease on the agent plus the heartbeat that keeps it."""
 
@@ -104,20 +115,15 @@ class _Lease:
         self.on_lost: list[Callable[[AgentUnreachable], None]] = []
         self._stop = threading.Event()
         self._last_ok = time.monotonic()
+        # last time a heartbeat failed or crawled: the link, not the board, was in trouble
+        self._trouble_at: float | None = None
         self._thread = threading.Thread(target=self._beat, name=f"heartbeat-{self.id}", daemon=True)
         self._thread.start()
 
     def _beat(self) -> None:
         while not self._stop.wait(protocol.HEARTBEAT_S / 2):
             try:
-                self.client.request(
-                    "POST",
-                    f"/leases/{self.id}/heartbeat",
-                    {},
-                    token=self.token,
-                    timeout=protocol.HEARTBEAT_S,
-                )
-                self._last_ok = time.monotonic()
+                self._heartbeat(protocol.HEARTBEAT_S)
             except AgentUnreachable as e:
                 if time.monotonic() - self._last_ok > protocol.LOST_S:
                     self._lose(
@@ -129,6 +135,41 @@ class _Lease:
             except DriverError as e:  # 410: the agent ended the lease (expired, agent restarted)
                 self._lose(AgentUnreachable(f"agent {self.client.ref.name}: {e}"))
                 return
+
+    def _heartbeat(self, timeout: float) -> None:
+        t0 = time.monotonic()
+        try:
+            self.client.request(
+                "POST", f"/leases/{self.id}/heartbeat", {}, token=self.token, timeout=timeout
+            )
+        except AgentUnreachable:
+            self._trouble_at = time.monotonic()
+            raise
+        now = time.monotonic()
+        if now - t0 > SLOW_HEARTBEAT_S:
+            self._trouble_at = now  # answered, but late: the link stalled
+        self._last_ok = now
+
+    def link_trouble(self, since: float) -> AgentUnreachable | None:
+        """Was the link to the agent down or stalled at any point since ``since``?
+
+        Asked when a console ``expect`` times out: a network outage shorter than ``LOST_S``
+        doesn't lose the lease, but it does hold up the console, and that must not read as the
+        firmware going quiet. Checks the heartbeats seen since then, and asks the agent now.
+        """
+        if self.lost is not None:
+            return self.lost
+        if self._trouble_at is not None and self._trouble_at >= since:
+            return AgentUnreachable(f"the link to agent {self.client.ref.name} stalled")
+        try:
+            self._heartbeat(min(PROBE_TIMEOUT_S, protocol.HEARTBEAT_S))
+        except AgentUnreachable as e:
+            return e
+        except DriverError:
+            return None  # the agent answered (the lease's fate is the heartbeat thread's call)
+        if self._trouble_at is not None and self._trouble_at >= since:
+            return AgentUnreachable(f"the link to agent {self.client.ref.name} is slow")
+        return None
 
     def _lose(self, err: AgentUnreachable) -> None:
         if self.lost is None:
@@ -301,6 +342,20 @@ class RemoteConsole(Console):
             self._set_gone(
                 AgentUnreachable(f"agent {self._lease.client.ref.name} closed the console stream")
             )
+
+    def expect(self, pattern: str | re.Pattern[str], timeout: str | float = 10) -> re.Match[str]:
+        start = time.monotonic()
+        try:
+            return super().expect(pattern, timeout)
+        except ExpectTimeout as e:
+            # Quiet because the board is, or because the network held its output up?
+            trouble = self._lease.link_trouble(start)
+            if trouble is None:
+                raise
+            raise AgentUnreachable(
+                f"no {e.pattern!r} on the console of {self._role} within {e.timeout:g}s while "
+                f"{trouble}"
+            ) from e
 
     def mark(self) -> None:
         self._playout.flush()

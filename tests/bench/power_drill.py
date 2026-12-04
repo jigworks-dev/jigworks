@@ -237,13 +237,17 @@ def evaluate(
         for e in events
         if e["at"] >= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(out["cut"] - 1))
     )
+    retries = [tree.read_record(p) for p in Path(out["attempt"]).parent.glob("*/record.json")]
     teardown = Path(out["attempt"]) / "attachments" / "station-teardown.log"
     port_off = teardown.exists() and ".off ok" in teardown.read_text()
     checks = {
         "broken_not_failed": first.status == "broken",
         "station_diagnosis": bool(station_diag),
         "requeued": job["attempts"] >= 2,
-        "sibling": job["attempts"] >= 2 and job.get("station_id") not in (None, out["station"]),
+        # a retry ran elsewhere (it may itself break and a later one land back here)
+        "sibling": any(
+            r.attempt >= 2 and r.station_id not in (None, out["station"]) for r in retries
+        ),
         "station_suspect_or_quarantined": went_bad,
         "port_powered_off": port_off,
     }

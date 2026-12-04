@@ -390,7 +390,10 @@ class Console:
         with self._cond:
             self._buf += text
             self._received_any = True
-            self._rx_count += 1
+            if text.strip():
+                # what "silent" counts: the tail of a line already matched ("\r\n" in a chunk
+                # of its own) doesn't mean the board is still talking
+                self._rx_count += 1
             self._arrivals.append((len(self._buf), time.monotonic()))
             if len(self._buf) > 4_000_000:  # bound memory on chatty consoles
                 drop = len(self._buf) - 2_000_000

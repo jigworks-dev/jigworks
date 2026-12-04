@@ -551,3 +551,16 @@ def test_serial_console_stamps_lines_when_they_arrive(tmp_path):
         c.close()
         os.close(master)
         os.close(slave)
+
+
+def test_a_line_ending_on_its_own_does_not_make_a_console_talkative():
+    from jigworks.station.drivers.base import Console, ExpectTimeout
+
+    c = Console().open()
+    c._feed(b"tick 39")
+    c.expect(r"tick \d+")
+    c._feed(b"\r\n")  # the rest of that line, read separately; then the board stops
+    with pytest.raises(ExpectTimeout) as e:
+        c.expect(r"tick \d+", timeout=0.3)
+    assert e.value.silent
+    c.close()

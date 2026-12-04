@@ -133,9 +133,7 @@ def one_pull(args: argparse.Namespace, home: Home, n: int) -> dict:
             too_soon = True
             say(f"{YELLOW}{host} answers again already: the cable went back in too soon.{RESET}")
         time.sleep(0.5)
-    first = ResultsTree(home.results).read_record(attempt / "record.json")
-    diags = [d.code for d in first.diagnoses if d.kind == "station"]
-    say(f"The attempt ended {first.status} ({', '.join(diags) or 'no station diagnosis'}).")
+    say("Jigworks has given up on the attempt.")
     say(f"Waiting for {host} to answer again (plug the cable back in if it's still out)...")
 
     t_back = time.time()
@@ -151,6 +149,10 @@ def one_pull(args: argparse.Namespace, home: Home, n: int) -> dict:
         )
     say("Waiting for the run to finish and the station to come back to ready...")
     proc.wait(timeout=args.wait)
+    # only now: the test writes a first record, the executor rewrites it after station teardown
+    first = ResultsTree(home.results).read_record(attempt / "record.json")
+    diags = [d.code for d in first.diagnoses if d.kind == "station"]
+    say(f"The attempt ended {first.status} ({', '.join(diags) or 'no station diagnosis'}).")
     ready = False
     while time.time() - t_back < BACK_WITHIN_S:
         if state_of(home, sid) == "ready":

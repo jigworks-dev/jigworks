@@ -66,7 +66,7 @@ def boot(t):
 @phase
 def wait_for_something(t):
     Path(os.environ["NETCUT_MARK"]).touch()  # the harness cuts the network now
-    t.dut.console.expect("never printed", timeout="25s")
+    t.dut.console.expect("never printed", timeout=os.environ.get("NETCUT_EXPECT", "25s"))
 
 
 test = test("netcut", phases=[boot, wait_for_something])
@@ -226,6 +226,45 @@ def test_network_cut_mid_test_is_broken_never_failed(
             time.sleep(0.1)
         assert not lb.agent.leases
         assert FakeBoard("nrf-a").read()["powered"] is False
+
+
+def test_a_network_blip_shorter_than_lost_s_is_broken_never_failed(
+    project, home, local_lab, tmp_path, short_lost, monkeypatch
+):
+    # The Orange Pi drill: the cable is out for a few seconds, the lease survives, but an expect
+    # with a short timeout runs out while the console is held up. That is the network's fault.
+    add_netcut_test(project)
+    mark = tmp_path / "netcut.mark"
+    monkeypatch.setenv("NETCUT_MARK", str(mark))
+    monkeypatch.setenv("NETCUT_EXPECT", "1s")
+    with loopback_agent(local_lab, tmp_path / "lb", lost_s=LOST, faults=True) as lb:
+        assert lb.net is not None
+
+        def blip() -> None:
+            while not mark.exists():
+                time.sleep(0.05)
+            lb.net.set("blackhole")
+            time.sleep(LOST * 0.6)  # back before either side gives up
+            lb.net.set("ok")
+
+        threading.Thread(target=blip, daemon=True).start()
+        _, recs, _ = run_hw(project, home, lb.inventory, station="nrf-a", tests=["netcut"])
+        hw = next(r for r in recs if r.test_id.endswith("/netcut"))
+        assert hw.status == "broken", (hw.status, hw.diagnoses)
+        assert any(d.code == "agent_unreachable" and d.kind == "station" for d in hw.diagnoses)
+
+
+def test_a_quiet_board_on_a_healthy_link_is_not_blamed_on_the_network(
+    project, home, local_lab, tmp_path, monkeypatch
+):
+    add_netcut_test(project)
+    monkeypatch.setenv("NETCUT_MARK", str(tmp_path / "netcut.mark"))
+    monkeypatch.setenv("NETCUT_EXPECT", "1s")
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        _, recs, _ = run_hw(project, home, lb.inventory, station="nrf-a", tests=["netcut"])
+        hw = next(r for r in recs if r.test_id.endswith("/netcut"))
+        # (a silent console is a station problem of its own: console_went_silent)
+        assert hw.diagnoses and not any(d.code == "agent_unreachable" for d in hw.diagnoses)
 
 
 def test_agent_down_before_the_lease_is_a_station_diagnosis(
