@@ -284,3 +284,93 @@ def test_sizes_compare_with_the_size_gates_baseline(tmp_path):
     plain = a_run(run_id="r_01X", baseline_run="r_01BRANCH", gates=[])
     base = read_baseline(tree, plain)
     assert base is not None and base.run_id == "r_01BRANCH"
+
+
+# ------------------------------------------------------------------ trust (M4)
+def test_pull_info_and_write_access_per_forge():
+    from jigworks.adapters.forge import Comment, Gitea, GitLab
+
+    gl = GitLab(
+        "https://gitlab.example/api/v4",
+        "grp/fw",
+        "tok",
+        Replay()
+        .on(
+            "GET",
+            r"/projects/grp%2Ffw/merge_requests/3$",
+            200,
+            {
+                "iid": 3,
+                "state": "opened",
+                "author": {"username": "eve", "id": 9},
+                "source_project_id": 2,
+                "target_project_id": 1,
+                "target_branch": "main",
+                "sha": "abc",
+            },
+        )
+        .on("GET", r"/members/all/9$", 200, {"access_level": 20})  # Reporter
+        .on("GET", r"/members/all/5$", 200, {"access_level": 30}),  # Developer
+    )
+    info = gl.pull(3)
+    assert (info.author, info.from_fork, info.base_ref, info.open) == ("eve", True, "main", True)
+    assert gl.can_write("eve", 9) is False and gl.can_write("dev", 5) is True
+    assert gl.can_write("ghost", 77) is False  # 404: not a member
+
+    gt = Gitea(
+        "https://codeberg.org/api/v1",
+        "acme/fw",
+        "tok",
+        Replay()
+        .on("GET", r"/collaborators/owner/permission$", 200, {"permission": "owner"})
+        .on("GET", r"/collaborators/r/permission$", 200, {"permission": "read"})
+        .on(
+            "GET",
+            r"/issues/4/comments\?limit=50&page=1",
+            200,
+            [{"id": 1, "user": {"login": "owner", "id": 1}, "body": "/jigworks approve abcdef1"}],
+        ),
+    )
+    assert gt.can_write("owner") and not gt.can_write("r") and not gt.can_write("nobody")
+    from jigworks.adapters.forge import PullRequest
+
+    assert gt.comments(PullRequest(4)) == [Comment(1, "owner", 1, "/jigworks approve abcdef1")]
+
+
+def test_approve_commands_name_the_commit():
+    from jigworks.adapters.forge import Comment
+    from jigworks.triggers.trust import approve_commands
+
+    sha = "abcdef1234567890"
+    cs = [
+        Comment(1, "a", 1, "/jigworks approve"),  # no commit: ignored
+        Comment(2, "a", 1, "/jigworks approve abcdef0"),  # another commit
+        Comment(3, "a", 1, "please `/jigworks approve abcdef1`"),  # not at line start
+        Comment(4, "a", 1, "looks good\n/jigworks approve ABCDEF12"),
+        Comment(5, "a", 1, "/jigworks  approve  abcdef1234567890"),
+    ]
+    assert [c.id for c in approve_commands(cs, sha)] == [4, 5]
+
+    # Jigworks' own comment (awaiting approval) never approves, however it's formatted.
+    run = RunRecord(
+        run_id="r_1",
+        project="fw",
+        event="pr",
+        commit=sha,
+        outcome="awaiting_approval",
+        jobs=[
+            JobSummary(
+                job_id="j",
+                key="k",
+                kind="test",
+                test_id="t",
+                variant="hw",
+                status="skipped",
+                reason="pending_approval",
+            )
+        ],
+    )
+    body = comment(run)
+    assert "/jigworks approve abcdef1234" in body
+    own = Comment(6, "bot", 1, body.replace("> `", "").replace("`", ""))
+    assert approve_commands([own], sha) == []

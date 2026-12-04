@@ -34,6 +34,11 @@
     "Device": {
       "additionalProperties": false,
       "properties": {
+        "allow_protection_writes": {
+          "default": false,
+          "title": "Allow Protection Writes",
+          "type": "boolean"
+        },
         "console": {
           "anyOf": [
             {

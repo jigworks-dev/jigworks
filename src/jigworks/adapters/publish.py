@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from jigworks.adapters import chat
-from jigworks.adapters.forge import Forge, State, forge_for
+from jigworks.adapters.forge import Forge, PullRequest, State, forge_for
 from jigworks.adapters.http import Http
 from jigworks.api.webhooks import norm_url
 from jigworks.home import Config, Home, RepoConfig
@@ -33,6 +33,7 @@ RUN_STATE: dict[str, State] = {
     "passed": "success",
     "failed": "failure",
     "incomplete": "pending",
+    "awaiting_approval": "pending",
     "error": "error",
     "running": "pending",
     "queued": "pending",
@@ -90,6 +91,13 @@ def statuses(run: RunRecord, gate_ids: list[str] | None = None) -> list[Status]:
         top = Status(ctx, "success", _override_text(run))
     elif run.outcome == "incomplete":
         top = Status(ctx, "pending", f"incomplete (lab failure, re-run needed): {summary}")
+    elif run.outcome == "awaiting_approval":
+        held = sum(1 for j in run.jobs if j.reason == "pending_approval")
+        top = Status(
+            ctx,
+            "pending",
+            f"{held} job{'s' * (held != 1)} wait for approval: /jigworks approve {(run.commit or '')[:10]}",
+        )
     elif run.outcome == "error":
         top = Status(ctx, "error", run.message or "the run could not start")
     else:
@@ -133,8 +141,24 @@ def comment(
             if p
         ),
     ]
+    if run.approval:
+        lines += ["", f"Approved by {run.approval.get('by', '?')} for this commit."]
     if run.override:
         lines += ["", f"> {_cell(_override_text(run, 'Overridden'))}"]
+    elif run.outcome == "awaiting_approval":
+        held = [S.job_label(j) for j in run.jobs if j.reason == "pending_approval"]
+        sha = (run.commit or "")[:10]
+        lines += [
+            "",
+            f"> **Waiting for approval.** This PR comes from a fork, so its code is untrusted: "
+            f"{len(held)} job{'s' * (len(held) != 1)} ({_cell(', '.join(held[:6]))}"
+            f"{' …' if len(held) > 6 else ''}) will run once a maintainer has reviewed this commit "
+            f"and approves it by commenting:",
+            ">",
+            f"> `/jigworks approve {sha}`",
+            ">",
+            f"> or running `jigworks approve {sha}` on the lab. A new push needs a new approval.",
+        ]
     elif run.outcome == "incomplete":
         lines += [
             "",
@@ -273,7 +297,11 @@ class Publisher:
                         url,
                     )
             if repo.forge.pr_comment:
-                pr = self._try("PR lookup", forge.pull_request_for, run.commit)
+                pr = (
+                    PullRequest(run.pr)
+                    if run.pr is not None
+                    else self._try("PR lookup", forge.pull_request_for, run.commit)
+                )
                 if pr is not None:
                     links = S.TriageStore(self.home.triage).load()
                     body = comment(run, ResultsTree(self.home.results), links, url)

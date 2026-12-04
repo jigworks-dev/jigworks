@@ -15,7 +15,11 @@ Status = Literal["passed", "failed", "broken", "skipped"]
 PhaseResult = Literal["continue", "stop", "repeat", "skip", "fail", "error"]
 Outcome = Literal["pass", "fail", "unset"]
 DiagnosisKind = Literal["station", "code", "test", "info"]
-RunOutcome = Literal["passed", "failed", "incomplete", "running", "queued", "error"]
+# awaiting_approval: an untrusted run (a fork PR) whose jobs wait for a maintainer (D17)
+RunOutcome = Literal[
+    "passed", "failed", "incomplete", "awaiting_approval", "running", "queued", "error"
+]
+Trust = Literal["trusted", "untrusted", "approved"]
 GateResult = Literal["passed", "failed", "unknown"]
 
 
@@ -176,7 +180,13 @@ class RunRecord(_Model):
     commit: str | None = None
     ref: str | None = None
     event: str
-    trigger: Literal["manual", "poller", "hook", "api", "schedule"] = "manual"
+    trigger: Literal["manual", "poller", "hook", "api", "schedule", "approval"] = "manual"
+    # trusted: the repo's own branches, or a PR by someone with write access; untrusted: a PR
+    # from a fork; approved: an untrusted commit a maintainer approved (jigworks approve).
+    trust: Trust = "trusted"
+    pr: int | None = None
+    author: str | None = None  # the PR's author, for PR runs
+    approval: dict[str, str] | None = None  # {by, at} for approved runs
     requested_by: str | None = None  # the API token's name for runs started over TCP
     priority: str = "interactive"
     plan_hash: str = ""

@@ -251,6 +251,33 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "approval": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Approval"
+    },
+    "author": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Author"
+    },
     "baseline_run": {
       "anyOf": [
         {
@@ -323,6 +350,7 @@
         "passed",
         "failed",
         "incomplete",
+        "awaiting_approval",
         "running",
         "queued",
         "error"
@@ -349,6 +377,18 @@
       "default": "",
       "title": "Plan Hash",
       "type": "string"
+    },
+    "pr": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pr"
     },
     "priority": {
       "default": "interactive",
@@ -424,9 +464,20 @@
         "poller",
         "hook",
         "api",
-        "schedule"
+        "schedule",
+        "approval"
       ],
       "title": "Trigger",
+      "type": "string"
+    },
+    "trust": {
+      "default": "trusted",
+      "enum": [
+        "trusted",
+        "untrusted",
+        "approved"
+      ],
+      "title": "Trust",
       "type": "string"
     }
   },

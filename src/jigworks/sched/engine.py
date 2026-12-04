@@ -32,7 +32,14 @@ from jigworks.plan.compile import (
 )
 from jigworks.plan.loader import LoadedPlan, load_plan
 from jigworks.plan.models import Plan
-from jigworks.records.models import DiagnosisRecord, JobSummary, Provenance, RunRecord, TestRecord
+from jigworks.records.models import (
+    DiagnosisRecord,
+    JobSummary,
+    Provenance,
+    RunRecord,
+    TestRecord,
+    Trust,
+)
 from jigworks.records.writer import ResultsTree
 from jigworks.runners.spec import AttemptSpec
 from jigworks.sched.executor import run_attempt
@@ -40,6 +47,7 @@ from jigworks.sched.health import HealthKeeper
 from jigworks.sched.matcher import Candidate, choose, could_match
 from jigworks.sched.stations import StationBook
 from jigworks.station.inventory import Inventory
+from jigworks.util.env import run_env
 from jigworks.util.ids import new_id
 from jigworks.util.timefmt import iso
 
@@ -77,6 +85,11 @@ class RunRequest:
     commit: str | None = None
     run_id: str | None = None
     requested_by: str | None = None
+    trust: Trust = "trusted"
+    pr: int | None = None
+    author: str | None = None
+    approval: dict[str, str] | None = None
+    baseline_run: str | None = None  # PR runs: the base branch's latest run
 
 
 @dataclass
@@ -230,6 +243,11 @@ class Engine:
             priority=req.priority,
             plan_hash=lp.plan_hash,
             outcome="queued",
+            trust=req.trust,
+            pr=req.pr,
+            author=req.author,
+            approval=req.approval,
+            baseline_run=req.baseline_run,
         )
         jobs: dict[str, JobState] = {}
         for job in graph.topo_order():
@@ -303,6 +321,7 @@ class Engine:
             target=self._publish, args=(p,), kwargs={"started": True}, daemon=True
         )
         self._start_publish.start()
+        self._hold_untrusted(p)
         slots = {
             "build": max(1, self.config.workers.build),
             "host": max(1, self.config.workers.host),
@@ -368,6 +387,27 @@ class Engine:
             t.join(timeout=5)
         self._complete(p)
         return run
+
+    def _hold_untrusted(self, p: PreparedRun) -> None:
+        """Untrusted runs (D17): hardware jobs wait for approval; in ``trust.untrusted: wait``
+        mode every job does. Twister hardware variants flash with Twister's own tooling, past the
+        guardrails, so they only run for trusted code (not even approved fork commits)."""
+        trust = p.request.trust
+        if trust == "trusted":
+            return
+        hold_all = trust == "untrusted" and self.config.trust.untrusted == "wait"
+        with self._cv:
+            for js in p.jobs.values():
+                j = js.job
+                hardware = j.kind == "test" and j.variant_kind == "hardware"
+                if hardware and j.runner == "twister":
+                    self._finish(p, js, "skipped", reason="trusted_only")
+                elif trust == "untrusted" and (hold_all or hardware):
+                    self._finish(p, js, "skipped", reason="pending_approval")
+
+    def env(self, p: PreparedRun) -> dict[str, str]:
+        """The base environment for this run's builds and tests (util/env.py)."""
+        return run_env(self.config, trusted=p.request.trust == "trusted")
 
     def _blocked(self, p: PreparedRun, js: JobState) -> str | None:
         """None if runnable, 'wait' if inputs pending, else a skip reason."""
@@ -537,6 +577,7 @@ class Engine:
                 **{f"tool.{k}": v for k, v in p.provenance.tools.items()},
             },
             timeout_s=js.job.timeout_s,
+            base_env=self.env(p),
         )
         record = run_build(ctx, build, js.job.target)
         self.results.write_record(record)
@@ -666,6 +707,7 @@ class Engine:
                 self.results,
                 station=station,
                 env=env,
+                base_env=self.env(p),
                 heartbeat=heartbeat,
                 cancelled=self._cancel,
             )

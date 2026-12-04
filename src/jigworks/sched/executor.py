@@ -67,6 +67,7 @@ def run_attempt(
     *,
     station: Station | None = None,
     env: dict[str, str] | None = None,
+    base_env: dict[str, str] | None = None,
     heartbeat: Callable[[], bool] | None = None,
     heartbeat_every: float = 15.0,
     on_start: Callable[[subprocess.Popen[bytes]], None] | None = None,
@@ -84,7 +85,7 @@ def run_attempt(
     record_path = attempt_dir / "record.json"
     record_path.unlink(missing_ok=True)
 
-    child_env = {**os.environ, **(env or {})}
+    child_env = {**(os.environ if base_env is None else base_env), **(env or {})}
     src = str(Path(__file__).resolve().parents[2])
     child_env["PYTHONPATH"] = src + (
         os.pathsep + child_env["PYTHONPATH"] if child_env.get("PYTHONPATH") else ""

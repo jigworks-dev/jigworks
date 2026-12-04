@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import logging
 import os
+import re
 import threading
 import time
 import traceback
@@ -33,6 +34,10 @@ log = logging.getLogger("jigworks.daemon")
 
 
 class WriterBusy(Exception):
+    pass
+
+
+class ApprovalError(Exception):
     pass
 
 
@@ -109,6 +114,7 @@ def request_to_json(req: RunRequest, **extra: Any) -> dict[str, Any]:
         "ref": req.ref,
         "commit": req.commit,
         "requested_by": req.requested_by,
+        # No trust fields: clients never choose a run's trust; the daemon sets it (D17).
         **extra,
     }
 
@@ -125,6 +131,11 @@ def request_from_json(d: dict[str, Any], plan_root: Path) -> RunRequest:
         ref=d.get("ref"),
         commit=d.get("commit"),
         requested_by=d.get("requested_by"),
+        trust=d.get("trust") or "trusted",
+        pr=d.get("pr"),
+        author=d.get("author"),
+        approval=d.get("approval"),
+        baseline_run=d.get("baseline_run"),
     )
 
 
@@ -156,6 +167,7 @@ class Daemon:
         self._next_poll: dict[str, float] = {}
         self.schedule_tick_s = 20.0
         self.publish_http: Any = None  # tests replay recorded forge/chat responses here
+        self._approve_lock = threading.Lock()
         self._threads: list[threading.Thread] = []
 
     # ------------------------------------------------------------------ lifecycle
@@ -234,6 +246,9 @@ class Daemon:
                 requested_by=body.get("requested_by"),
                 priority=priority,
                 outcome="queued",
+                trust=body.get("trust") or "trusted",
+                pr=body.get("pr"),
+                author=body.get("author"),
             )
         )
         with self._lock:
@@ -301,9 +316,17 @@ class Daemon:
         mirror: Mirror | None = None
         try:
             if body.get("repo") and not body.get("plan_root"):
-                mirror = Mirror(self.home.work / "repos", body["repo"]).fetch()
+                mirror = Mirror(self.home.work / "repos", body["repo"]).fetch(
+                    pull_requests=body.get("pr") is not None
+                )
                 sha = body.get("commit") or mirror.resolve(body.get("ref") or "HEAD")
                 body["commit"] = sha
+                if (body.get("trust") or "trusted") == "trusted" and not mirror.on_branch_or_tag(
+                    sha
+                ):
+                    # Only a PR head (or unknown): a submit token mustn't make fork code trusted.
+                    log.warning("run %s: %s is on no branch or tag: untrusted", run_id, sha[:10])
+                    body["trust"] = "untrusted"
                 checkout = mirror.checkout(sha, self.home.work / "checkouts" / run_id)
                 plan_root = checkout
             else:
@@ -379,6 +402,117 @@ class Daemon:
 
         return Publisher(self.home, self.config, self.publish_http)
 
+    # ------------------------------------------------------------------ trust (D17)
+    def approve(self, commit: str, *, by: str, via: str = "cli") -> dict[str, Any]:
+        """Approve an untrusted commit: re-run it as ``approved`` (hardware jobs included)."""
+        from jigworks.triggers.trust import ApprovalStore
+
+        assert self.index is not None
+        commit = commit.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+            raise ApprovalError("give a commit SHA (at least 7 hex digits)")
+        with self._approve_lock:
+            rows = self.index.awaiting_approval(commit)
+            if not rows:
+                raise ApprovalError(f"no run is waiting for approval of commit {commit}")
+            if len({r["commit"] for r in rows}) > 1:
+                raise ApprovalError(f"{commit} matches several commits; give more digits")
+            tree = ResultsTree(self.home.results)
+            run = tree.read_run(rows[0]["id"])
+            assert run.commit is not None and run.repo is not None
+            store = ApprovalStore(self.home.approvals)
+            done = store.get(run.repo, run.commit)
+            if done is not None:
+                raise ApprovalError(
+                    f"{run.commit[:10]} was already approved by {done['by']} ({done['at']})"
+                )
+            entry = store.add(run.repo, run.commit, by=by, via=via, pr=run.pr)
+            rid = self.submit(
+                {
+                    "repo": run.repo,
+                    "ref": run.ref,
+                    "commit": run.commit,
+                    "event": run.event,
+                    "trigger": "approval",
+                    "priority": "pr",
+                    "trust": "approved",
+                    "pr": run.pr,
+                    "author": run.author,
+                    "approval": {"by": by, "at": entry["at"]},
+                    "baseline_run": run.baseline_run,
+                    "project": run.project,
+                }
+            )
+            for row in rows:  # the runs that waited now point at the approved one
+                waited = tree.read_run(row["id"])
+                waited.message = f"approved by {by}: continued in run {rid}"
+                tree.write_run(waited)
+        log.info("commit %s approved by %s (%s) -> run %s", run.commit[:10], by, via, rid)
+        return {"run_id": rid, "commit": run.commit, "approved_runs": [r["id"] for r in rows]}
+
+    def _pr_body(self, repo: Any, t: Any) -> dict[str, Any] | None:
+        """Trust and baseline for a PR head the poller found; None: don't run it."""
+        from jigworks.adapters.forge import ForgeError, forge_for
+        from jigworks.triggers.trust import ApprovalStore, decide_pr
+
+        assert self.index is not None
+        forge = None
+        if repo.forge is not None:
+            try:
+                forge = forge_for(repo, self.publish_http)
+            except ForgeError as e:
+                log.warning("%s: %s", repo.url, e)
+        d = decide_pr(forge, t.pr, t.sha, t.base_branches)
+        if not d.run:
+            log.info("PR %s@%s not run: %s", t.pr, t.sha[:10], d.why)
+            return None
+        body: dict[str, Any] = {"trust": d.trust, "pr": t.pr, "author": d.author}
+        if d.trust == "untrusted":
+            approved = ApprovalStore(self.home.approvals).get(repo.url, t.sha)
+            if approved is not None:
+                body["trust"] = "approved"
+                body["approval"] = {"by": approved["by"], "at": approved["at"]}
+        if d.base_ref and t.project:
+            rows = self.index.find_runs(project=t.project, ref=d.base_ref)
+            if rows:
+                body["baseline_run"] = rows[0]["id"]
+        log.info("PR %s@%s: %s (%s)", t.pr, t.sha[:10], body["trust"], d.why)
+        return body
+
+    def _scan_approvals(self, repo: Any) -> None:
+        """``/jigworks approve <sha>`` comments by maintainers on PRs that wait for approval."""
+        from jigworks.adapters.forge import PullRequest, forge_for
+        from jigworks.api.webhooks import norm_url
+        from jigworks.triggers.trust import ApprovalStore, approver
+
+        assert self.index is not None
+        rows = [
+            r
+            for r in self.index.awaiting_approval()
+            if r["repo"] and norm_url(r["repo"]) == norm_url(repo.url)
+        ]
+        if not rows:
+            return
+        forge = forge_for(repo, self.publish_http)
+        if forge is None:
+            return
+        store = ApprovalStore(self.home.approvals)
+        tree = ResultsTree(self.home.results)
+        checked: set[str] = set()
+        for row in rows:
+            run = tree.read_run(row["id"])
+            if run.pr is None or not run.commit or run.commit in checked:
+                continue
+            checked.add(run.commit)
+            if store.get(repo.url, run.commit) is not None:
+                continue
+            c = approver(forge, forge.comments(PullRequest(run.pr)), run.commit)
+            if c is not None:
+                try:
+                    self.approve(run.commit, by=c.author, via=f"PR comment {c.id}")
+                except ApprovalError as e:
+                    log.info("approval comment %s: %s", c.id, e)
+
     def _lease_sweeper(self) -> None:
         assert self.index is not None
         while not self.stop_event.wait(5):
@@ -450,17 +584,27 @@ class Daemon:
                     log.error("poll %s crashed: %s", repo.url, traceback.format_exc())
                     continue
                 for t in triggers:
-                    rid = self.submit(
-                        {
-                            "repo": t.repo,
-                            "ref": t.ref,
-                            "commit": t.sha,
-                            "event": t.event,
-                            "trigger": "poller",
-                            "priority": t.priority,
-                        }
-                    )
+                    body: dict[str, Any] = {
+                        "repo": t.repo,
+                        "ref": t.ref,
+                        "commit": t.sha,
+                        "event": t.event,
+                        "trigger": "poller",
+                        "priority": t.priority,
+                        "project": t.project,
+                    }
+                    if t.pr is not None:
+                        extra = self._pr_body(repo, t)
+                        if extra is None:
+                            continue
+                        body.update(extra)
+                    rid = self.submit(body)
                     log.info("%s %s@%s -> run %s (%s)", t.event, t.ref, t.sha[:10], rid, t.priority)
+                if repo.pull_requests and repo.forge is not None:
+                    try:
+                        self._scan_approvals(repo)
+                    except Exception:
+                        log.error("approvals %s: %s", repo.url, traceback.format_exc())
 
     # ------------------------------------------------------------------ HTTP API
     def _start_server(self) -> None:

@@ -121,3 +121,32 @@ def triage_list(home: HomeOpt = None, json_out: JsonOpt = False) -> None:
         return
     for k, v in sorted(links.items()):
         typer.echo(f"{k:<28} {v['url']}  {v.get('note', '')}")
+
+
+@app.command("approve")
+def approve(
+    commit: Annotated[str, typer.Argument(help="The commit to approve (7+ hex digits).")],
+    home: HomeOpt = None,
+    json_out: JsonOpt = False,
+) -> None:
+    """Approve an untrusted commit (a fork PR's head): re-run it with its hardware jobs.
+
+    Review the commit first: approved code runs on your boards. Approval is for this commit
+    only; a new push to the PR needs a new approval. Needs the daemon.
+    """
+    from jigworks.sched.client import DaemonClient, DaemonError
+
+    h = Home.resolve(home).ensure()
+    client = DaemonClient(h)
+    if not client.alive():
+        typer.echo("the daemon isn't running: approvals start runs, so start it first", err=True)
+        raise typer.Exit(2)
+    try:
+        res = client.post("/approvals", {"commit": commit, "by": getpass.getuser()})
+    except DaemonError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    if json_out:
+        emit_json("approve", res)
+        return
+    typer.echo(f"approved {res['commit'][:10]}: run {res['run_id']} queued")

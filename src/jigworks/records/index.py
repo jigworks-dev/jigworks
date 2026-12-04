@@ -433,6 +433,14 @@ class Index:
             r = c.execute(select(job_t).where(job_t.c.id == job_id)).first()
             return dict(r._mapping) if r else None
 
+    def awaiting_approval(self, commit_prefix: str | None = None) -> list[dict[str, Any]]:
+        """Runs whose jobs wait for a maintainer's approval (newest first)."""
+        q = select(run_t).where(run_t.c.outcome == "awaiting_approval")
+        if commit_prefix:
+            q = q.where(run_t.c.commit.like(f"{commit_prefix.lower()}%"))
+        with self.engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(q.order_by(run_t.c.id.desc()))]
+
     def find_runs(
         self,
         *,

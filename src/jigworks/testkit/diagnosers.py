@@ -29,6 +29,8 @@ STATION_CODES: dict[str, tuple[str, str]] = {
     "bad_config": ("bad_config", "test"),
     "not_supported": ("unsupported_driver_call", "test"),
     "no_console": ("no_console", "test"),
+    # The image would lock the part (station/guard.py): the code asked for it.
+    "guardrail_refused": ("guardrail_refused", "code"),
 }
 
 

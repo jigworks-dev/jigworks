@@ -86,6 +86,11 @@ class HookResult(BaseModel):
     reason: str | None = None
 
 
+class ApproveRequest(BaseModel):
+    commit: str = Field(min_length=7, max_length=40, description="SHA (or a 7+ digit prefix)")
+    by: str | None = None  # Unix socket only; over TCP it's the token's name
+
+
 class OverrideRequest(BaseModel):
     """Publish a lab-blocked run as success. Refused unless every non-passing job has only
     station diagnoses."""
@@ -302,6 +307,19 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
         except OverrideRefused as e:
             raise HTTPException(409, "override refused: " + "; ".join(e.reasons)) from e
         return run.model_dump()
+
+    @app.post("/approvals")
+    def approve(body: ApproveRequest, token: TokenEntry | None = lab_scope) -> dict[str, Any]:
+        """Approve an untrusted commit (a fork PR head): its hardware jobs run (D17)."""
+        import getpass
+
+        from jigworks.sched.daemon import ApprovalError
+
+        by = (token.name if token else "?") if tcp else (body.by or getpass.getuser())
+        try:
+            return daemon.approve(body.commit, by=by, via="api" if tcp else "cli")
+        except ApprovalError as e:
+            raise HTTPException(409, str(e)) from e
 
     @app.post("/shutdown", status_code=202, response_model=Ok)
     def shutdown(_: TokenEntry | None = admin_scope) -> Ok:

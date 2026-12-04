@@ -262,6 +262,11 @@
           "default": "60s",
           "title": "Poll Interval"
         },
+        "pull_requests": {
+          "default": false,
+          "title": "Pull Requests",
+          "type": "boolean"
+        },
         "url": {
           "title": "Url",
           "type": "string"
@@ -324,6 +329,30 @@
         }
       },
       "title": "ReportConfig",
+      "type": "object"
+    },
+    "TrustConfig": {
+      "additionalProperties": false,
+      "description": "What untrusted code (PRs from forks, by authors without write access) may do (D17).",
+      "properties": {
+        "env_allow": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Env Allow",
+          "type": "array"
+        },
+        "untrusted": {
+          "default": "wait",
+          "enum": [
+            "wait",
+            "build"
+          ],
+          "title": "Untrusted",
+          "type": "string"
+        }
+      },
+      "title": "TrustConfig",
       "type": "object"
     },
     "WorkerConfig": {
@@ -401,6 +430,9 @@
       "default": "1",
       "title": "Schema Version",
       "type": "string"
+    },
+    "trust": {
+      "$ref": "#/$defs/TrustConfig"
     },
     "workers": {
       "$ref": "#/$defs/WorkerConfig"

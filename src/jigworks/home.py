@@ -42,6 +42,9 @@ class RepoConfig(BaseModel):
     # it from the environment. A verified push webhook makes the daemon poll the repo now.
     webhook_secret: str | None = None
     forge: ForgeConfig | None = None
+    # Poll pull/merge request heads too (refs/pull/*/head, refs/merge-requests/*/head). PRs from
+    # forks are untrusted until approved (decision D17); the plan needs an ``events.pr``.
+    pull_requests: bool = False
 
     def secret(self) -> str | None:
         return resolve_secret(self.webhook_secret)
@@ -104,6 +107,18 @@ class ReportConfig(BaseModel):
     url: str | None = None
 
 
+class TrustConfig(BaseModel):
+    """What untrusted code (PRs from forks, by authors without write access) may do (D17)."""
+
+    model_config = ConfigDict(extra="forbid")
+    # Before approval: "wait" runs nothing; "build" runs builds, host and emulated tests on this
+    # machine (as the daemon's user: only on a bench host with nothing else to lose).
+    # Hardware jobs always wait for approval.
+    untrusted: Literal["wait", "build"] = "wait"
+    # Extra environment variables untrusted runs keep (util/env.py has the defaults).
+    env_allow: list[str] = Field(default_factory=list)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["1"] = "1"
@@ -115,6 +130,7 @@ class Config(BaseModel):
     report: ReportConfig = Field(default_factory=ReportConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
     notify: list[NotifyConfig] = Field(default_factory=list)
+    trust: TrustConfig = Field(default_factory=TrustConfig)
     build_cache_size: int = 20
 
 
@@ -168,6 +184,10 @@ class Home:
     @property
     def triage(self) -> Path:
         return self.root / "triage.json"
+
+    @property
+    def approvals(self) -> Path:
+        return self.root / "approvals.json"
 
     @property
     def index_location(self) -> Path | str:

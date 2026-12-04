@@ -30,6 +30,31 @@ class PullRequest:
     url: str | None = None
 
 
+@dataclass
+class PullInfo:
+    """What trust decisions need about a PR (decision D17)."""
+
+    number: int
+    author: str
+    author_id: int | None
+    from_fork: bool  # the head branch lives in another repository
+    base_ref: str
+    head_sha: str
+    open: bool
+    url: str | None = None
+
+
+@dataclass
+class Comment:
+    id: int
+    author: str
+    author_id: int | None
+    body: str
+
+
+WRITE_PERMISSIONS = {"admin", "maintain", "write", "owner"}
+
+
 class Forge:
     kind = ""
     per_page = 100
@@ -58,20 +83,38 @@ class Forge:
 
     _edit_method = "PATCH"
 
+    def pull(self, number: int) -> PullInfo:
+        raise NotImplementedError
+
+    def can_write(self, user: str, user_id: int | None = None) -> bool:
+        """True if ``user`` may push to the repository (a maintainer, for approvals)."""
+        raise NotImplementedError
+
+    def _comment_of(self, c: dict[str, Any]) -> Comment:
+        u = c.get("user") or {}
+        return Comment(int(c["id"]), u.get("login") or "", u.get("id"), c.get("body") or "")
+
     # -- shared
     def _call(self, method: str, path: str, body: Any = None) -> Any:
         return call(self.http, method, f"{self.api}{path}", self.headers(), body)
 
-    def find_comment(self, pr: PullRequest, marker: str) -> int | None:
+    def _comment_pages(self, pr: PullRequest) -> Any:
         path = self._comments_path(pr)
+        sep = "&" if "?" in path else "?"
         for page in range(1, PAGE_LIMIT + 1):
-            sep = "&" if "?" in path else "?"
             items = self._call("GET", f"{path}{sep}per_page={self.per_page}&page={page}") or []
+            yield items
+            if len(items) < self.per_page:
+                return
+
+    def comments(self, pr: PullRequest) -> list[Comment]:
+        return [self._comment_of(c) for items in self._comment_pages(pr) for c in items]
+
+    def find_comment(self, pr: PullRequest, marker: str) -> int | None:
+        for items in self._comment_pages(pr):
             for c in items:
                 if marker in (c.get("body") or ""):
                     return int(c["id"])
-            if len(items) < self.per_page:
-                return None
         return None
 
     def upsert_comment(
@@ -123,6 +166,36 @@ class GitHub(Forge):
     def _comments_path(self, pr: PullRequest) -> str:
         return f"/repos/{self.project}/issues/{pr.number}/comments"
 
+    def pull(self, number: int) -> PullInfo:
+        p = self._call("GET", f"/repos/{self.project}/pulls/{number}")
+        head_repo = ((p.get("head") or {}).get("repo") or {}).get("full_name")
+        base_repo = ((p.get("base") or {}).get("repo") or {}).get("full_name")
+        user = p.get("user") or {}
+        return PullInfo(
+            number=int(p["number"]),
+            author=user.get("login") or "",
+            author_id=user.get("id"),
+            # a deleted fork has no head repo: treat it as a fork
+            from_fork=head_repo is None or head_repo != base_repo,
+            base_ref=(p.get("base") or {}).get("ref") or "",
+            head_sha=(p.get("head") or {}).get("sha") or "",
+            open=p.get("state") == "open",
+            url=p.get("html_url"),
+        )
+
+    def can_write(self, user: str, user_id: int | None = None) -> bool:
+        if not user:
+            return False
+        try:
+            r = self._call(
+                "GET", f"/repos/{self.project}/collaborators/{quote(user, safe='')}/permission"
+            )
+        except HttpError as e:
+            if e.status in (403, 404):  # not a collaborator
+                return False
+            raise
+        return (r or {}).get("permission") in WRITE_PERMISSIONS
+
     def _comment_path(self, pr: PullRequest, comment_id: int) -> str:
         return f"/repos/{self.project}/issues/comments/{comment_id}"
 
@@ -147,16 +220,13 @@ class Gitea(GitHub):
             return None
         return PullRequest(int(p["number"]), p.get("html_url"))
 
-    def find_comment(self, pr: PullRequest, marker: str) -> int | None:
+    def _comment_pages(self, pr: PullRequest) -> Any:
         path = self._comments_path(pr)
         for page in range(1, PAGE_LIMIT + 1):
             items = self._call("GET", f"{path}?limit={self.per_page}&page={page}") or []
-            for c in items:
-                if marker in (c.get("body") or ""):
-                    return int(c["id"])
+            yield items
             if len(items) < self.per_page:
-                return None
-        return None
+                return
 
 
 class GitLab(Forge):
@@ -197,6 +267,35 @@ class GitLab(Forge):
 
     def _comments_path(self, pr: PullRequest) -> str:
         return f"/projects/{self.pid}/merge_requests/{pr.number}/notes"
+
+    def _comment_of(self, c: dict[str, Any]) -> Comment:
+        u = c.get("author") or {}
+        return Comment(int(c["id"]), u.get("username") or "", u.get("id"), c.get("body") or "")
+
+    def pull(self, number: int) -> PullInfo:
+        m = self._call("GET", f"/projects/{self.pid}/merge_requests/{number}")
+        user = m.get("author") or {}
+        return PullInfo(
+            number=int(m["iid"]),
+            author=user.get("username") or "",
+            author_id=user.get("id"),
+            from_fork=m.get("source_project_id") != m.get("target_project_id"),
+            base_ref=m.get("target_branch") or "",
+            head_sha=m.get("sha") or "",
+            open=m.get("state") == "opened",
+            url=m.get("web_url"),
+        )
+
+    def can_write(self, user: str, user_id: int | None = None) -> bool:
+        if user_id is None:
+            return False
+        try:
+            m = self._call("GET", f"/projects/{self.pid}/members/all/{int(user_id)}")
+        except HttpError as e:
+            if e.status in (403, 404):
+                return False
+            raise
+        return int((m or {}).get("access_level") or 0) >= 30  # Developer and up can push
 
     def _comment_path(self, pr: PullRequest, comment_id: int) -> str:
         return f"/projects/{self.pid}/merge_requests/{pr.number}/notes/{comment_id}"

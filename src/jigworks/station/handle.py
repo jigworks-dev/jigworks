@@ -99,8 +99,10 @@ class Node:
         flash_driver: Any,
         console: Console | None,
         actions: ActionLog,
+        allow_protection_writes: bool = False,
     ):
         self.role = role
+        self.allow_protection_writes = allow_protection_writes
         self.target = target
         self.labels = labels
         has_power = power is not None and getattr(power, "name", "none") != "none"
@@ -153,6 +155,9 @@ class Node:
                 console.resume()  # type: ignore[attr-defined]
 
     def flash(self, image: FlashImage) -> None:
+        from jigworks.station.guard import guard
+
+        guard(image, allow=self.allow_protection_writes, where=f"node {self.role!r}")
         if self._console is not None and self._console.is_open:
             self._console.mark()  # expect() after flashing only sees new output
         shared = self._console is not None and self._console.is_open and self._shares_port()
@@ -255,6 +260,7 @@ def open_station(
             flash_driver=make_flash(device.flash, device, actions),
             console=make_console(device.console, device, actions, log),
             actions=actions,
+            allow_protection_writes=device.allow_protection_writes,
         )
     handle = StationHandle(
         id=station.qualified_id,

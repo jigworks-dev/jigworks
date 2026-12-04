@@ -37,6 +37,7 @@ class BuildContext:
     attempt_dir: Path
     environment: dict[str, str]
     timeout_s: float
+    base_env: dict[str, str] | None = None  # util/env.run_env; None: this process's environment
 
 
 def build_command(build: Build, target: str, build_dir: Path, source: Path) -> list[str] | str:
@@ -107,7 +108,7 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
 
     cmd = build_command(build, target, tmp_dir, source)
     env = {
-        **os.environ,
+        **(os.environ if ctx.base_env is None else ctx.base_env),
         **ctx.plan.defaults.env,
         "JIGWORKS_TARGET": target,
         "JIGWORKS_BUILD_DIR": str(tmp_dir),

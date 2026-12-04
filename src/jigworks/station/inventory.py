@@ -61,6 +61,9 @@ class Device(_Model):
     console: DriverConfig | None = None
     power: DriverConfig | None = None
     gpio: DriverConfig | None = None
+    # Let images write debug-lock / option-byte / eFuse settings (station/guard.py). Only for
+    # boards the lab is willing to lose.
+    allow_protection_writes: bool = False
 
     @field_validator("labels", mode="before")
     @classmethod

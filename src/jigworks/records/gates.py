@@ -51,6 +51,10 @@ def find_baseline(index: Index | None, run: RunRecord, override: str | None = No
     return None
 
 
+# Jobs an untrusted run didn't run: they wait for approval, or never run for untrusted code.
+HELD_REASONS = ("pending_approval", "trusted_only")
+
+
 def _effective(js: JobState, jobs: dict[str, JobState]) -> str:
     """A job's status for gates: skipped jobs take the blame of what blocked them."""
     if js.status != "skipped":
@@ -61,7 +65,7 @@ def _effective(js: JobState, jobs: dict[str, JobState]) -> str:
         if "failed" in dep_statuses:
             return "failed"
         return "unknown"
-    if reason == "cancelled":
+    if reason in ("cancelled", *HELD_REASONS):
         return "unknown"
     return "passed"  # skipped by the test itself
 
@@ -240,6 +244,10 @@ def evaluate_gates(engine: Engine, p: PreparedRun) -> None:
         )
     run.gates = gates
     run.outcome = run_outcome(gates)  # type: ignore[assignment]
+    if run.outcome != "failed" and any(
+        js.summary.reason == "pending_approval" for js in p.jobs.values()
+    ):
+        run.outcome = "awaiting_approval"
     _annotate_novelty(engine, p, baseline)
 
 

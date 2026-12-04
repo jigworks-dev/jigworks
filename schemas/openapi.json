@@ -1,6 +1,33 @@
 {
   "components": {
     "schemas": {
+      "ApproveRequest": {
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "commit": {
+            "description": "SHA (or a 7+ digit prefix)",
+            "maxLength": 40,
+            "minLength": 7,
+            "title": "Commit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit"
+        ],
+        "title": "ApproveRequest",
+        "type": "object"
+      },
       "Bound": {
         "additionalProperties": false,
         "properties": {
@@ -723,6 +750,31 @@
       "RunRecord": {
         "additionalProperties": false,
         "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
           "baseline_run": {
             "anyOf": [
               {
@@ -791,6 +843,7 @@
               "passed",
               "failed",
               "incomplete",
+              "awaiting_approval",
               "running",
               "queued",
               "error"
@@ -816,6 +869,17 @@
             "default": "",
             "title": "Plan Hash",
             "type": "string"
+          },
+          "pr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr"
           },
           "priority": {
             "default": "interactive",
@@ -887,9 +951,20 @@
               "poller",
               "hook",
               "api",
-              "schedule"
+              "schedule",
+              "approval"
             ],
             "title": "Trigger",
+            "type": "string"
+          },
+          "trust": {
+            "default": "trusted",
+            "enum": [
+              "trusted",
+              "untrusted",
+              "approved"
+            ],
+            "title": "Trust",
             "type": "string"
           }
         },
@@ -1367,6 +1442,47 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/approvals": {
+      "post": {
+        "description": "Approve an untrusted commit (a fork PR head): its hardware jobs run (D17).",
+        "operationId": "approve_approvals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Approve Approvals Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve"
+      }
+    },
     "/hooks": {
       "post": {
         "operationId": "hooks_hooks_post",
