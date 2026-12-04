@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 
 from jigworks.station.drivers._flashcommon import ToolFlash
 from jigworks.station.drivers.base import ActionLog, DriverError, Exec, FlashImage, default_exec
@@ -48,4 +49,28 @@ class PyocdFlash(ToolFlash):
 
     def self_check(self) -> list[tuple[bool, str]]:
         ok = shutil.which("pyocd") is not None
-        return [(ok, "pyocd on PATH" if ok else "pyocd missing (pip install 'jigworks[pyocd]')")]
+        checks = [(ok, "pyocd on PATH" if ok else "pyocd missing (pip install 'jigworks[pyocd]')")]
+        if not ok or not self.serial:
+            return checks
+        res = self.exec(["pyocd", "list", "--probes"], 30)
+        if self.serial in res.output:
+            checks.append((True, f"probe {self.serial} visible to pyocd"))
+        else:
+            hint = (
+                " (on Linux, a udev rule must let you open the probe: see docs/bench-guide.md)"
+                if sys.platform.startswith("linux")
+                else ""
+            )
+            checks.append((False, f"probe {self.serial} not visible to pyocd{hint}"))
+        if self.target:
+            res = self.exec(["pyocd", "list", "--targets"], 30)
+            known = any(line.split()[:1] == [self.target] for line in res.output.splitlines())
+            checks.append(
+                (known, f"pyocd target {self.target}")
+                if known
+                else (
+                    False,
+                    f"pyocd doesn't know target {self.target} (pyocd pack install {self.target})",
+                )
+            )
+        return checks

@@ -39,6 +39,24 @@ works; x86 needs nothing different.
 7. **aarch64 hosts:** Zephyr's `native_sim` board is 32-bit by default; use
    `native_sim/native/64` for host unit tests (as the example does).
 
+### CMSIS-DAP probes (pyOCD: NXP MCU-Link, DAPLink, ...)
+
+`pip install 'jigworks[pyocd]'`, then the device pack for your part (`pyocd pack install
+mcxa153`; `pyocd list --targets` shows what's installed). Linux only lets root open the probe
+until a udev rule says otherwise; this one covers NXP's MCU-Link (USB vendor `1fc9`) for the
+`plugdev` group:
+
+```sh
+sudo tee /etc/udev/rules.d/50-cmsis-dap.rules <<'EOF'
+SUBSYSTEM=="usb", ATTR{idVendor}=="1fc9", MODE="0660", GROUP="plugdev"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1fc9", MODE="0660", GROUP="plugdev"
+EOF
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+(pyOCD's own `udev/` rules cover many more vendors.) `jigworks lab check` reports
+"probe ... not visible to pyocd" until the probe can be opened.
+
 ## USB hub power switching
 
 Power switching lets Jigworks power-cycle a board before each test, switch off a board that

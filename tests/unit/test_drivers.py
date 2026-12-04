@@ -486,3 +486,33 @@ def test_exec_kills_the_tool_when_the_attempt_is_stopped(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         base.default_exec(["west", "flash"], 60)
     assert killed == [4242]
+
+
+def test_pyocd_self_check_needs_the_probe_and_the_target(monkeypatch):
+    import shutil
+
+    from jigworks.station.drivers.base import ExecResult
+    from jigworks.station.drivers.pyocd import PyocdFlash
+
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    probes = "  #   Probe/Board   Unique ID   Target\n  0   MCU-LINK FRDM-MCXA153   OA4TWXYSPZLUW   mcxa153\n"
+    targets = "  mcxa153     NXP   MCXA153   MCXA153   pack\n"
+
+    def exec_(outputs):
+        return lambda argv, timeout: ExecResult(0, outputs[argv[2]])
+
+    drv = PyocdFlash(
+        target="mcxa153",
+        serial="OA4TWXYSPZLUW",
+        exec_=exec_({"--probes": probes, "--targets": targets}),
+    )
+    assert all(ok for ok, _ in drv.self_check())
+    # a probe Linux won't let us open isn't listed; a target without its pack isn't either
+    drv = PyocdFlash(
+        target="mcxa153",
+        serial="OA4TWXYSPZLUW",
+        exec_=exec_({"--probes": "No available debug probes are connected\n", "--targets": ""}),
+    )
+    failed = [msg for ok, msg in drv.self_check() if not ok]
+    assert any("not visible to pyocd" in m for m in failed)
+    assert any("pyocd pack install mcxa153" in m for m in failed)
