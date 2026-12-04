@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from jigworks.station.drivers.base import DriverError
+from jigworks.station.drivers.gpio import EdgeTimeout, FakeGpio
+
+LINES = {
+    "button": {"line": 17, "direction": "out"},
+    "led": {"line": 27, "direction": "in"},
+}
+
+
+def fake(**kw) -> FakeGpio:
+    return FakeGpio(LINES, echo={"button": "led"}, echo_delay="20ms", **kw)
+
+
+def test_set_then_wait_edge_measures_the_board():
+    g = fake()
+    t0 = g.set("button", 1)
+    t1 = g.wait_edge("led", "rising", timeout="1s")
+    assert 0.015 < t1 - t0 < 0.1
+    assert g.get("led") == 1 and g.get("button") == 1
+
+
+def test_an_edge_before_the_wait_is_still_seen():
+    # over the network the response can beat the wait_edge call
+    g = fake()
+    g.set("button", 1)
+    time.sleep(0.1)
+    assert g.wait_edge("led", "rising", timeout="10ms") > 0
+
+
+def test_waiting_again_returns_the_next_edge():
+    g = FakeGpio(LINES)
+    for v in (1, 0, 1):
+        g.drive("led", v)
+        time.sleep(0.01)
+    a = g.wait_edge("led", "both", timeout=0.1, after=0)
+    b = g.wait_edge("led", "both", timeout=0.1)
+    c = g.wait_edge("led", "rising", timeout=0.1)
+    assert a < b < c
+    with pytest.raises(EdgeTimeout) as e:
+        g.wait_edge("led", "both", timeout=0.05)
+    assert e.value.code == "edge_timeout"
+
+
+def test_edge_kinds_filter():
+    g = fake()
+    g.set("button", 1)
+    with pytest.raises(EdgeTimeout):
+        g.wait_edge("led", "falling", timeout=0.1)
+    g.set("button", 0)
+    g.wait_edge("led", "falling", timeout=0.5)
+
+
+@pytest.mark.parametrize(
+    ("call", "match"),
+    [
+        (lambda g: g.set("led", 1), "is an input"),
+        (lambda g: g.wait_edge("button"), "is an output"),
+        (lambda g: g.get("nope"), "no gpio line 'nope'"),
+        (lambda g: g.wait_edge("led", "up"), "edge is one of"),
+    ],
+)
+def test_misuse_is_a_config_error(call, match):
+    with pytest.raises(DriverError, match=match) as e:
+        call(fake())
+    assert e.value.code == "bad_config"
+
+
+def test_bad_line_config():
+    with pytest.raises(DriverError, match="direction"):
+        FakeGpio({"x": {"line": 1, "direction": "sideways"}})
+    with pytest.raises(DriverError, match="expected"):
+        FakeGpio({"x": 17})
+
+
+def test_edge_timeout_is_the_codes_fault():
+    from jigworks.testkit.diagnosers import diagnose_exception
+
+    d = diagnose_exception(EdgeTimeout("led", "rising", 0.1), "p", "main", True)
+    assert (d.code, d.kind) == ("edge_timeout", "code")

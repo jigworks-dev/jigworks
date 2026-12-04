@@ -9,6 +9,11 @@ stations:
         flash: { driver: fake, board: nrf-a }
         console: { driver: fake, board: nrf-a }
         power: { driver: fake, board: nrf-a }
+        gpio:
+          driver: fake
+          lines: { button: { line: 1, direction: out }, led: { line: 2, direction: in } }
+          echo: { button: led }
+          echo_delay: 5ms
   - id: nrf-b
     labels: { board: nrf52840dk, rev: "B", radio: ble }
     canary: { image: canaries/nrf52840dk.hex, expect: "canary ok", timeout: 5s }
@@ -17,3 +22,8 @@ stations:
         flash: { driver: fake, board: nrf-b }
         console: { driver: fake, board: nrf-b }
         power: { driver: fake, board: nrf-b }
+        gpio:
+          driver: fake
+          lines: { button: { line: 1, direction: out }, led: { line: 2, direction: in } }
+          echo: { button: led }
+          echo_delay: 5ms

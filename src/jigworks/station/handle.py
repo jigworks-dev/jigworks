@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from jigworks.station import ports
-from jigworks.station.drivers import make_console, make_flash, make_power
+from jigworks.station.drivers import make_console, make_flash, make_gpio, make_power
 from jigworks.station.drivers.base import ActionLog, Console, DriverError, FlashImage
 from jigworks.station.inventory import Device, Station
 
@@ -96,8 +96,10 @@ class Node:
         console: Console | None,
         actions: ActionLog,
         allow_protection_writes: bool = False,
+        gpio: Any = None,
     ):
         self.role = role
+        self._gpio = gpio
         self.allow_protection_writes = allow_protection_writes
         self.target = target
         self.labels = labels
@@ -119,6 +121,13 @@ class Node:
     @property
     def has_console(self) -> bool:
         return self._console is not None
+
+    @property
+    def gpio(self) -> Any:
+        """Bench-host lines wired to this device (``station/drivers/gpio.py``)."""
+        if self._gpio is None:
+            raise DriverError(f"node {self.role!r} has no gpio", code="no_gpio")
+        return self._gpio
 
     def _shares_port(self) -> bool:
         """True when the flash tool and the console use the same serial port (e.g. ESP32 + esptool)."""
@@ -188,10 +197,17 @@ class Node:
     def close(self) -> None:
         if self._console is not None:
             self._console.close()
+        if self._gpio is not None:
+            self._gpio.close()
 
     def self_check(self) -> list[tuple[str, bool, str]]:
         out = []
-        for cap, drv in (("power", self.power), ("flash", self._flash), ("console", self._console)):
+        for cap, drv in (
+            ("power", self.power),
+            ("flash", self._flash),
+            ("console", self._console),
+            ("gpio", self._gpio),
+        ):
             if drv is None:
                 continue
             check = getattr(drv, "self_check", None)
@@ -260,6 +276,7 @@ def open_station(
             console=make_console(device.console, device, actions, log),
             actions=actions,
             allow_protection_writes=device.allow_protection_writes,
+            gpio=make_gpio(device.gpio, device, actions),
         )
     handle = StationHandle(
         id=station.qualified_id,

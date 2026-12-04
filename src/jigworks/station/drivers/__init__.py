@@ -65,6 +65,22 @@ def make_flash(
     raise DriverError(f"unknown flash driver {cfg.driver!r}", code="unknown_driver")
 
 
+def make_gpio(cfg: DriverConfig | None, device: Device, actions: ActionLog) -> Any:
+    if cfg is None or cfg.driver == "none":
+        return None
+    s = _settings(cfg, device)
+    s.pop("serial", None)
+    if cfg.driver == "gpiod":
+        from jigworks.station.drivers.gpio import GpiodGpio
+
+        return GpiodGpio(actions=actions, **s)
+    if cfg.driver == "fake":
+        from jigworks.station.drivers.gpio import FakeGpio
+
+        return FakeGpio(actions=actions, **s)
+    raise DriverError(f"unknown gpio driver {cfg.driver!r}", code="unknown_driver")
+
+
 def make_console(
     cfg: DriverConfig | None, device: Device, actions: ActionLog, log_path: Path | None
 ) -> Console | None:

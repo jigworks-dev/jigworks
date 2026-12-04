@@ -258,6 +258,18 @@ class Agent:
                     return node.dut_id
                 if op == "self_check":
                     return [list(c) for c in node.self_check()]
+                # gpio runs here, next to the board: times are this host's clock (D20)
+                if op == "gpio/set":
+                    return node.gpio.set(str(body["line"]), int(body.get("value", 1)))
+                if op == "gpio/get":
+                    return node.gpio.get(str(body["line"]))
+                if op == "gpio/wait_edge":
+                    return node.gpio.wait_edge(
+                        str(body["line"]),
+                        str(body.get("edge", "both")),
+                        body.get("timeout", 1.0),
+                        body.get("after"),
+                    )
             except DriverError as e:
                 raise AgentError(424, str(e), error_json(e)) from e
             finally:

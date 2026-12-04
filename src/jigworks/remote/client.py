@@ -35,6 +35,7 @@ from jigworks.station.drivers.base import (
 )
 from jigworks.station.handle import StationHandle
 from jigworks.station.inventory import AgentRef, Device, Station
+from jigworks.util.timefmt import parse_duration
 
 # Console replay delay (D20): absorbs this much network jitter. JIGWORKS_CONSOLE_PLAYOUT_S tunes it.
 PLAYOUT_S = float(os.environ.get("JIGWORKS_CONSOLE_PLAYOUT_S") or 0.25)
@@ -403,6 +404,45 @@ class _RemotePower:
         self._op("cycle")
 
 
+class _RemoteGpio:
+    """A node's gpio on the agent. Each call runs there; ``set`` and ``wait_edge`` return times
+    on the agent's clock, so their differences measure the board, not the network (D20)."""
+
+    def __init__(self, node: RemoteNode):
+        self._node = node
+
+    def _call(self, op: str, body: dict[str, Any], timeout: float = OP_TIMEOUT_S) -> Any:
+        return self._node._lease.call(f"nodes/{self._node.role}/gpio/{op}", body, timeout)
+
+    def set(self, name: str, value: int | bool) -> float:
+        with self._node.actions.track("agent:gpio", "set", f"{name}={int(bool(value))}"):
+            return float(self._call("set", {"line": name, "value": int(bool(value))}))
+
+    def get(self, name: str) -> int:
+        with self._node.actions.track("agent:gpio", "get", name):
+            return int(self._call("get", {"line": name}))
+
+    def wait_edge(
+        self,
+        name: str,
+        edge: str = "both",
+        timeout: str | float = 1.0,
+        after: float | None = None,
+    ) -> float:
+        seconds = parse_duration(timeout)
+        with self._node.actions.track("agent:gpio", "wait_edge", f"{name} {edge}"):
+            return float(
+                self._call(
+                    "wait_edge",
+                    {"line": name, "edge": edge, "timeout": seconds, "after": after},
+                    timeout=seconds + OP_TIMEOUT_S,
+                )
+            )
+
+    def close(self) -> None:
+        pass  # the agent releases the lines when the lease ends
+
+
 class RemoteNode:
     """A node on an agent: the interface of :class:`~jigworks.station.handle.Node`."""
 
@@ -429,6 +469,13 @@ class RemoteNode:
             else None
         )
         self._dut_id: str | None = None
+        self._gpio = _RemoteGpio(self) if device.gpio and device.gpio.driver != "none" else None
+
+    @property
+    def gpio(self) -> Any:
+        if self._gpio is None:
+            raise DriverError(f"node {self.role!r} has no gpio", code="no_gpio")
+        return self._gpio
 
     @property
     def console(self) -> Console:

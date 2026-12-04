@@ -16,6 +16,15 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   the series is attached as CSV. A sampling error stops the monitor and is diagnosed (driver
   errors are the station's, others the test's).
 
+### Drivers
+
+* gpio (D21): `t.dut.gpio.set(line, value)`, `get(line)` and `wait_edge(line, edge, timeout)` on
+  lines named in the inventory. The `gpiod` driver uses libgpiod v2 on the bench host; `fake`
+  simulates lines (and a board that echoes one to another) in the fake lab. `set` and
+  `wait_edge` return bench-host times (the edge's kernel timestamp), and through an agent they
+  run on the agent, so their difference measures the board, not the network. No edge is
+  `edge_timeout` (kind `code`); a gpio the station doesn't have is `no_gpio` (kind `test`).
+
 ## 0.4.0 (Phase 2a, M5)
 
 Remote stations: a bench host runs `jigworks agent`, the coordinator's daemon schedules onto its

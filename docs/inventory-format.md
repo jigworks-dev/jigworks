@@ -39,7 +39,34 @@ eFuse settings, which the flash guardrails otherwise refuse
 | flash | `esptool` | `port` (see [Serial ports](#serial-ports)), `chip` (default `auto`), `baud`, `offset` (default `0x0`) |
 | flash | `pyocd` | `target`; `serial` from the device |
 | console | `serial` | `port` (see [Serial ports](#serial-ports)), `baud` |
-| any | `fake` | `board`, `state_dir`: scriptable fake for tests (see `station/drivers/fake.py`) |
+| gpio | `gpiod` | `chip` (default `gpiochip0`), `lines` (below). Linux, libgpiod v2 (`jigworks[hardware]` installs the bindings); the user needs access to `/dev/gpiochip*` (the `gpio` group on Raspberry Pi OS) |
+| any | `fake` | `board`, `state_dir`: scriptable fake for tests (see `station/drivers/fake.py`). gpio: `lines`, `echo` (`{out_line: in_line}`: the "firmware" copies one to the other), `echo_delay` |
+
+### gpio
+
+Bench-host lines wired to a device, named for the tests:
+
+```yaml
+    devices:
+      - target: nrf52840dk/nrf52840
+        gpio:
+          driver: gpiod
+          chip: gpiochip0
+          lines:
+            button: { line: 17, direction: out }                 # drives a board input
+            led:    { line: 27, direction: in, bias: pull_down } # reads a board output
+            nreset: { line: 22, direction: out, active_low: true, initial: 0 }
+```
+
+`direction` is `in` or `out`; `bias` (inputs) is `pull_up`, `pull_down` or `disabled`; `initial`
+is an output's value when the station opens. Lines are requested for the length of a job and
+released afterwards.
+
+Tests call `t.dut.gpio.set(name, value)`, `get(name)` and `wait_edge(name, "rising" | "falling"
+| "both", timeout)`. `set` returns when the line changed and `wait_edge` the kernel's timestamp of
+the edge, both on the bench host's clock, so `wait_edge(...) - set(...)` is the board's response
+time even through a remote agent. `wait_edge` sees an edge that came before it was called (after
+the last `set`, or the last edge it returned); a missing edge is `edge_timeout`, the code's fault.
 
 `dut_id` is board-intrinsic when the flash driver can read it (nRF FICR via `nrfjprog`, ESP32
 eFuse MAC), otherwise the probe serial.
