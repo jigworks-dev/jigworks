@@ -19,6 +19,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Console timing across the network: chunks carry the agent's timestamp and are replayed with
   their original spacing after a 250 ms jitter buffer, so tests that time console lines measure
   the board, not the network.
+* The bench drills run through the daemon and remote agents: `power_drill.py` cuts power on
+  the agent's host over SSH, `unplug_guided.py` notices remote pulls, and the new
+  `net_drill_guided.py` walks you through unplugging a bench host's network.
+* `examples/mcx-ticker`: NXP FRDM-MCXA153 with pyOCD (`tick` measures the period; `listen`
+  runs 30 s for the drills).
+* An agent whose station definitions change (labels, ports, power wiring) but not their ids is
+  refreshed on the coordinator; it used to keep the old copy, even across daemon restarts.
 * `console.matched_at`: when the text an `expect()` matched arrived, on the `t.clock()` clock.
   Time output against output with it; `expect()` may return later than the line arrived.
 * The serial console stamps a line when its first byte arrives (it could be up to 100 ms late).

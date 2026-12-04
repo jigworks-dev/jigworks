@@ -14,6 +14,11 @@ first time, the script offers to map them: it switches each station's port off i
 which board went dark, then saves ``label:`` in that station's ``power:`` entry. Run the mapping
 again any time with ``--map-labels``.
 
+Through a remote agent (M5): run it on the coordinator while ``jigworks daemon`` runs, without
+``--inventory``; the boards are whatever the registered agents have (the runs go through the
+daemon, and the pull is noticed from the attempt's driver log, since the ports aren't on this
+machine). Hub labels then come from ``label:`` in the agent's own inventory.
+
 The automated version, with power cuts instead of pulls, is ``power_drill.py``.
 """
 
@@ -31,9 +36,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from power_drill import (
     evaluate,
+    jigworks,
+    load_inventory,
     requalify_not_ready,
     start_run,
     target_stations,
+    through_daemon,
     wait_for_main_phase,
 )
 
@@ -89,11 +97,14 @@ def hub_label(st: Station) -> str | None:
 
 
 def where(st: Station) -> str:
+    on = f" (on {st.agent.name}'s host)" if st.agent else ""
     label = hub_label(st)
     if label:
-        return f"hub label {label}"
+        return f"hub label {label}{on}"
     p = st.device().power
-    return f"hub {p.settings.get('hub')} logical port {p.settings.get('port')}" if p else "?"
+    if p is None:
+        return f"its USB cable{on}"
+    return f"hub {p.settings.get('hub')} logical port {p.settings.get('port')}{on}"
 
 
 # --- label mapping -------------------------------------------------------------------------------
@@ -182,7 +193,9 @@ def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, f
     actions = attempt / "attachments" / "driver-actions.log"
     released_at_start = jigworks_released(actions)
     failures_at_start = driver_failures(actions)
-    ports = {s.qualified_id: console_port(s) for s in inventory.stations}
+    # Ports on this machine can be watched; a remote station's pull shows up as a failed
+    # driver action in the attempt's log (the agent reports the device gone).
+    ports = {s.qualified_id: console_port(s) for s in inventory.stations if s.agent is None}
     present = {k for k, p in ports.items() if p and os.path.exists(p)}
     warned: set[str] = set()
     deadline = time.time() + PULL_WINDOW_S
@@ -274,7 +287,7 @@ def one_pull(
     if status == "pulled":
         say(f"\nChecking the board you replugged ({sid}): 3 canary cycles, about a minute...")
         q = subprocess.run(
-            ["jigworks", "lab", "requalify", sid, "-i", args.inventory],
+            jigworks(args, "lab", "requalify", sid),
             capture_output=True,
             text=True,
         )
@@ -295,7 +308,7 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--plan", required=True)
-    ap.add_argument("--inventory", required=True)
+    ap.add_argument("--inventory", help="default: the agents registered with the daemon")
     ap.add_argument(
         "--target", action="append", help="board target(s); default: every target in the lab"
     )
@@ -305,9 +318,14 @@ def main() -> int:
     ap.add_argument("--home", type=Path, default=None)
     cli = ap.parse_args()
     home = Home.resolve(cli.home)
-    inv_path = Path(cli.inventory).expanduser()
+    inv_path = Path(cli.inventory).expanduser() if cli.inventory else None
+    daemon = through_daemon(home)
 
     if cli.map_labels:
+        if inv_path is None:
+            say("--map-labels needs --inventory (a local lab); for an agent's boards, add")
+            say("label: to their power entries in the agent's inventory.")
+            return 2
         map_labels(inv_path, home)
         return 0
     # One drill at a time, and nothing else writing to this Jigworks home (a second copy of
@@ -315,26 +333,31 @@ def main() -> int:
     from jigworks.sched.daemon import WriterBusy, WriterLock
 
     try:
-        WriterLock(home).acquire("unplug_guided preflight").release()
+        if not daemon:  # with a daemon, the runs go through it
+            WriterLock(home).acquire("unplug_guided preflight").release()
     except WriterBusy as e:
         say(f"{RED}Another Jigworks process is using this home, so runs can't start:{RESET}")
         say(f"  {e}")
         say("  Wait for it to finish (or stop it), then start the drill again.")
         return 2
 
-    inventory = Inventory.load(inv_path)
-    if any(hub_label(s) is None for s in inventory.stations if s.device().power):
+    inventory = load_inventory(inv_path, home)
+    unlabelled = [
+        s for s in inventory.stations if s.device().power and hub_label(s) is None and not s.agent
+    ]
+    if unlabelled and inv_path is not None:
         say("Some stations have no hub label yet, so I can only name their logical port.")
         if ask("Map the hub labels now (about a minute)? [Y/n]").lower() in ("", "y", "yes"):
             map_labels(inv_path, home)
-            inventory = Inventory.load(inv_path)
+            inventory = load_inventory(inv_path, home)
 
     targets = cli.target or sorted({s.device().target for s in inventory.stations})
     results: list[dict] = []
     for target in targets:
         args = argparse.Namespace(
             plan=cli.plan,
-            inventory=str(inv_path),
+            inventory=str(inv_path) if inv_path else None,
+            home=cli.home,
             target=target,
             wait=1200.0,
             after_expects=4,

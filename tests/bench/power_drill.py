@@ -23,6 +23,14 @@ the example's ``stability`` test pings for ~20 s. A smoke test is over in a few 
 after boot, so the cut would land in teardown and prove nothing; the drill reports that as
 ``cut after the attempt finished``.
 
+Through a remote agent (M5): run it on the coordinator while ``jigworks daemon`` runs, without
+``--inventory`` (the stations come from the agents registered with the daemon). The run goes
+through the daemon, and the power is cut on the agent's host over SSH (``uhubctl``; ``--ssh``
+names the host when the agent's URL doesn't), since the test holds the agent's lease::
+
+    python tests/bench/power_drill.py --plan examples/zephyr-hil-demo \\
+        --target nrf52840dk/nrf52840 --repeat 10 -- --test stability
+
 The power stays off for ``--off`` seconds; after that the board is powered again (the health
 keeper's canary will also power it to check it). A real cable pull can't be undone by the lab,
 so pair this with a few manual pulls (tests/bench/unplug_drill.md).
@@ -32,21 +40,75 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 from jigworks.home import Home
 from jigworks.records.index import Index
 from jigworks.records.writer import ResultsTree
 from jigworks.station.drivers import make_power
 from jigworks.station.drivers.base import ActionLog
-from jigworks.station.inventory import Inventory
+from jigworks.station.inventory import Inventory, Station
 
 POLL_S = 0.2
+JIGWORKS = shutil.which("jigworks") or str(Path(sys.executable).with_name("jigworks"))
+
+
+def through_daemon(home: Home) -> bool:
+    from jigworks.sched.client import DaemonClient
+
+    return DaemonClient(home).alive()
+
+
+def jigworks(args: argparse.Namespace, *argv: str) -> list[str]:
+    """A ``jigworks`` command line for the drill's home and inventory."""
+    cmd = [JIGWORKS, *argv]
+    if getattr(args, "inventory", None):
+        cmd += ["-i", str(args.inventory)]
+    if getattr(args, "home", None):
+        cmd += ["--home", str(args.home)]
+    return cmd
+
+
+def load_inventory(path: str | Path | None, home: Home) -> Inventory:
+    """``--inventory``, plus the stations of agents registered with this home's daemon."""
+    from jigworks.cli.common import resolve_inventory
+
+    inv = resolve_inventory(Path(path).expanduser() if path else None, home, None)
+    if inv is None:
+        raise SystemExit("no stations: pass --inventory, or start the agents and the daemon")
+    return inv
+
+
+def set_power(st: Station, on: bool, ssh: str | None = None) -> None:
+    """Switch a station's hub port as a pulled cable would: here for a local station; for a
+    remote one, on its agent's host over SSH (the test holds the agent's lease, so the agent
+    won't take the request, and a real pull doesn't ask the agent either)."""
+    dev = st.device()
+    if dev.power is None:
+        raise SystemExit(f"{st.qualified_id} has no power control to cut")
+    if st.agent is None:
+        power = make_power(dev.power, dev, ActionLog())
+        power.on() if on else power.off()
+        return
+    s = dev.power.settings
+    if dev.power.driver != "uhubctl":
+        raise SystemExit(
+            f"{st.qualified_id}: cutting {dev.power.driver} power remotely isn't supported"
+        )
+    host = ssh or urlparse(st.agent.url).hostname or ""
+    cmd = (
+        f"PATH=$PATH:/usr/sbin uhubctl -l {shlex.quote(str(s['hub']))} -p {int(s['port'])} "
+        f"-a {'on' if on else 'off'}"
+    )
+    subprocess.run(["ssh", host, cmd], check=True, capture_output=True, timeout=60)
 
 
 def newest_run(results: Path, after: float) -> Path | None:
@@ -91,7 +153,7 @@ def requalify_not_ready(args: argparse.Namespace, home: Home, inventory: Invento
     done = []
     for sid in target_stations(inventory, args.target):
         if states.get(sid, {}).get("state", "ready") != "ready":
-            cmd = ["jigworks", "lab", "requalify", sid, "-i", args.inventory]
+            cmd = jigworks(args, "lab", "requalify", sid)
             ok = subprocess.run(cmd, capture_output=True, text=True).returncode == 0
             done.append(f"{sid}:{'ok' if ok else 'FAILED'}")
     return done
@@ -100,20 +162,11 @@ def requalify_not_ready(args: argparse.Namespace, home: Home, inventory: Invento
 def start_run(args: argparse.Namespace) -> tuple[subprocess.Popen, list[str], float]:
     """Start ``jigworks run`` for the target's hardware job; its JSON output is collected."""
     t0 = time.time()
-    cmd = [
-        "jigworks",
-        "run",
-        args.plan,
-        "--local",
-        "-i",
-        args.inventory,
-        "--only",
-        "hardware",
-        "--target",
-        args.target,
-        "--json",
-        *args.extra,
-    ]
+    cmd = jigworks(
+        args, "run", args.plan, "--only", "hardware", "--target", args.target, "--json", *args.extra
+    )
+    if not through_daemon(Home.resolve(getattr(args, "home", None))):
+        cmd.append("--local")  # a daemon, when one runs, owns the home: submit to it
     # stderr goes to a file so an early exit (e.g. another Jigworks process holds the writer
     # lock) can be reported instead of looking like a run that never got going.
     err = tempfile.TemporaryFile(mode="w+")  # noqa: SIM115 - lives as long as the run
@@ -216,12 +269,11 @@ def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> di
     if found:
         attempt, sid = found
         out["finished_before_cut"] = (attempt / "record.json").exists()
-        dev = inventory.get(sid).device()
-        power = make_power(dev.power, dev, ActionLog())
-        power.off()
+        st = inventory.get(sid)
+        set_power(st, False, args.ssh)
         out.update(cut=time.time(), station=sid, attempt=str(attempt))
         time.sleep(args.off)
-        power.on()
+        set_power(st, True, args.ssh)
     return evaluate(args, home, proc, out_text, out)
 
 
@@ -230,8 +282,9 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--plan", required=True)
-    ap.add_argument("--inventory", required=True)
+    ap.add_argument("--inventory", help="default: the agents registered with the daemon")
     ap.add_argument("--target", required=True, help="board target whose hardware job to cut")
+    ap.add_argument("--ssh", help="host to cut remote power on (default: the agent's host)")
     ap.add_argument("--repeat", type=int, default=10)
     ap.add_argument("--off", type=float, default=10.0, help="seconds the power stays off")
     ap.add_argument("--wait", type=float, default=1200.0, help="seconds to wait for a run")
@@ -245,7 +298,7 @@ def main() -> int:
     ap.add_argument("extra", nargs="*", help="extra jigworks run arguments (after --)")
     args = ap.parse_args()
     home = Home.resolve(args.home)
-    inventory = Inventory.load(Path(args.inventory))
+    inventory = load_inventory(args.inventory, home)
     results = []
     for i in range(1, args.repeat + 1):
         requalified = requalify_not_ready(args, home, inventory)

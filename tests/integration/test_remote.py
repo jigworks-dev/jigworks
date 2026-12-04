@@ -477,3 +477,22 @@ def test_a_station_being_torn_down_is_not_reported_busy(local_lab, tmp_path, mon
         h = open_station(lb.inventory.get("fake-bench/nrf-a"))
         h.close()
     assert seen and seen[0] == []
+
+
+def test_an_edited_station_on_the_agent_reaches_the_coordinator(home, local_lab, tmp_path):
+    # Same stations, new settings (a hub label, a board label): the daemon must not keep its
+    # old copy, or it schedules on labels the bench no longer has.
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        d = Daemon(home, no_idle_canary(), None, poll=False)
+        d.start()
+        try:
+            body = _registration(lb, local_lab)
+            d.register_agent(body)
+            assert d.inventory is not None
+            st = next(s for s in body["stations"] if s["id"] == "nrf-a")
+            st["labels"] = {**(st.get("labels") or {}), "rev": "b"}
+            d.register_agent(body)
+            assert d.inventory.get("fake-bench/nrf-a").labels.get("rev") == "b"
+            assert '"rev": "b"' in (home.root / "agents" / "bench1--fake-bench.yaml").read_text()
+        finally:
+            d.stop()

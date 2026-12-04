@@ -294,7 +294,7 @@ class Daemon:
 
     def register_agent(self, body: dict[str, Any]) -> dict[str, Any]:
         """An agent's registration, repeated every few seconds as its heartbeat."""
-        from jigworks.remote.registry import write_agent_inventory
+        from jigworks.remote.registry import stations_digest, write_agent_inventory
 
         assert self.inventory is not None
         from jigworks.remote.protocol import PROTOCOL_VERSION
@@ -309,11 +309,15 @@ class Daemon:
         with self._lock:
             a = self.agents.get(name)
             stations = sorted(f"{s.get('lab')}/{s['id']}" for s in body.get("stations") or [])
+            digest = stations_digest(body)
             changed = (
                 a is None
                 or a.url != body["url"]
                 or sorted(a.stations) != stations
                 or a.key != body["key"]
+                # an edit on the agent's host (labels, ports, power wiring): the scheduler
+                # matches on these, so the coordinator's copy must follow
+                or a.digest != digest
             )
             if changed:
                 local = {s.qualified_id for s in self.inventory.stations if s.agent is None}
@@ -342,7 +346,7 @@ class Daemon:
                 if a is None:
                     a = AgentState(name, body["url"])
                     self.agents[name] = a
-                a.url, a.stations, a.files = body["url"], ids, files
+                a.url, a.stations, a.files, a.digest = body["url"], ids, files, digest
                 if self.stations is not None:
                     for sid in ids:
                         self.stations.add(sid)

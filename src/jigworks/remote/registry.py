@@ -7,6 +7,7 @@ sources, so a job's child process opens the station through the agent without kn
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ class AgentState:
     stations: list[str] = field(default_factory=list)
     busy: list[str] = field(default_factory=list)  # locked by something else on the agent's host
     files: list[Path] = field(default_factory=list)
+    digest: str = ""  # of the station definitions last written; "" = from disk, not checked
     registered_at: float = field(default_factory=time.time)
     last_seen: float = field(default_factory=time.monotonic)
     lost: bool = False
@@ -47,6 +49,12 @@ class AgentState:
             "link": self.link(),
             "last_seen_s": round(time.monotonic() - self.last_seen, 1),
         }
+
+
+def stations_digest(body: dict[str, Any]) -> str:
+    """What the agent says about its stations (labels, devices, settings), as a short hash."""
+    blob = json.dumps(body.get("stations") or [], sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
 def write_agent_inventory(directory: Path, body: dict[str, Any]) -> tuple[list[Path], list[str]]:
