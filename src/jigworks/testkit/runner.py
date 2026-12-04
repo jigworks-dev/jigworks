@@ -226,6 +226,15 @@ def _record_measurements(
         elif mrec.outcome == "fail":
             shown = mrec.value
             failure = failure or f"{name}={shown} outside limits"
+            # A code diagnosis keeps the status failed, and names what was out of limits.
+            outcome.diagnoses.append(
+                DiagnosisRecord(
+                    code="limit_exceeded",
+                    kind="code",
+                    message=f"{name}={shown}{mrec.unit} outside limits ({mrec.limit_source})",
+                    phase=p.name,
+                )
+            )
         if mrec.is_marginal:
             outcome.marginal = True
     return failure

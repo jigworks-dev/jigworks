@@ -117,6 +117,9 @@ def test_measurement_limit_from_plan_fails_the_test(project, home, fake_lab):
     m = rec.measurement("ready", "boot_to_ready")
     assert m.outcome == "fail" and m.limit_source == "plan"
     assert [p.result for p in rec.phases] == ["continue", "fail", "skip", "skip", "continue"]
+    [d] = [d for d in rec.diagnoses if d.code == "limit_exceeded"]
+    assert d.kind == "code" and d.phase == "ready" and d.message.startswith("boot_to_ready=")
+    assert emu.diagnoses == ["limit_exceeded"]  # reports and chat group failures by it
 
 
 def test_timeout_still_runs_teardown(project, home, fake_lab, monkeypatch):

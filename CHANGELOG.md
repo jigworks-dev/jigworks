@@ -17,6 +17,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * `jigworks triage link|unlink|list`: known-issue links by diagnosis code or test, shown in the
   report and PR comments. The report groups failures by diagnosis code.
 * `report.url` for links from statuses, comments and chat.
+* A test failing only on a measurement limit gets a `limit_exceeded` diagnosis (kind `code`)
+  naming the measurement, instead of none.
+* Fix: `jigworks enqueue` (and the git hook) was refused by the API since M2.
 * Gate records gain `kind` (`tests` or `measurement`); run records gain a filled `override`.
 * Docs: [adopting Jigworks](docs/adopting.md), a systemd unit in the bench guide.
 * Releases publish to PyPI through trusted publishing (no stored token).
