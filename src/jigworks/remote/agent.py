@@ -75,6 +75,7 @@ class Agent:
         self.key = key or secrets.token_urlsafe(32)  # the coordinator's key for calling us
         self.lost_s = lost_s
         self.leases: dict[str, Lease] = {}
+        self._closing: set[str] = set()  # stations whose lease is being torn down
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self.artifacts = home / "artifacts"
@@ -113,7 +114,7 @@ class Agent:
 
     def busy(self) -> list[str]:
         """Stations locked by something else on this host (its own daemon, `lab lease`)."""
-        mine = {lz.station.qualified_id for lz in list(self.leases.values())}
+        mine = {lz.station.qualified_id for lz in list(self.leases.values())} | set(self._closing)
         out = []
         for st in self.inventory.stations:
             if st.qualified_id in mine:
@@ -161,12 +162,21 @@ class Agent:
 
     def end(self, lease_id: str, why: str) -> dict[str, Any]:
         """Close the station, run station teardown, free the lock."""
-        from jigworks.sched.executor import station_teardown
 
         with self._lock:
             lease = self.leases.pop(lease_id, None)
+            if lease is not None:
+                self._closing.add(lease.station.qualified_id)  # ours until the lock is free
         if lease is None:
             raise AgentError(410, f"no lease {lease_id}")
+        try:
+            return self._end(lease, lease_id, why)
+        finally:
+            self._closing.discard(lease.station.qualified_id)
+
+    def _end(self, lease: Lease, lease_id: str, why: str) -> dict[str, Any]:
+        from jigworks.sched.executor import station_teardown
+
         with lease.ops:  # wait for an operation in flight
             try:
                 lease.handle.close()

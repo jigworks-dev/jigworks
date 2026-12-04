@@ -69,7 +69,12 @@ class SerialConsole(Console):
         ser = self._serial
         while not self._closed and gen == self._gen:
             try:
-                data = ser.read(4096)
+                # read(4096) would wait out the whole timeout before returning, so a line could
+                # arrive up to 100 ms before we stamp it: take the first byte as soon as it's
+                # there, then whatever else is waiting.
+                data = ser.read(1)
+                if data and ser.in_waiting:
+                    data += ser.read(ser.in_waiting)
             except (serial.SerialException, OSError, TypeError, AttributeError) as e:
                 if self._closed or gen != self._gen:
                     return

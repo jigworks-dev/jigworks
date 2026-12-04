@@ -438,3 +438,41 @@ def test_mark_flushes_buffered_output():
     po.flush()  # what RemoteConsole.mark() does before ignoring "output so far"
     assert got == ["old banner"]
     po.close()
+
+
+def test_console_playout_keeps_spacing_when_latency_drops():
+    # Tailscale: the first chunks are slow, later ones fast. Re-estimating the clock offset
+    # from the fastest chunk mid-stream bunched the ticks together (478 ms for 500 ms).
+    from jigworks.remote.client import Playout
+
+    got: list[float] = []
+    po = Playout(lambda k, d: got.append(time.monotonic()), delay=0.25)
+    t0 = time.monotonic()
+    for i, latency in enumerate((0.20, 0.15, 0.10, 0.05, 0.0, 0.0)):
+        at = i * 0.1
+        while time.monotonic() - t0 < at + latency:
+            time.sleep(0.002)
+        po.push("data", f"tick {i}", at=t0 + at)
+    time.sleep(0.7)
+    po.close()
+    gaps = [b - a for a, b in itertools.pairwise(got)]
+    assert len(got) == 6 and all(abs(g - 0.1) < 0.02 for g in gaps), gaps
+
+
+def test_a_station_being_torn_down_is_not_reported_busy(local_lab, tmp_path, monkeypatch):
+    # The agent drops a lease, tears it down, then frees the lock: a heartbeat in between
+    # mustn't tell the coordinator something else on the host holds the board.
+    import jigworks.sched.executor as executor
+
+    seen: list[list[str]] = []
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        real = executor.station_teardown
+
+        def slow_teardown(station, attachments):
+            seen.append(lb.agent.busy())  # what a heartbeat would send right now
+            return real(station, attachments)
+
+        monkeypatch.setattr(executor, "station_teardown", slow_teardown)
+        h = open_station(lb.inventory.get("fake-bench/nrf-a"))
+        h.close()
+    assert seen and seen[0] == []

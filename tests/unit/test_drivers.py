@@ -516,3 +516,38 @@ def test_pyocd_self_check_needs_the_probe_and_the_target(monkeypatch):
     failed = [msg for ok, msg in drv.self_check() if not ok]
     assert any("not visible to pyocd" in m for m in failed)
     assert any("pyocd pack install mcxa153" in m for m in failed)
+
+
+def test_matched_at_is_when_the_match_arrived_not_when_expect_ran():
+    from jigworks.station.drivers.base import Console
+
+    c = Console().open()
+    c._feed(b"*** Booting Zephyr ***\ntick 0\n")
+    t_tick0 = time.monotonic()
+    time.sleep(0.2)  # e.g. a 2 s pyocd reset still returning
+    c._feed(b"tick 1\n")
+    t_tick1 = time.monotonic()
+    c.expect(r"tick \d+")
+    assert c.matched_at is not None and abs(c.matched_at - t_tick0) < 0.01
+    c.expect(r"tick \d+")
+    assert c.matched_at is not None and abs(c.matched_at - t_tick1) < 0.01
+    c.close()
+
+
+def test_serial_console_stamps_lines_when_they_arrive(tmp_path):
+    master, slave = os.openpty()
+    c = SerialConsole(os.ttyname(slave), 115200).open()
+    try:
+        errors = []
+        for i in range(5):
+            time.sleep(0.137)  # out of step with any read timeout
+            sent = time.monotonic()
+            os.write(master, f"tick {i}\n".encode())
+            c.expect(rf"tick {i}\n", timeout=2)
+            assert c.matched_at is not None
+            errors.append(c.matched_at - sent)
+        assert max(errors) < 0.03, errors  # was up to 0.1 s with read(4096)
+    finally:
+        c.close()
+        os.close(master)
+        os.close(slave)

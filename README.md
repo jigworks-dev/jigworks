@@ -161,6 +161,17 @@ def power_off(t):
 ble = test("ble", phases=[flash_and_boot, pair, power_off])
 ```
 
+To time output against output, use when the matched text arrived, not when `expect()`
+returned (a line may already be waiting in the buffer): `t.dut.console.matched_at` is on the
+same clock as `t.clock()`.
+
+```python
+    t.dut.console.expect(r"tick \d+")
+    t0 = t.dut.console.matched_at
+    t.dut.console.expect(r"tick \d+")
+    t.measure("tick_period", t.dut.console.matched_at - t0)
+```
+
 Teardown phases run whenever setup completed, even after failures and timeouts. Driver errors
 become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that mark the result
 `broken` instead of `failed`, retry it on a sibling station and send the station for a canary.

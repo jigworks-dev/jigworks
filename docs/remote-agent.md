@@ -59,6 +59,13 @@ On the reference bench (a MacBook on Wi-Fi as coordinator, a Pi 4 agent), a test
 1 s LED toggle between two console lines measured 0.898-1.024 s over 20 runs before this, and
 failed one run against its 0.9-1.1 s limit; with it, 0.9964-1.0051 s and 20 of 20 passed.
 
+A second bench host, an Orange Pi 5 with an NXP FRDM-MCXA153 reached over Tailscale, showed
+two more effects, both fixed. When latency dropped mid-stream, re-estimating the clock offset
+bunched lines together, so the offset is now fixed at the first chunk. And the serial driver
+stamped lines up to 100 ms late (a `read()` that waited out its timeout), locally as much as
+remotely. A 500 ms tick measured from the Mac now reads 495-502 ms per tick, mean 497.2 ms,
+against 496.8 ms measured on the Orange Pi itself.
+
 The cost is 250 ms more latency per console answer. Timing that needs better than that, or that
 isn't on the console, belongs in agent-side primitives (`wait_edge`, `sample`; not built yet).
 

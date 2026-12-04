@@ -180,9 +180,8 @@ class _Lease:
 class Playout:
     """Delivers console chunks with the spacing they had on the bench host (D20).
 
-    Each chunk carries the agent's arrival time. The first chunks fix the offset between the two
-    clocks (the smallest seen: the fastest trip); each chunk is then delivered ``delay`` seconds
-    after its agent time plus that offset. Network jitter below ``delay`` disappears, so a test
+    Each chunk carries the agent's arrival time. The first one fixes the offset between the two
+    clocks; each chunk is then delivered ``delay`` seconds after its agent time plus that offset. Network jitter below ``delay`` disappears, so a test
     timing two console lines with ``t.clock()`` measures the board, not the Wi-Fi.
     """
 
@@ -200,8 +199,11 @@ class Playout:
         if at is None:
             due = now  # the backlog, or an event without a time: as soon as possible
         else:
-            seen = now - at
-            self._offset = seen if self._offset is None else min(self._offset, seen)
+            if self._offset is None:
+                # Fixed for the life of the stream: re-estimating it (say, from the fastest chunk
+                # so far) moves delivery times whenever latency changes, which bunches lines
+                # together. A later, faster chunk just waits longer.
+                self._offset = now - at
             due = at + self._offset + self.delay
         due = max(due, self._last_due)  # never reorder
         self._last_due = due

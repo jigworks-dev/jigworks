@@ -19,6 +19,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Console timing across the network: chunks carry the agent's timestamp and are replayed with
   their original spacing after a 250 ms jitter buffer, so tests that time console lines measure
   the board, not the network.
+* `console.matched_at`: when the text an `expect()` matched arrived, on the `t.clock()` clock.
+  Time output against output with it; `expect()` may return later than the line arrived.
+* The serial console stamps a line when its first byte arrives (it could be up to 100 ms late).
 * Stations held by something else on the agent's host (its own daemon, `lab lease`) aren't
   scheduled; a lease that races one gets `station_busy`.
 * West builds set `ZEPHYR_TOOLCHAIN_VARIANT=zephyr` when it's unset (Zephyr 4.2 with CMake 4).

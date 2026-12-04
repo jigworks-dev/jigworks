@@ -263,6 +263,9 @@ class Console:
         self.actions = actions or ActionLog()
         # Listeners for everything received (the remote agent streams consoles with these).
         self._taps: list[Callable[[str, Any], None]] = []
+        # (end offset in _buf, time.monotonic() it arrived) per chunk, for matched_at
+        self._arrivals: list[tuple[int, float]] = []
+        self.matched_at: float | None = None
 
     @property
     def is_open(self) -> bool:
@@ -314,6 +317,13 @@ class Console:
     def received_any(self) -> bool:
         return self._received_any
 
+    def _arrived(self, end: int) -> float | None:
+        """When the text up to ``end`` had all arrived (the chunk holding its last character)."""
+        import bisect
+
+        i = bisect.bisect_left(self._arrivals, (end, float("-inf")))
+        return self._arrivals[i][1] if i < len(self._arrivals) else None
+
     def subscribe(self, tap: Callable[[str, Any], None]) -> str:
         """Call ``tap("data", text)`` for every chunk from now on, and ``tap("gone", error)`` if
         the device goes away. Returns everything received so far (atomically: no chunk is
@@ -346,6 +356,7 @@ class Console:
                 m = rx.search(self._buf, self._pos)
                 if m:
                     self._pos = m.end()
+                    self.matched_at = self._arrived(m.end())
                     return m
                 if self._gone is not None:
                     raise self._gone
@@ -380,10 +391,12 @@ class Console:
             self._buf += text
             self._received_any = True
             self._rx_count += 1
+            self._arrivals.append((len(self._buf), time.monotonic()))
             if len(self._buf) > 4_000_000:  # bound memory on chatty consoles
                 drop = len(self._buf) - 2_000_000
                 self._buf = self._buf[drop:]
                 self._pos = max(0, self._pos - drop)
+                self._arrivals = [(end - drop, at) for end, at in self._arrivals if end > drop]
             self._cond.notify_all()
             for tap in self._taps:  # under the lock: in order, and none missed by subscribe()
                 tap("data", text)
