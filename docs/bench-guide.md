@@ -110,6 +110,8 @@ After=network-online.target
 Environment=ZEPHYR_BASE=%h/zephyrproject/zephyr
 # Secrets referenced as env:NAME in config.yaml, one per line, mode 0600:
 EnvironmentFile=-%h/.config/jigworks/secrets.env
+# Tools west runs (nrfutil, JLink) must be on this PATH; the unit doesn't read your shell profile
+Environment=PATH=%h/.local/bin:%h/venv/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/venv/bin/jigworks daemon
 Restart=on-failure
 TimeoutStopSec=60
@@ -122,7 +124,7 @@ WantedBy=default.target
 systemctl --user daemon-reload
 systemctl --user enable --now jigworks
 sudo loginctl enable-linger $USER      # start at boot, without a login
-journalctl --user -u jigworks -f
+journalctl --user-unit jigworks -f   # needs the adm or systemd-journal group
 ```
 
 `systemctl --user stop jigworks` sends SIGTERM, which the daemon handles like Ctrl-C.
