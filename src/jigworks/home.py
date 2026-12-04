@@ -82,6 +82,9 @@ class HealthConfig(BaseModel):
     quarantine_min_jobs: int = 4
     retry_budget: int = 2
     requalify_cycles: int = 3
+    # Reflash the station's canary after every job and lease, so no test's firmware (or a
+    # half-flashed image) is left running and the next job starts from a known state.
+    reflash_after_job: bool = True
     notify_command: str | None = None
 
 

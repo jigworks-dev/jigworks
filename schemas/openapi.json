@@ -64,6 +64,24 @@
         "title": "Bound",
         "type": "object"
       },
+      "ByRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          }
+        },
+        "title": "ByRequest",
+        "type": "object"
+      },
       "CaseRecord": {
         "additionalProperties": false,
         "description": "A leaf (case) or a group in the runner's results tree.",
@@ -172,6 +190,30 @@
           "kind"
         ],
         "title": "DiagnosisRecord",
+        "type": "object"
+      },
+      "DrainRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "DrainRequest",
         "type": "object"
       },
       "FiltersIn": {
@@ -530,6 +572,40 @@
         "title": "JobSummary",
         "type": "object"
       },
+      "LeaseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "seconds": {
+            "default": 1800,
+            "description": "How long; at most a day",
+            "exclusiveMinimum": 0.0,
+            "maximum": 86400.0,
+            "title": "Seconds",
+            "type": "number"
+          },
+          "selector": {
+            "description": "A station id, or labels: board=nrf52840dk[,k=v]",
+            "title": "Selector",
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ],
+        "title": "LeaseRequest",
+        "type": "object"
+      },
       "MeasurementRecord": {
         "additionalProperties": false,
         "properties": {
@@ -718,6 +794,40 @@
           "name"
         ],
         "title": "PhaseRecord",
+        "type": "object"
+      },
+      "ReproRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "any_station": {
+            "default": false,
+            "title": "Any Station",
+            "type": "boolean"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "station": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station"
+          }
+        },
+        "title": "ReproRequest",
         "type": "object"
       },
       "RunEvents": {
@@ -1716,6 +1826,58 @@
         "summary": "Job Record"
       }
     },
+    "/jobs/{job_id}/repro": {
+      "post": {
+        "description": "Rebuild the job's commit and rerun it, on the same station unless told otherwise.",
+        "operationId": "repro_jobs__job_id__repro_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReproRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Repro Jobs  Job Id  Repro Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repro"
+      }
+    },
     "/leases": {
       "get": {
         "operationId": "leases_leases_get",
@@ -1737,6 +1899,127 @@
           }
         },
         "summary": "Leases"
+      },
+      "post": {
+        "description": "Lease a station to a person for interactive work (``jigworks lab lease``).",
+        "operationId": "lease_start_leases_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Lease Start Leases Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lease Start"
+      }
+    },
+    "/leases/{lease_id}/end": {
+      "post": {
+        "operationId": "lease_end_leases__lease_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "title": "Lease Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Lease End Leases  Lease Id  End Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lease End"
+      }
+    },
+    "/leases/{lease_id}/heartbeat": {
+      "post": {
+        "operationId": "lease_heartbeat_leases__lease_id__heartbeat_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lease_id",
+            "required": true,
+            "schema": {
+              "title": "Lease Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Lease Heartbeat Leases  Lease Id  Heartbeat Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lease Heartbeat"
       }
     },
     "/runs": {
@@ -2071,6 +2354,58 @@
         "summary": "Stations"
       }
     },
+    "/stations/{station_id}/drain": {
+      "post": {
+        "description": "Take a station out of scheduling; a busy one drains when its job or lease ends.",
+        "operationId": "drain_stations__station_id__drain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "station_id",
+            "required": true,
+            "schema": {
+              "title": "Station Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Drain Stations  Station Id  Drain Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Drain"
+      }
+    },
     "/stations/{station_id}/events": {
       "get": {
         "operationId": "station_events_stations__station_id__events_get",
@@ -2165,6 +2500,57 @@
           }
         },
         "summary": "Requalify"
+      }
+    },
+    "/stations/{station_id}/undrain": {
+      "post": {
+        "operationId": "undrain_stations__station_id__undrain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "station_id",
+            "required": true,
+            "schema": {
+              "title": "Station Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ByRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Undrain Stations  Station Id  Undrain Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undrain"
       }
     },
     "/status": {

@@ -263,3 +263,249 @@ def lab_requalify(
             f"{sid}: {'requalified, now ' if res['ok'] else 'not requalified, still '}{res.get('state')}"
         )
     raise typer.Exit(0 if res["ok"] else 1)
+
+
+def _offline_book(h: Home, inv):
+    """A station book over the index, for commands run while no daemon is up."""
+    from jigworks.records.index import Index
+    from jigworks.records.writer import ResultsTree
+    from jigworks.sched.stations import StationBook
+
+    index = Index(h.index_location)
+    cfg = h.config()
+    book = StationBook(
+        inv,
+        h.locks,
+        ResultsTree(h.results),
+        ewma_alpha=cfg.health.ewma_alpha,
+        quarantine_threshold=cfg.health.quarantine_threshold,
+        quarantine_min_jobs=cfg.health.quarantine_min_jobs,
+        persist=index.save_station,
+        record_event=index.station_event,
+        initial=index.station_states(),
+    )
+    return index, book, cfg
+
+
+def _writer(h: Home, who: str):
+    from jigworks.sched.daemon import WriterBusy, WriterLock
+
+    try:
+        return WriterLock(h).acquire(who)
+    except WriterBusy as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+
+
+@lab_app.command("drain")
+def lab_drain(
+    station: str,
+    reason: Annotated[str, typer.Option("--reason", "-r", help="Why; kept in its history.")] = "",
+    inventory: InvOpt = None,
+    home: HomeOpt = None,
+    json_out: JsonOpt = False,
+) -> None:
+    """Take a station out of scheduling (a busy one finishes its job first)."""
+    import getpass
+
+    from jigworks.sched.client import DaemonClient
+
+    h, inv = _inventory(inventory, home)
+    h.ensure()
+    sid = inv.get(station).qualified_id
+    by = getpass.getuser()
+    client = DaemonClient(h)
+    if client.alive():
+        res = client.post(f"/stations/{sid.replace('/', '~')}/drain", {"reason": reason, "by": by})
+    else:
+        writer = _writer(h, "lab drain")
+        try:
+            _, book, _ = _offline_book(h, inv)
+            state = book.drain(sid, f"drained by {by}" + (f": {reason}" if reason else ""))
+            res = {"station": sid, "state": state, "pending": False}
+        finally:
+            writer.release()
+    if json_out:
+        emit_json("lab.drain", res)
+        return
+    if res.get("pending"):
+        typer.echo(f"{sid}: busy; drains when its current job or lease ends")
+    else:
+        typer.echo(f"{sid}: {res['state']}")
+
+
+@lab_app.command("undrain")
+def lab_undrain(
+    station: str, inventory: InvOpt = None, home: HomeOpt = None, json_out: JsonOpt = False
+) -> None:
+    """Return a drained station to scheduling."""
+    import getpass
+
+    from jigworks.sched.client import DaemonClient, DaemonError
+
+    h, inv = _inventory(inventory, home)
+    h.ensure()
+    sid = inv.get(station).qualified_id
+    by = getpass.getuser()
+    client = DaemonClient(h)
+    try:
+        if client.alive():
+            res = client.post(f"/stations/{sid.replace('/', '~')}/undrain", {"by": by})
+        else:
+            writer = _writer(h, "lab undrain")
+            try:
+                _, book, _ = _offline_book(h, inv)
+                if book.state(sid) != "drained":
+                    raise DaemonError(f"{sid} is {book.state(sid)}, not drained")
+                res = {"station": sid, "state": book.undrain(sid, f"returned by {by}")}
+            finally:
+                writer.release()
+    except DaemonError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    if json_out:
+        emit_json("lab.undrain", res)
+        return
+    typer.echo(f"{sid}: {res['state']}")
+
+
+LEASE_BANNER = """\
+Station {sid} is yours until {until} (lease {lid}).
+  station      the station handle; station.dut, station.node("role")
+  dut          the dut node: dut.power.cycle(), dut.console.expect("..."), dut.reset()
+  flash(path)  flash a .hex/.bin/.elf on the dut (guardrails apply)
+Exit (Ctrl-D) to give it back; it's reflashed with its canary before the next job."""
+
+
+@lab_app.command("lease")
+def lab_lease(
+    selector: Annotated[str, typer.Argument(help="Station id, or labels: board=nrf52840dk")],
+    duration: Annotated[str, typer.Option("--for", help="How long, e.g. 30m, 2h.")] = "30m",
+    command: Annotated[
+        str | None, typer.Option("--command", "-c", help="Run this Python instead of a shell.")
+    ] = None,
+    inventory: InvOpt = None,
+    home: HomeOpt = None,
+) -> None:
+    """Lease a station and drop into a Python shell with its handle."""
+    import getpass
+    import threading
+    import time
+
+    from jigworks.sched.client import DaemonClient, DaemonError
+    from jigworks.sched.operator import OperatorError, give_back, take
+    from jigworks.util.timefmt import parse_duration
+
+    h, inv = _inventory(inventory, home)
+    h.ensure()
+    seconds = parse_duration(duration)
+    by = getpass.getuser()
+    client = DaemonClient(h)
+    stop = threading.Event()
+    lost = threading.Event()
+
+    if client.alive():
+        try:
+            res = client.post("/leases", {"selector": selector, "seconds": seconds, "by": by})
+        except DaemonError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(1) from e
+        lid, sid = res["lease_id"], res["station"]
+
+        def beat() -> None:
+            while not stop.wait(15):
+                try:
+                    client.post(f"/leases/{lid}/heartbeat", {})
+                except DaemonError:
+                    lost.set()
+                    typer.echo(f"\nlease {lid} ended (out of time or revoked)", err=True)
+                    return
+
+        def end() -> str:
+            try:
+                return client.post(f"/leases/{lid}/end", {}).get("state", "?")
+            except DaemonError as e:
+                return f"? ({e})"
+
+        writer = None
+    else:
+        writer = _writer(h, "lab lease")
+        try:
+            _, book, cfg = _offline_book(h, inv)
+            taken = take(book, inv, selector, f"lease:{by}")
+        except OperatorError as e:
+            writer.release()
+            typer.echo(str(e), err=True)
+            raise typer.Exit(1) from e
+        lid, sid = "local", taken.sid
+        deadline = time.monotonic() + seconds
+
+        def beat() -> None:
+            while not stop.wait(1):
+                if time.monotonic() > deadline:
+                    lost.set()
+                    typer.echo(
+                        "\nlease time is up; exit the shell to give the station back", err=True
+                    )
+                    return
+
+        def end() -> str:
+            from jigworks.sched.health import HealthKeeper
+
+            keeper = HealthKeeper(book, inv, h, cfg.health)
+            return give_back(
+                book,
+                keeper,
+                taken.station,
+                reflash=cfg.health.reflash_after_job,
+                why="ended by the holder",
+            )
+
+    threading.Thread(target=beat, daemon=True).start()
+    failed = False
+    try:
+        _lease_shell(h, inv.get(sid), lid, sid, seconds, command)
+    except Exception as e:  # -c code, or the station wouldn't open: still give it back
+        typer.echo(f"error: {type(e).__name__}: {e}", err=True)
+        failed = True
+    finally:
+        stop.set()
+        state = end()
+        if writer is not None:
+            writer.release()
+    typer.echo(f"{sid}: lease ended, now {state}")
+    if failed or (lost.is_set() and command is not None):
+        raise typer.Exit(1)
+
+
+def _lease_shell(h: Home, station, lid: str, sid: str, seconds: float, command) -> None:
+    import code
+    from datetime import datetime, timedelta
+
+    from jigworks.station.drivers.base import FlashImage
+    from jigworks.station.handle import open_station
+
+    attachments = h.work / "leases" / lid
+    attachments.mkdir(parents=True, exist_ok=True)
+    handle = open_station(station, attachments=attachments)
+    try:
+        try:
+            dut = handle.dut
+        except KeyError:
+            dut = None
+
+        def flash(path: str) -> None:
+            if dut is None:
+                raise RuntimeError("this station has no dut node; use station.node(role)")
+            dut.flash(FlashImage.from_file(Path(path).expanduser()))
+
+        ns = {"station": handle, "dut": dut, "flash": flash, "FlashImage": FlashImage}
+        if command is not None:
+            exec(compile(command, "<lab lease -c>", "exec"), ns)
+            return
+        until = (datetime.now() + timedelta(seconds=seconds)).strftime("%H:%M")
+        code.interact(
+            banner=LEASE_BANNER.format(sid=sid, until=until, lid=lid), local=ns, exitmsg=""
+        )
+    finally:
+        handle.close()

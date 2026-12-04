@@ -36,6 +36,7 @@ class StationInfo:
     lock: StationLock | None = None
     detail: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    drain_pending: str | None = None  # drain once the current job or lease ends
 
 
 class StationBook:
@@ -143,6 +144,9 @@ class StationBook:
                 i.lock.release()
             i.owner, i.lock = None, None
             i.last_used = time.time()
+            if i.drain_pending is not None and i.state in ("ready", "suspect", "quarantined"):
+                pending, i.drain_pending = i.drain_pending, None
+                self._set(sid, "drain", None, pending)
             self._save(sid)
 
     # outcomes -----------------------------------------------------------------------------------
@@ -191,6 +195,25 @@ class StationBook:
             self._save(sid)
             return i.state
 
+    def drain(self, sid: str, detail: str) -> StationState:
+        """Take a station out of scheduling. A busy one finishes its job (or lease), then drains."""
+        with self._lock:
+            i = self.info[sid]
+            if i.state in ("leased", "resetting") or i.owner is not None:
+                i.drain_pending = detail or "drain requested"
+            else:
+                self._set(sid, "drain", None, detail)
+            self._save(sid)
+            return i.state
+
+    def undrain(self, sid: str, detail: str) -> StationState:
+        with self._lock:
+            i = self.info[sid]
+            i.drain_pending = None
+            self._set(sid, "undrain", None, detail)
+            self._save(sid)
+            return i.state
+
     def set_state(self, sid: str, event: str, detail: str = "") -> StationState:
         with self._lock:
             self._set(sid, event, None, detail)
@@ -220,6 +243,10 @@ class StationBook:
                 self._record_event(
                     sid, event if new == entry["from"] else f"{event}->{new}", job_id, detail
                 )
+        if i.state == "ready" and i.drain_pending is not None:
+            # drained while busy: now that it's free, take it out
+            pending, i.drain_pending = i.drain_pending, None
+            self._set(sid, "drain", job_id, pending)
 
     def _save(self, sid: str) -> None:
         if self._persist is not None:

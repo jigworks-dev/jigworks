@@ -716,8 +716,18 @@ class Engine:
                 index.end_lease(lease_id)
         record = result.record
         if station is not None:
-            self.stations.report_job(station.qualified_id, record, result.teardown_ok)
-            self.stations.release(station.qualified_id)
+            sid = station.qualified_id
+            state = self.stations.report_job(sid, record, result.teardown_ok)
+            if (
+                state == "ready"
+                and station.canary is not None
+                and self.health is not None
+                and self.config.health.reflash_after_job
+                and not self._cancel.is_set()
+            ):
+                self.listener("canary", {"station": sid, "why": "teardown"})
+                self.health.teardown_reflash(sid)
+            self.stations.release(sid)
         with self._cv:
             js.attempts.append(record)
             self._after_attempt(p, js, record)

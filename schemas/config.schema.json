@@ -148,6 +148,11 @@
           "title": "Quarantine Threshold",
           "type": "number"
         },
+        "reflash_after_job": {
+          "default": true,
+          "title": "Reflash After Job",
+          "type": "boolean"
+        },
         "requalify_cycles": {
           "default": 3,
           "title": "Requalify Cycles",

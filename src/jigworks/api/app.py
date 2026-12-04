@@ -86,6 +86,25 @@ class HookResult(BaseModel):
     reason: str | None = None
 
 
+class ByRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    by: str | None = None  # Unix socket only; over TCP it's the token's name
+
+
+class DrainRequest(ByRequest):
+    reason: str = Field("", max_length=500)
+
+
+class LeaseRequest(ByRequest):
+    selector: str = Field(description="A station id, or labels: board=nrf52840dk[,k=v]")
+    seconds: float = Field(1800, gt=0, le=24 * 3600, description="How long; at most a day")
+
+
+class ReproRequest(ByRequest):
+    station: str | None = None
+    any_station: bool = False
+
+
 class ApproveRequest(BaseModel):
     commit: str = Field(min_length=7, max_length=40, description="SHA (or a 7+ digit prefix)")
     by: str | None = None  # Unix socket only; over TCP it's the token's name
@@ -291,6 +310,78 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
             return daemon.requalify(station_id.replace("~", "/"))
         except KeyError as e:
             raise HTTPException(404, f"no station {station_id}") from e
+
+    def who(token: TokenEntry | None, by: str | None) -> str:
+        import getpass
+
+        return (token.name if token else "?") if tcp else (by or getpass.getuser())
+
+    @app.post("/stations/{station_id}/drain")
+    def drain(
+        station_id: str, body: DrainRequest, token: TokenEntry | None = lab_scope
+    ) -> dict[str, Any]:
+        """Take a station out of scheduling; a busy one drains when its job or lease ends."""
+        try:
+            return daemon.drain(
+                station_id.replace("~", "/"), by=who(token, body.by), reason=body.reason
+            )
+        except KeyError as e:
+            raise HTTPException(404, f"no station {station_id}") from e
+
+    @app.post("/stations/{station_id}/undrain")
+    def undrain(
+        station_id: str, body: ByRequest, token: TokenEntry | None = lab_scope
+    ) -> dict[str, Any]:
+        from jigworks.sched.operator import OperatorError
+
+        try:
+            return daemon.undrain(station_id.replace("~", "/"), by=who(token, body.by))
+        except KeyError as e:
+            raise HTTPException(404, f"no station {station_id}") from e
+        except OperatorError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.post("/leases", status_code=201)
+    def lease_start(body: LeaseRequest, token: TokenEntry | None = lab_scope) -> dict[str, Any]:
+        """Lease a station to a person for interactive work (``jigworks lab lease``)."""
+        from jigworks.sched.operator import OperatorError
+
+        try:
+            return daemon.lease_start(body.selector, by=who(token, body.by), seconds=body.seconds)
+        except OperatorError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.post("/leases/{lease_id}/heartbeat")
+    def lease_heartbeat(lease_id: str, _: TokenEntry | None = lab_scope) -> dict[str, Any]:
+        if not daemon.lease_heartbeat(lease_id):
+            raise HTTPException(410, f"lease {lease_id} has ended or was revoked")
+        return {"ok": True}
+
+    @app.post("/leases/{lease_id}/end")
+    def lease_end(lease_id: str, _: TokenEntry | None = lab_scope) -> dict[str, Any]:
+        from jigworks.sched.operator import OperatorError
+
+        try:
+            return daemon.lease_end(lease_id)
+        except OperatorError as e:
+            raise HTTPException(404, str(e)) from e
+
+    @app.post("/jobs/{job_id}/repro", status_code=201)
+    def repro(
+        job_id: str, body: ReproRequest, token: TokenEntry | None = lab_scope
+    ) -> dict[str, Any]:
+        """Rebuild the job's commit and rerun it, on the same station unless told otherwise."""
+        from jigworks.sched.repro import ReproError
+
+        try:
+            return daemon.repro(
+                job_id,
+                by=who(token, body.by),
+                station=body.station,
+                any_station=body.any_station,
+            )
+        except ReproError as e:
+            raise HTTPException(409 if "approve" in str(e) else 404, str(e)) from e
 
     @app.post("/runs/{run_id}/override")
     def override(

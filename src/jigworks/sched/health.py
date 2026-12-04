@@ -99,6 +99,13 @@ class HealthKeeper:
         self.book.report_canary(sid, res.ok, res.message)
         return res
 
+    def teardown_reflash(self, sid: str, why: str = "teardown") -> CanaryResult:
+        """After a job or lease: put the station's canary back on the board, so the next job
+        starts from known firmware (and the station proves it still works). Caller owns it."""
+        res = self._canary(sid, why)
+        self.book.report_canary(sid, res.ok, res.message)
+        return res
+
     # ------------------------------------------------------------------ requalify
     def requalify(self, sid: str, cycles: int | None = None) -> RequalifyResult:
         """Every cycle must pass; the station returns to ``ready`` only then. Caller owns the station."""

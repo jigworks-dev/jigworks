@@ -24,6 +24,7 @@ from jigworks.records.models import RunRecord
 from jigworks.records.writer import ResultsTree
 from jigworks.sched.engine import PRIORITY_VALUE, Engine, RunError, RunRequest
 from jigworks.sched.health import HealthKeeper
+from jigworks.sched.operator import OperatorError
 from jigworks.sched.stations import StationBook
 from jigworks.station.inventory import Inventory
 from jigworks.triggers.git import GitError, Mirror
@@ -168,6 +169,8 @@ class Daemon:
         self.schedule_tick_s = 20.0
         self.publish_http: Any = None  # tests replay recorded forge/chat responses here
         self._approve_lock = threading.Lock()
+        self._interactive: dict[str, str] = {}  # interactive lease id -> station
+        self.lease_sweep_s = 5.0
         self._threads: list[threading.Thread] = []
 
     # ------------------------------------------------------------------ lifecycle
@@ -286,6 +289,76 @@ class Daemon:
             "state": self.stations.state(sid),
             "cycles": [{"ok": c.ok, "message": c.message} for c in res.cycles],
         }
+
+    # ------------------------------------------------------------------ operator commands
+    def drain(self, station: str, *, by: str, reason: str = "") -> dict[str, Any]:
+        assert self.stations is not None and self.inventory is not None
+        sid = self.inventory.get(station).qualified_id
+        state = self.stations.drain(sid, f"drained by {by}" + (f": {reason}" if reason else ""))
+        pending = self.stations.info[sid].drain_pending is not None
+        return {"station": sid, "state": state, "pending": pending}
+
+    def undrain(self, station: str, *, by: str) -> dict[str, Any]:
+        assert self.stations is not None and self.inventory is not None
+        sid = self.inventory.get(station).qualified_id
+        if self.stations.state(sid) != "drained" and self.stations.info[sid].drain_pending is None:
+            raise OperatorError(f"{sid} is {self.stations.state(sid)}, not drained")
+        return {"station": sid, "state": self.stations.undrain(sid, f"returned by {by}")}
+
+    def lease_start(self, selector: str, *, by: str, seconds: float) -> dict[str, Any]:
+        """Lease a station to a person (``jigworks lab lease``) for up to ``seconds``."""
+        from jigworks.sched.operator import take
+
+        assert self.stations is not None and self.inventory is not None
+        assert self.index is not None
+        taken = take(self.stations, self.inventory, selector, f"lease:{by}")
+        lid = self.index.grant_lease(f"interactive:{by}", [taken.sid], by, ttl_s=seconds)
+        with self._lock:
+            self._interactive[lid] = taken.sid
+        log.info("station %s leased to %s for %.0fs (lease %s)", taken.sid, by, seconds, lid)
+        return {
+            "lease_id": lid,
+            "station": taken.sid,
+            "seconds": seconds,
+            "inventory": [str(s) for s in self.inventory.sources],
+        }
+
+    def lease_heartbeat(self, lease_id: str) -> bool:
+        assert self.index is not None
+        return lease_id in self._interactive and self.index.heartbeat(lease_id)
+
+    def lease_end(self, lease_id: str, why: str = "ended by the holder") -> dict[str, Any]:
+        from jigworks.sched.operator import give_back
+
+        assert self.stations is not None and self.inventory is not None
+        assert self.index is not None
+        with self._lock:
+            sid = self._interactive.pop(lease_id, None)
+        if sid is None:
+            raise OperatorError(f"no interactive lease {lease_id}")
+        self.index.end_lease(lease_id)
+        state = give_back(
+            self.stations,
+            self.health,
+            self.inventory.get(sid),
+            reflash=self.config.health.reflash_after_job,
+            why=why,
+        )
+        log.info("lease %s on %s ended (%s): %s", lease_id, sid, why, state)
+        return {"lease_id": lease_id, "station": sid, "state": state}
+
+    def repro(
+        self, job_id: str, *, by: str, station: str | None = None, any_station: bool = False
+    ) -> dict[str, Any]:
+        """Rebuild a job's commit and rerun it (``jigworks repro``)."""
+        from jigworks.sched.repro import find_job, request_body
+
+        tree = ResultsTree(self.home.results)
+        run, job = find_job(tree, job_id)
+        body = request_body(run, job, by=by, station=station, any_station=any_station)
+        rid = self.submit(body)
+        log.info("repro of %s (run %s) -> run %s", job_id, run.run_id, rid)
+        return {"run_id": rid, "original_run": run.run_id, "job_id": job_id}
 
     # ------------------------------------------------------------------ loops
     def _dispatch_loop(self) -> None:
@@ -515,9 +588,14 @@ class Daemon:
 
     def _lease_sweeper(self) -> None:
         assert self.index is not None
-        while not self.stop_event.wait(5):
+        while not self.stop_event.wait(self.lease_sweep_s):
             for lid in self.index.revoke_stale_leases():
-                log.warning("lease %s revoked: no heartbeat", lid)
+                log.warning("lease %s revoked: no heartbeat or out of time", lid)
+                if lid in self._interactive:
+                    try:
+                        self.lease_end(lid, "revoked: no heartbeat or out of time")
+                    except Exception:
+                        log.error("ending lease %s: %s", lid, traceback.format_exc())
 
     def _schedule_loop(self) -> None:
         """Start runs for plan events with ``cron`` (triggers/schedule.py)."""
