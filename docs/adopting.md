@@ -43,6 +43,14 @@ works for you; if it doesn't within an hour, that is the first thing we want to 
   diagnosis.
 * `jigworks triage link <diagnosis-code-or-test> <issue-url>` marks a known problem; reports and
   PR comments show the link next to matching failures.
+* `jigworks repro <job-id>` rebuilds a failed job's commit and reruns it on the same station,
+  then tells you whether the outcome repeated and whether the toolchain changed since.
+* Working on the bench: `jigworks lab drain <station>` before you unplug anything (it finishes
+  its current job first); `jigworks lab lease <station>` for a Python shell with the board's
+  handle while the scheduler keeps off it.
+* Pull requests: with `pull_requests: true` on the repo (and an `events.pr` in the plan), PRs run
+  too. PRs from forks by people without write access wait until you comment
+  `/jigworks approve <sha>`: read the [security](security.md) page first.
 
 ## What we'd like back
 

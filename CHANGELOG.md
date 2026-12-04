@@ -2,6 +2,43 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased (Phase 2a, M4)
+
+### Trust and approval (D17)
+
+* `repos[].pull_requests: true` polls PR heads (`refs/pull/*/head`, GitLab
+  `refs/merge-requests/*/head`) when the default branch's plan has an `events.pr`.
+* PRs from a branch of the repo, or by an author with write access, are trusted. Fork PRs by
+  anyone else are untrusted: their hardware jobs (or, with `trust.untrusted: wait`, the
+  default, every job) wait as `pending_approval`. The run is `awaiting_approval`, pending on the
+  forge, and the PR comment shows the approve command.
+* `jigworks approve <sha>`, `POST /approvals` (lab scope) or a maintainer's
+  `/jigworks approve <sha>` PR comment reruns that commit as `approved`. Approval is per commit.
+* A commit on no branch or tag is never trusted, whoever submits it.
+* Twister hardware variants run for trusted code only.
+* Run records gain `trust`, `pr`, `author`, `approval`; trigger `approval`.
+
+### Guardrails and environments
+
+* Flash guardrails refuse images that would lock a part (nRF APPROTECT/ERASEPROTECT, STM32
+  option bytes, Kconfig that locks debug or burns ESP32 eFuses): `guardrail_refused`, kind
+  `code`. Devices may set `allow_protection_writes`.
+* Builds and tests never see the daemon's secrets (`env:` names in `config.yaml`,
+  `JIGWORKS_INDEX_URL`); untrusted and approved runs get an allowlisted environment
+  (`trust.env_allow` adds to it).
+* Stations with a canary are reflashed with it after every job and lease
+  (`health.reflash_after_job`, on by default).
+
+### Operator commands
+
+* `jigworks lab drain | undrain <station>`.
+* `jigworks lab lease <station|labels> [--for 30m] [-c code]`: a Python shell with the
+  station handle (`station`, `dut`, `flash(path)`).
+* `jigworks repro <job-id> [--station S | --any-station]`: rebuild the job's commit, rerun it,
+  compare outcome and provenance.
+* API: `POST /stations/{id}/drain|undrain`, `/leases`, `/leases/{id}/heartbeat|end`,
+  `/jobs/{id}/repro`, `/approvals` (all lab scope).
+
 ## 0.2.1
 
 * The repository is public. README links are absolute (they work on PyPI); project URLs

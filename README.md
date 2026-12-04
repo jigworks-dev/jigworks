@@ -92,6 +92,9 @@ board in first.
        webhook_secret: env:JIGWORKS_HOOK_SECRET   # a verified push webhook polls the repo now
        forge:                           # commit statuses per gate + one PR comment
          token: env:JIGWORKS_GITHUB_TOKEN          # GitHub, GitLab or Forgejo/Gitea
+       pull_requests: true              # also run PRs (the plan needs events.pr)
+   trust:
+     untrusted: wait                    # fork PRs before approval: wait (run nothing) | build
    notify:                              # failures on main, fixes, station quarantines
      - kind: slack                      # slack | matrix (hookshot) | zulip (slack_incoming) | ntfy
        url: env:JIGWORKS_SLACK_WEBHOOK
@@ -110,6 +113,14 @@ board in first.
    commit is on an open PR, one comment that's edited on every run: gates, failures by
    diagnosis, ROM/RAM changes. If the lab blocked a run, `jigworks override <run> --reason R`
    publishes it as success with your name, but only when every failure has a station diagnosis.
+
+   With `pull_requests: true`, PRs run too. A PR from a branch of the repo, or by someone with
+   write access, is trusted. A PR from anyone else's fork is not: nothing of it touches a board
+   (with `untrusted: build`, its builds and emulated tests run first) until a maintainer reviews
+   the commit and comments `/jigworks approve <sha>` on the PR, or runs
+   `jigworks approve <sha>`. Approval is for that commit only. Read
+   [security](https://github.com/jigworks-dev/jigworks/blob/main/docs/security.md) before
+   turning this on for a public repo.
 
 With two boards of the same kind, a lab failure (unplugged board, flash failure, a console that
 goes silent) is retried on the other one; add a canary image per station
@@ -168,6 +179,10 @@ become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that
 | `jigworks logs <job-id> [-f]` | Console and runner logs of a job |
 | `jigworks report [--out DIR]` | Generate the static HTML report |
 | `jigworks lab list \| show \| check \| requalify` | Inventory, state, self-checks, requalification |
+| `jigworks lab drain \| undrain <station>` | Take a station out of scheduling (after its current job), or return it |
+| `jigworks lab lease <station\|labels> [--for 30m]` | A Python shell with a station's handle; it's reflashed with its canary afterwards |
+| `jigworks repro <job-id> [--station S]` | Rebuild a job's commit, rerun it on the same station, compare outcome and toolchain |
+| `jigworks approve <sha>` | Let a fork PR's commit run on hardware (after you've reviewed it) |
 | `jigworks token create \| list \| revoke` | API tokens for the daemon's TCP listener |
 | `jigworks override <run-id> --reason R` | Publish a run the lab blocked as success (station failures only) |
 | `jigworks triage link \| unlink \| list` | Tie a diagnosis code or test to a known issue; shown in reports and PR comments |

@@ -25,6 +25,10 @@ stations:
 Station ids are qualified by the lab: `oakland-bench/nrf52-a`. `canary.image` is relative to
 the inventory file.
 
+A device may set `allow_protection_writes: true` to let images write debug-lock, option-byte or
+eFuse settings, which the flash guardrails otherwise refuse
+([security](security.md#boards-flash-guardrails)). Only for boards you're willing to lose.
+
 ## Drivers
 
 | Capability | Driver | Settings |
@@ -47,3 +51,10 @@ eFuse MAC), otherwise the probe serial.
 `quarantined`). Two failed canaries in a row, or a station-diagnosis rate above
 `health.quarantine_threshold`, quarantines it. `jigworks lab requalify <station>` runs
 `health.requalify_cycles` canary cycles that must all pass to return it to `ready`.
+
+After every job and lease, a station with a canary is reflashed with it
+(`health.reflash_after_job`); a failed reflash makes it `suspect`.
+`jigworks lab drain <station>` takes a station out of scheduling (`drained`; a busy station
+finishes its job or lease first) and `jigworks lab undrain` returns it.
+`jigworks lab lease` holds a station for a person (`leased`) until they exit, their `--for` time
+runs out, or the shell stops sending heartbeats.
