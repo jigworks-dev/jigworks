@@ -102,6 +102,23 @@ def test_tcp_needs_a_token_with_the_right_scope(daemon, tokens, project):
     assert api.post("/runs", json={"repo": REPO}, headers=bearer(ci)).status_code == 401
 
 
+def test_enqueue_from_a_git_hook_is_accepted_locally(daemon, home, tmp_path):
+    import subprocess
+
+    from typer.testing import CliRunner
+
+    from jigworks.cli import app as cli
+
+    repo = tmp_path / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(repo)], check=True)
+    r = CliRunner().invoke(
+        cli, ["enqueue", str(repo), "main", "--event", "push", "--home", str(home.root)]
+    )
+    assert "literal_error" not in r.output, r.output
+    queued = daemon.index.queue(("queued", "running", "done"))
+    assert json.loads(queued[-1]["request"])["trigger"] == "hook"
+
+
 def test_unknown_fields_are_rejected(daemon):
     api = TestClient(create_app(daemon, tcp=False))
     r = api.post("/runs", json={"plan_root": "/x", "colour": "red"})

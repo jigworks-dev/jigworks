@@ -53,7 +53,9 @@ class SubmitRequest(BaseModel):
     filters: FiltersIn = Field(default_factory=FiltersIn)
     station: str | None = None
     priority: Priority = "interactive"
-    trigger: Literal["manual", "api"] | None = None
+    trigger: Literal["manual", "api", "hook"] | None = Field(
+        None, description="hook: a git post-receive hook (jigworks enqueue); over TCP always api"
+    )
     requested_by: str | None = Field(None, description="Set from the token over TCP")
     project: str | None = None
     plan_root: str | None = Field(None, description="Local plan directory (Unix socket only)")
