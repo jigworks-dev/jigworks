@@ -200,6 +200,7 @@ class Daemon:
             record_event=self.index.station_event,
             initial=self.index.station_states(),
         )
+        self.stations.reachable = self.agent_reachable
         self.health = HealthKeeper(
             self.stations,
             self.inventory,
@@ -370,7 +371,8 @@ class Daemon:
         if st.agent is None:
             return True
         a = self.agents.get(st.agent.name)
-        return a is not None and a.link() == "ok"
+        # An agent named in a static inventory file never registers: no heartbeats to judge by.
+        return a is None or a.link() == "ok"
 
     def _agent_watch(self) -> None:
         """D19: an agent silent for protocol.LOST_S makes its free stations suspect."""

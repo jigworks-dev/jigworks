@@ -176,6 +176,7 @@ become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that
 | `jigworks enqueue <repo> <ref> [--event E]` | Queue a run on the daemon |
 | `jigworks githook [--install BARE_REPO]` | A `post-receive` hook that enqueues pushes |
 | `jigworks status [run-id]` | Queue, stations, recent runs, or one run |
+| `jigworks agent -i lab/ --coordinator URL` | Serve this host's stations to a coordinator daemon ([remote stations](https://github.com/jigworks-dev/jigworks/blob/main/docs/remote-agent.md)) |
 | `jigworks logs <job-id> [-f]` | Console and runner logs of a job |
 | `jigworks report [--out DIR]` | Generate the static HTML report |
 | `jigworks lab list \| show \| check \| requalify` | Inventory, state, self-checks, requalification |
@@ -193,7 +194,7 @@ and commands that touch results take `--home` (default `$JIGWORKS_HOME` or `~/.l
 ## Docs
 
 * [Plan format](https://github.com/jigworks-dev/jigworks/blob/main/docs/plan-format.md) · [Inventory format](https://github.com/jigworks-dev/jigworks/blob/main/docs/inventory-format.md) · [Record format](https://github.com/jigworks-dev/jigworks/blob/main/docs/record-format.md)
-* [Bench guide](https://github.com/jigworks-dev/jigworks/blob/main/docs/bench-guide.md) · [Security and trust](https://github.com/jigworks-dev/jigworks/blob/main/docs/security.md) · [Adopting Jigworks](https://github.com/jigworks-dev/jigworks/blob/main/docs/adopting.md)
+* [Bench guide](https://github.com/jigworks-dev/jigworks/blob/main/docs/bench-guide.md) · [Remote stations](https://github.com/jigworks-dev/jigworks/blob/main/docs/remote-agent.md) · [macOS](https://github.com/jigworks-dev/jigworks/blob/main/docs/macos.md) · [Security and trust](https://github.com/jigworks-dev/jigworks/blob/main/docs/security.md) · [Adopting Jigworks](https://github.com/jigworks-dev/jigworks/blob/main/docs/adopting.md)
 * [Concept mapping to Jumpstarter, OpenHTF and Allure](https://github.com/jigworks-dev/jigworks/blob/main/docs/concept-mapping.md)
 * JSON Schemas for every format: [schemas/](https://github.com/jigworks-dev/jigworks/tree/main/schemas)
 * Decisions: [docs/decisions/](https://github.com/jigworks-dev/jigworks/tree/main/docs/decisions)

@@ -2,6 +2,31 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased (Phase 2a, M5)
+
+### Remote stations (D18-D20)
+
+* `jigworks agent` serves a bench host's stations to a coordinator daemon: HTTP per driver call,
+  a WebSocket per console, artifacts cached by sha256. Tests can't tell a remote station from a
+  local one. See [docs/remote-agent.md](docs/remote-agent.md).
+* Agents register with `POST /agents/register` using a token with the new `agent` scope.
+  `jigworks status` shows each agent and its link.
+* A network cut mid-test is `broken` with `agent_unreachable` (a station diagnosis). An agent
+  silent for 15 s makes its stations `suspect` until it's back; the agent tears down a lease whose
+  heartbeats stopped.
+* `lab`, `run` and `repro` on the coordinator see registered agents' stations.
+* Console drivers can be subscribed to (`Console.subscribe`), which is how the agent streams them.
+
+### macOS
+
+* CI runs the suite on macOS; [docs/macos.md](docs/macos.md) lists what works and the gaps.
+
+### Tests
+
+* `JIGWORKS_TEST_REMOTE=1` runs the whole suite with the fake lab behind a loopback agent (a CI
+  job), plus network faults (drop, delay, half-open) through a proxy and a local-vs-remote record
+  equivalence test.
+
 ## 0.3.0 (Phase 2a, M4)
 
 ### Trust and approval (D17)

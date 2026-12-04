@@ -1,0 +1,68 @@
+# Remote stations: `jigworks agent`
+
+The daemon (the **coordinator**) doesn't have to sit next to the boards. Run `jigworks agent` on
+each bench host; it registers its stations with the coordinator, which schedules them like its
+own. Builds and test code run on the coordinator; every driver call (power, flash, reset) goes to
+the agent over HTTP and the console streams back over a WebSocket. A test can't tell a remote
+station from a local one: same handle, same errors, same records (decision D20).
+
+```
+ coordinator (daemon, builds, test code)          bench host (jigworks agent)
+ ───────────────────────────────────────          ────────────────────────────
+ POST /agents/register  <──── every 5 s ───────── agent: name, url, key, stations
+ lease, power, flash, reset ── HTTP ────────────> the agent's own drivers, guardrails, locks
+ console.expect() <──────── WebSocket ─────────── console bytes
+ artifacts ── PUT /artifacts/<sha256> ─────────> cache (sent once per image)
+```
+
+## Set it up
+
+On the coordinator, listen on the network and make a token with the `agent` scope:
+
+```yaml
+# <home>/config.yaml on the coordinator
+api:
+  listen: 0.0.0.0:8780
+```
+
+```sh
+jigworks token create bench1 --scope agent      # the secret is printed once
+```
+
+On the bench host, with its inventory (the same format as a local one):
+
+```sh
+export JIGWORKS_AGENT_TOKEN=...                 # from the coordinator; never on the command line
+jigworks agent -i lab/ --coordinator http://ci-host:8780 --advertise http://bench1:8790
+```
+
+`jigworks status` and `jigworks lab list` on the coordinator then show the agent and its stations.
+`jigworks lab lease`, `lab requalify`, `run` and `repro` on the coordinator use remote stations too.
+
+The agent keeps its key in `<home>/agent/key` (0600) across restarts; the coordinator keeps each
+agent's stations and key in `<home>/agents/<agent>--<lab>.yaml` (0600). An agent can also be used
+without registering: write such a file yourself with `key: env:NAME`.
+
+The agent takes the host's station locks (`<home>/locks`), so `jigworks lab lease` or a local
+daemon on the bench host never uses a board the agent has leased. Run the agent with the same
+`--home` as anything else on that host.
+
+## When the network fails (decision D19)
+
+| What happens | Coordinator | Agent |
+| --- | --- | --- |
+| No heartbeat for 15 s during a job | the attempt is `broken` with `agent_unreachable` (station), never `failed`; it's retried elsewhere | tears the station down (power off) and frees it |
+| Agent silent for 15 s | its free stations become `suspect`; no canary runs while it's away (it would quarantine healthy boards) | |
+| A lease ends while the agent is away | the station goes `suspect`, not `ready` | |
+| Agent back | each suspect station gets a canary through the agent, then `ready` | ends any lease left from before, with teardown |
+
+Drilled on the reference bench (a Pi 4 agent, a MacBook coordinator) by freezing the agent
+mid-test: the console wait failed with `agent_unreachable` 14 s after the freeze, both stations
+went suspect, and both were back in `ready` within a second of the agent resuming.
+
+## Security
+
+The agent's API can power, flash and read every board it serves. It needs its key (or a lease
+token) on every request, but speaks plain HTTP: keep agents and the coordinator on a private
+network (a lab VLAN, Tailscale) or put TLS in front. An `agent` token can register stations and
+nothing else; the coordinator only reaches agents at the URL they registered.

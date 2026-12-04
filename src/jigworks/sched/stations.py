@@ -62,6 +62,8 @@ class StationBook:
         self._persist = persist
         self._record_event = record_event
         self.on_state_change: Callable[[str, str, str, str], None] | None = None
+        # False while a remote station's agent is lost (D19): it can't become ready then.
+        self.reachable: Callable[[str], bool] = lambda sid: True
         self._lock = threading.RLock()
         self._waiters: dict[str, dict[str, tuple[int, float]]] = {}
         self.info: dict[str, StationInfo] = {}
@@ -234,6 +236,11 @@ class StationBook:
     def _set(self, sid: str, event: str, job_id: str | None, detail: str) -> None:
         i = self.info[sid]
         new = transition(i.state, event)
+        if new == "ready" and i.state != "ready" and not self.reachable(sid):
+            # e.g. a lease ending while the agent is unreachable: suspect, and the health
+            # loop's canary returns it once the agent is back
+            new = "suspect"
+            detail = (detail + "; " if detail else "") + "its agent is unreachable"
         if new != i.state or event in ("lease", "canary_fail", "canary_pass", "requalify_fail"):
             entry = {
                 "at": iso(),

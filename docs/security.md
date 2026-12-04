@@ -86,6 +86,15 @@ After every job and lease, stations with a canary are reflashed with it
 * An override (`jigworks override`) is refused unless every failed or broken job has only
   station diagnoses; the run records who and why.
 
+## Remote agents
+
+* An `agent` token can register stations and nothing else. The coordinator keeps each agent's key
+  in `<home>/agents/*.yaml` (mode 0600).
+* The agent's API can power, flash and read every board it serves. Every request needs the
+  agent's key or a lease token, but the API is plain HTTP: keep agents and the coordinator on a
+  private network or put TLS in front.
+* The agent checks the flash guardrails itself; it doesn't trust the coordinator to have checked.
+
 ## Forge tokens and chat webhooks
 
 Forge tokens (`repos[].forge.token`) need only what Jigworks uses:

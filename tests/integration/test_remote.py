@@ -354,3 +354,24 @@ def test_agent_api_needs_its_key(local_lab, tmp_path):
                 urllib.request.urlopen(req, timeout=5)
             assert e.value.code == 401
         assert not lb.agent.leases
+
+
+def test_a_lease_ending_while_the_agent_is_lost_leaves_the_station_suspect(
+    home, local_lab, tmp_path, short_lost
+):
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        d = Daemon(home, no_idle_canary(), None, poll=False)
+        d.start()
+        try:
+            body = _registration(lb, local_lab)
+            d.register_agent(body)
+            lease = d.lease_start("fake-bench/nrf-a", by="alice", seconds=300)
+            deadline = time.monotonic() + LOST * 3
+            while not d.agents["bench1"].lost and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert d.agents["bench1"].lost
+            d.lease_end(lease["lease_id"])
+            assert d.stations is not None
+            assert d.stations.state("fake-bench/nrf-a") == "suspect"
+        finally:
+            d.stop()

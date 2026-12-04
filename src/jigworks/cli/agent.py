@@ -62,7 +62,7 @@ def agent(
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
     )
     h = Home.resolve(home).ensure()
-    inv = resolve_inventory(inventory, h, Path.cwd())
+    inv = resolve_inventory(inventory, h, Path.cwd(), with_agents=False)
     if inv is None or not inv.stations:
         typer.echo("no inventory: pass --inventory (or set `inventory:` in config.yaml)", err=True)
         raise typer.Exit(2)

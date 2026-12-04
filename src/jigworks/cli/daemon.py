@@ -39,7 +39,7 @@ def daemon(
     )
     h = Home.resolve(home).ensure()
     config = h.config()
-    inv = resolve_inventory(inventory, h, Path.cwd())
+    inv = resolve_inventory(inventory, h, Path.cwd(), with_agents=False)
     d = Daemon(h, config, inv, max_runs=max_runs, poll=not no_poll)
 
     def on_signal(signum: int, frame: Any) -> None:
