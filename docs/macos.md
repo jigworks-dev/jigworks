@@ -13,6 +13,8 @@ On an Apple-silicon MacBook (macOS 27), with a Raspberry Pi 4 running `jigworks 
   device id (a reset-to-banner round trip takes about 1.8 s).
 * Canaries and requalification through the agent; the agent-freeze drill (see
   [remote-agent.md](remote-agent.md)).
+* Building the firmware on the Mac and testing it on the Pi's boards: the 20-run soak (see
+  [remote-agent.md](remote-agent.md)).
 * The Unix socket: macOS limits its path to 104 bytes, so a long `--home` puts the socket under
   `/tmp` (handled).
 
@@ -20,7 +22,7 @@ On an Apple-silicon MacBook (macOS 27), with a Raspberry Pi 4 running `jigworks 
 
 | Gap | Today | To support it |
 | --- | --- | --- |
-| Building Zephyr firmware | Needs the Zephyr SDK and a west workspace on the Mac, as on Linux (the SDK has macOS builds) | Nothing in Jigworks; install them. Not yet tried on the reference Mac |
+| Building Zephyr firmware | Works: Zephyr SDK 0.17.2 (`macos-aarch64` minimal bundle plus the ARM toolchain) and a west workspace; a blinky for the nRF52840 DK builds in about 8 s | With Homebrew's CMake 4, Zephyr 4.2 fails unless `ZEPHYR_TOOLCHAIN_VARIANT` is set; Jigworks now sets it to `zephyr` for west builds when it's unset |
 | Emulated tests (QEMU) | The Zephyr SDK ships QEMU for Linux only | `brew install qemu`; Jigworks finds `qemu-system-*` on `PATH` |
 | Stable console port names | There's no `/dev/serial/by-id` on macOS; ports are `/dev/cu.usbmodem<…>` | Name ports by USB serial number (resolved with pyserial, on both OSes): planned |
 | `jigworks init` board detection | Linux only (reads sysfs) | The same detection through pyserial's port list (VID, PID, serial number): planned |

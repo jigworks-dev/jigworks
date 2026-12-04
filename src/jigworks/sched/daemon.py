@@ -201,6 +201,7 @@ class Daemon:
             initial=self.index.station_states(),
         )
         self.stations.reachable = self.agent_reachable
+        self.stations.free_elsewhere = self.agent_free
         self.health = HealthKeeper(
             self.stations,
             self.inventory,
@@ -349,6 +350,7 @@ class Daemon:
                     "agent %s registered from %s: %s", name, a.url, ", ".join(ids) or "no stations"
                 )
             assert a is not None
+            a.busy = list(body.get("busy") or [])
             a.key = body["key"]
             a.version = body.get("version", "")
             a.last_seen = now
@@ -361,6 +363,18 @@ class Daemon:
                     # suspect stations get a canary from the health loop now the agent answers
                     self.stations.record(sid, "agent_back", f"agent {name} reachable again")
         return {"ok": True, "stations": a.stations}
+
+    def agent_free(self, sid: str) -> bool:
+        """False while something on the agent's own host holds the station's lock."""
+        assert self.inventory is not None
+        try:
+            st = self.inventory.get(sid)
+        except KeyError:
+            return True
+        if st.agent is None:
+            return True
+        a = self.agents.get(st.agent.name)
+        return a is None or sid not in a.busy
 
     def agent_reachable(self, sid: str) -> bool:
         assert self.inventory is not None

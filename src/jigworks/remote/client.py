@@ -13,6 +13,8 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
+import queue
 import threading
 import time
 import urllib.error
@@ -27,6 +29,8 @@ from jigworks.station.drivers.base import ActionLog, Console, DriverError, Flash
 from jigworks.station.handle import StationHandle
 from jigworks.station.inventory import AgentRef, Device, Station
 
+# Console replay delay (D20): absorbs this much network jitter. JIGWORKS_CONSOLE_PLAYOUT_S tunes it.
+PLAYOUT_S = float(os.environ.get("JIGWORKS_CONSOLE_PLAYOUT_S") or 0.25)
 OP_TIMEOUT_S = 900.0  # a flash of a big image through a slow probe
 
 
@@ -173,6 +177,63 @@ class _Lease:
             return None  # unreachable or already gone: the agent tears down on its own
 
 
+class Playout:
+    """Delivers console chunks with the spacing they had on the bench host (D20).
+
+    Each chunk carries the agent's arrival time. The first chunks fix the offset between the two
+    clocks (the smallest seen: the fastest trip); each chunk is then delivered ``delay`` seconds
+    after its agent time plus that offset. Network jitter below ``delay`` disappears, so a test
+    timing two console lines with ``t.clock()`` measures the board, not the Wi-Fi.
+    """
+
+    def __init__(self, deliver: Callable[[str, Any], None], delay: float):
+        self.deliver = deliver
+        self.delay = delay
+        self._offset: float | None = None
+        self._last_due = 0.0
+        self._q: queue.Queue[tuple[float, str, Any] | None] = queue.Queue()
+        self._thread = threading.Thread(target=self._run, name="console-playout", daemon=True)
+        self._thread.start()
+
+    def push(self, kind: str, payload: Any, at: float | None = None) -> None:
+        now = time.monotonic()
+        if at is None:
+            due = now  # the backlog, or an event without a time: as soon as possible
+        else:
+            seen = now - at
+            self._offset = seen if self._offset is None else min(self._offset, seen)
+            due = at + self._offset + self.delay
+        due = max(due, self._last_due)  # never reorder
+        self._last_due = due
+        self._q.put((due, kind, payload))
+
+    def close(self) -> None:
+        self._q.put(None)
+
+    def flush(self) -> None:
+        """Deliver everything received so far, now (before a ``mark()``)."""
+        done = threading.Event()
+        self._hurry = True
+        self._q.put((0.0, "flushed", done))
+        done.wait(5)
+        self._hurry = False
+
+    _hurry = False
+
+    def _run(self) -> None:
+        while True:
+            item = self._q.get()
+            if item is None:
+                return
+            due, kind, payload = item
+            if kind == "flushed":
+                payload.set()
+                continue
+            while not self._hurry and (wait := due - time.monotonic()) > 0:
+                time.sleep(min(wait, 0.01))
+            self.deliver(kind, payload)
+
+
 class RemoteConsole(Console):
     """The coordinator's copy of a console on an agent."""
 
@@ -185,6 +246,7 @@ class RemoteConsole(Console):
         self._ws: Any = None
         self._reader: threading.Thread | None = None
         self.port = f"agent://{lease.client.ref.name}/{role}"  # never a local path
+        self._playout = Playout(self._deliver, PLAYOUT_S)
         lease.on_lost.append(self._set_gone)
 
     def _open(self) -> None:
@@ -219,12 +281,12 @@ class RemoteConsole(Console):
             for raw in ws:
                 msg = json.loads(raw)
                 if msg.get("t") == "data":
-                    self._feed(msg["d"].encode("utf-8"))
+                    self._playout.push("data", msg["d"], msg.get("at"))
                 elif msg.get("t") == "gone":
                     try:
                         raise_error(msg["error"])
                     except DriverError as e:
-                        self._set_gone(e)
+                        self._playout.push("gone", e)  # after the output before it
         except Exception as e:
             if not self._closed:
                 self._set_gone(
@@ -238,6 +300,16 @@ class RemoteConsole(Console):
                 AgentUnreachable(f"agent {self._lease.client.ref.name} closed the console stream")
             )
 
+    def mark(self) -> None:
+        self._playout.flush()
+        super().mark()
+
+    def _deliver(self, kind: str, payload: Any) -> None:
+        if kind == "data":
+            self._feed(payload.encode("utf-8"))
+        else:
+            self._set_gone(payload)
+
     def _write(self, data: bytes) -> None:
         if self._lease.lost is not None:
             raise self._lease.lost
@@ -249,6 +321,7 @@ class RemoteConsole(Console):
             ) from None
 
     def _close(self) -> None:
+        self._playout.close()
         if self._ws is not None:
             with contextlib.suppress(Exception):
                 self._stack.close()

@@ -51,6 +51,7 @@ class AgentRegistration(BaseModel):
     version: str = ""
     stations: list[dict[str, Any]] = []
     leases: dict[str, str] = {}
+    busy: list[str] = []
 
 
 class SubmitRequest(BaseModel):

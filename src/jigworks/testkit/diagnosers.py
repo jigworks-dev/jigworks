@@ -27,6 +27,7 @@ STATION_CODES: dict[str, tuple[str, str]] = {
     # Remote agent (D19): the network or the agent, never the code.
     "agent_unreachable": ("agent_unreachable", "station"),
     "agent_error": ("agent_error", "station"),
+    "station_busy": ("station_busy", "station"),
     "sim_setup_failed": ("sim_setup_failed", "station"),
     "unknown_driver": ("unknown_driver", "test"),
     "bad_config": ("bad_config", "test"),

@@ -4,6 +4,14 @@
       "AgentRegistration": {
         "description": "What `jigworks agent` sends to register (and to heartbeat).",
         "properties": {
+          "busy": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Busy",
+            "type": "array"
+          },
           "key": {
             "minLength": 16,
             "title": "Key",

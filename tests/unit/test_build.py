@@ -136,3 +136,13 @@ def test_failed_build_summary_names_the_error():
     assert _error_line(log).startswith('west: unknown command "build"')
     cmake = "-- Configuring\nCMake Error at CMakeLists.txt:3 (find_package):\n  Could not find Zephyr\n-- Configuring incomplete, errors occurred!\n"
     assert "errors occurred" in _error_line(cmake)
+
+
+def test_west_builds_name_the_zephyr_toolchain():
+    from jigworks.build.runner import west_env_defaults
+
+    assert west_env_defaults({})["ZEPHYR_TOOLCHAIN_VARIANT"] == "zephyr"
+    assert (
+        west_env_defaults({"ZEPHYR_TOOLCHAIN_VARIANT": "gnuarmemb"})["ZEPHYR_TOOLCHAIN_VARIANT"]
+        == "gnuarmemb"
+    )

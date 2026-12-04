@@ -146,8 +146,10 @@ one host.
 
 **Status (M5):** agent, remote handle, registration, D19 rules, the loopback suite (CI) and the
 fault tests are done. On the bench, a MacBook coordinator drove the Pi agent's boards (leases,
-flashing, canaries) and passed the agent-freeze drill. Open: the 20-run soak across the network
-(needs a Zephyr toolchain on the coordinator) and the physical cable-pull and power-cut drills.
+flashing, canaries) and passed the agent-freeze drill. The 20-run soak across the network (build on
+the Mac, blink test on the Pi's boards) passed 20 of 20 after adding console timestamps; the first
+soak failed one run on Wi-Fi jitter (the D20 risk, now handled by a jitter buffer). Open: the
+physical cable-pull and power-cut drills.
 
 ### M7 · gpio, meter, monitors, richer test kit (3 weeks)
 

@@ -43,9 +43,30 @@ The agent keeps its key in `<home>/agent/key` (0600) across restarts; the coordi
 agent's stations and key in `<home>/agents/<agent>--<lab>.yaml` (0600). An agent can also be used
 without registering: write such a file yourself with `key: env:NAME`.
 
-The agent takes the host's station locks (`<home>/locks`), so `jigworks lab lease` or a local
-daemon on the bench host never uses a board the agent has leased. Run the agent with the same
-`--home` as anything else on that host.
+Run the agent with the same `--home` as anything else on that host, so they share its station
+locks (see [Sharing a bench host](#sharing-a-bench-host)).
+
+## Timing across the network (decision D20)
+
+Test code runs on the coordinator, so a test that times two console lines with `t.clock()` would
+measure the network too. The agent stamps every console chunk with the time it left the board,
+and the coordinator replays chunks with their original spacing, 250 ms late (a jitter buffer).
+Timing between console lines then matches the bench host to within a few milliseconds, as long as
+network jitter stays under 250 ms (`JIGWORKS_CONSOLE_PLAYOUT_S` changes it). `mark()` (before a
+flash or reset) flushes the buffer first, so old output never counts as new.
+
+On the reference bench (a MacBook on Wi-Fi as coordinator, a Pi 4 agent), a test timing a
+1 s LED toggle between two console lines measured 0.898-1.024 s over 20 runs before this, and
+failed one run against its 0.9-1.1 s limit; with it, 0.9964-1.0051 s and 20 of 20 passed.
+
+The cost is 250 ms more latency per console answer. Timing that needs better than that, or that
+isn't on the console, belongs in agent-side primitives (`wait_edge`, `sample`; not built yet).
+
+## Sharing a bench host
+
+The agent takes the host's station locks, so a local daemon or `jigworks lab lease` on the bench
+host never uses a board the agent has leased, and the other way round: each registration lists
+the stations something else on the host holds, and the coordinator doesn't schedule those.
 
 ## When the network fails (decision D19)
 

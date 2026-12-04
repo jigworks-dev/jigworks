@@ -108,7 +108,21 @@ class Agent:
             "version": _version(),
             "stations": [station_json(s) for s in self.inventory.stations],
             "leases": {lid: lz.station.qualified_id for lid, lz in self.leases.items()},
+            "busy": self.busy(),
         }
+
+    def busy(self) -> list[str]:
+        """Stations locked by something else on this host (its own daemon, `lab lease`)."""
+        mine = {lz.station.qualified_id for lz in list(self.leases.values())}
+        out = []
+        for st in self.inventory.stations:
+            if st.qualified_id in mine:
+                continue
+            try:
+                StationLock(self.locks, st.qualified_id).acquire().release()
+            except StationBusy:
+                out.append(st.qualified_id)
+        return out
 
     # ------------------------------------------------------------------ leases
     def lease(self, station: str, holder: str = "coordinator") -> dict[str, Any]:
@@ -120,7 +134,9 @@ class Agent:
         try:
             lock.acquire()
         except StationBusy as e:
-            raise AgentError(409, str(e)) from e
+            raise AgentError(
+                409, str(e), {"type": "DriverError", "code": "station_busy", "message": str(e)}
+            ) from e
         lid = new_id("lease")
         workdir = self.home / "leases" / lid
         workdir.mkdir(parents=True, exist_ok=True)
@@ -446,7 +462,7 @@ def create_agent_app(agent: Agent) -> Any:
 
         def tap(kind: str, payload: Any) -> None:
             msg = (
-                {"t": "data", "d": payload}
+                {"t": "data", "d": payload, "at": time.monotonic()}  # when it left the board
                 if kind == "data"
                 else {"t": "gone", "error": error_json(payload)}
             )

@@ -64,6 +64,8 @@ class StationBook:
         self.on_state_change: Callable[[str, str, str, str], None] | None = None
         # False while a remote station's agent is lost (D19): it can't become ready then.
         self.reachable: Callable[[str], bool] = lambda sid: True
+        # False while another host's process holds a remote station (its agent says so).
+        self.free_elsewhere: Callable[[str], bool] = lambda sid: True
         self._lock = threading.RLock()
         self._waiters: dict[str, dict[str, tuple[int, float]]] = {}
         self.info: dict[str, StationInfo] = {}
@@ -136,6 +138,9 @@ class StationBook:
             if i.owner is not None or i.state not in (allow_states or SCHEDULABLE):
                 return False
             if self._outranked(sid, owner):
+                return False
+            if not self.free_elsewhere(sid):
+                i.detail = "in use on its agent's host"
                 return False
             lock = StationLock(self.locks_dir, sid)
             try:

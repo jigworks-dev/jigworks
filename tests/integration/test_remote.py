@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import threading
 import time
 from pathlib import Path
@@ -375,3 +376,59 @@ def test_a_lease_ending_while_the_agent_is_lost_leaves_the_station_suspect(
             assert d.stations.state("fake-bench/nrf-a") == "suspect"
         finally:
             d.stop()
+
+
+def test_a_station_busy_on_the_agent_host_is_not_scheduled(project, home, local_lab, tmp_path):
+    from jigworks.sched.client import DaemonClient
+    from jigworks.station.lock import StationLock
+
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        # something on the bench host itself (its own daemon, `lab lease`) holds nrf-a
+        held = StationLock(lb.agent.locks, "fake-bench/nrf-a").acquire()
+        d = Daemon(home, no_idle_canary(), None, poll=False)
+        d.start()
+        try:
+            body = {**_registration(lb, local_lab), "busy": lb.agent.busy()}
+            assert body["busy"] == ["fake-bench/nrf-a"]
+            d.register_agent(body)
+            run = DaemonClient(home).submit_and_follow(
+                RunRequest(plan_root=project, filters=Filters(kinds=["hardware"])),
+                lambda k, d: None,
+            )
+            assert run["outcome"] == "passed", run
+            hw = next(j for j in run["jobs"] if j["key"].startswith("test:smoke:hw"))
+            assert hw["station_id"] == "fake-bench/nrf-b" and hw["attempts"] == 1
+            assert d.stations is not None and d.stations.state("fake-bench/nrf-a") == "ready"
+        finally:
+            d.stop()
+            held.release()
+
+
+def test_console_playout_removes_network_jitter():
+    from jigworks.remote.client import Playout
+
+    got: list[tuple[float, str]] = []
+    po = Playout(lambda k, d: got.append((time.monotonic(), d)), delay=0.25)
+    t0 = time.monotonic()
+    # the board printed a line at agent times 0.0, 0.1, 0.2, 0.3; the network delivered them
+    # with 0-150 ms of jitter (the second one late, the third early)
+    for at, arrive in ((0.0, 0.05), (0.1, 0.30), (0.2, 0.31), (0.3, 0.36)):
+        while time.monotonic() - t0 < arrive:
+            time.sleep(0.002)
+        po.push("data", f"line {at}", at=t0 - 0.05 + at)
+    time.sleep(0.5)
+    po.close()
+    gaps = [b[0] - a[0] for a, b in itertools.pairwise(got)]
+    assert [d for _, d in got] == ["line 0.0", "line 0.1", "line 0.2", "line 0.3"]
+    assert all(abs(g - 0.1) < 0.02 for g in gaps), gaps
+
+
+def test_mark_flushes_buffered_output():
+    from jigworks.remote.client import Playout
+
+    got: list[str] = []
+    po = Playout(lambda k, d: got.append(d), delay=5.0)
+    po.push("data", "old banner", at=time.monotonic())
+    po.flush()  # what RemoteConsole.mark() does before ignoring "output so far"
+    assert got == ["old banner"]
+    po.close()

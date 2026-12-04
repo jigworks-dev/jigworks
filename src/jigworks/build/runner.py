@@ -115,6 +115,8 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
         "JIGWORKS_SOURCE": str(source),
         "JIGWORKS_BUILD_ID": build.id,
     }
+    if build.command is None:
+        west_env_defaults(env)
     record = TestRecord(
         kind="build",
         test_id=f"{ctx.plan.name}/build:{build.id}",
@@ -239,3 +241,11 @@ def _error_line(log_text: str) -> str | None:
         if _ERROR_RX.search(ln) and not ln.lower().startswith("usage:"):
             return ln[:200]
     return lines[-1][:200] if lines else None
+
+
+def west_env_defaults(env: dict[str, str]) -> dict[str, str]:
+    """Zephyr's own default, spelled out: with CMake 4 (Homebrew's, on macOS) Zephyr 4.2's SDK
+    lookup fails when ``ZEPHYR_TOOLCHAIN_VARIANT`` is unset ("if given arguments ... Unknown
+    arguments specified" in FindZephyr-sdk.cmake)."""
+    env.setdefault("ZEPHYR_TOOLCHAIN_VARIANT", "zephyr")
+    return env

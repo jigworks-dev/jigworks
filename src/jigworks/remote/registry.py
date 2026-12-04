@@ -27,6 +27,7 @@ class AgentState:
     key: str = ""
     version: str = ""
     stations: list[str] = field(default_factory=list)
+    busy: list[str] = field(default_factory=list)  # locked by something else on the agent's host
     files: list[Path] = field(default_factory=list)
     registered_at: float = field(default_factory=time.time)
     last_seen: float = field(default_factory=time.monotonic)
@@ -42,6 +43,7 @@ class AgentState:
             "url": self.url,
             "version": self.version,
             "stations": self.stations,
+            "busy": self.busy,
             "link": self.link(),
             "last_seen_s": round(time.monotonic() - self.last_seen, 1),
         }
