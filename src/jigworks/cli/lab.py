@@ -116,6 +116,13 @@ def lab_check(
         bool,
         typer.Option("--canary/--no-canary", help="Also flash the canary and expect its banner."),
     ] = True,
+    wiring: Annotated[
+        bool,
+        typer.Option(
+            "--wiring/--no-wiring",
+            help="Switch each board's power off and on to prove it's wired to that switch.",
+        ),
+    ] = True,
     inventory: InvOpt = None,
     home: HomeOpt = None,
     json_out: JsonOpt = False,
@@ -123,7 +130,7 @@ def lab_check(
     """Driver self-check per station, then (by default) power-cycle, flash the canary and expect its banner."""
     from jigworks.station.canary import run_canary
     from jigworks.station.drivers.base import DriverError
-    from jigworks.station.handle import _power_up_for_console, open_station
+    from jigworks.station.handle import _power_up_for_console, check_power_wiring, open_station
     from jigworks.station.lock import StationBusy, StationLock
 
     h, inv = _inventory(inventory, home)
@@ -154,6 +161,20 @@ def lab_check(
                             res["checks"].append(
                                 {"node": node.role, "capability": cap, "ok": ok, "message": msg}
                             )
+                        if wiring:
+                            try:
+                                wired = check_power_wiring(node)
+                            except DriverError as e:
+                                wired = (False, str(e))
+                            if wired is not None:
+                                res["checks"].append(
+                                    {
+                                        "node": node.role,
+                                        "capability": "wiring",
+                                        "ok": wired[0],
+                                        "message": wired[1],
+                                    }
+                                )
                     if canary and st.canary:
                         out = run_canary(
                             st,

@@ -94,7 +94,10 @@ jigworks run --only hardware
 ```
 
 `jigworks lab check` explains the usual failures: missing tools, port permissions, ModemManager,
-a hub uhubctl can't see.
+a hub uhubctl can't see. It also switches each board's power off and on to prove the hub port in
+the inventory powers *that* board (its console port must go away and come back). Run it after
+moving or recabling the bench: a swapped cable otherwise goes unnoticed while every power cycle
+hits the wrong board. `--no-wiring` skips this.
 
 ## Run the daemon as a service
 

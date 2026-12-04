@@ -323,3 +323,45 @@ def _power_up_for_console(node: Node, timeout: float = 15.0) -> None:
             raise _port_not_enumerating(node.power._power, port, "did not appear after power on")
         time.sleep(0.2)
     time.sleep(0.3)  # let udev finish with the new port
+
+
+def check_power_wiring(node: Node, timeout: float = 10.0) -> tuple[bool, str] | None:
+    """Does this node's power switch power *this* board? Off: its console port must go away;
+    on: it must come back. None when it can't be told (no power control, a network console).
+
+    Catches swapped cables after a bench is moved: the hub port still exists, but switches
+    another board, and this board's port stays.
+    """
+    import os
+    import time
+
+    if not isinstance(node.power, _ConsoleAwarePower):
+        return None
+    port = getattr(node._console, "port", None)
+    if not port or not port.startswith("/"):
+        return None
+    power = node.power._power
+    where = getattr(power, "describe", None)
+    what = where() if callable(where) else f"{getattr(power, 'name', 'power')}"
+    power.off()
+    deadline = time.monotonic() + timeout
+    while os.path.exists(port):
+        if time.monotonic() > deadline:
+            power.on()
+            return (
+                False,
+                f"{port} is still there after switching off {what}: that switch powers another "
+                "board (cables swapped after a move?), or this board has another power source",
+            )
+        time.sleep(0.2)
+    # Stay off as long as a power cycle would: on-board probes (the nRF DK's J-Link) switched
+    # back on too soon can boot in the wrong mode and never enumerate.
+    time.sleep(float(getattr(power, "off_time", 0) or 0))
+    power.on()
+    deadline = time.monotonic() + 30.0
+    while not os.path.exists(port):
+        if time.monotonic() > deadline:
+            return (False, f"{port} did not come back after switching {what} on")
+        time.sleep(0.2)
+    time.sleep(0.3)
+    return (True, f"{what} switches this board (console port went away and came back)")

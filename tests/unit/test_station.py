@@ -70,3 +70,42 @@ def test_station_locks_are_shared_across_homes(tmp_path):
 
         with pytest.raises(StationBusy):
             StationLock(b.locks, "lab/x").acquire()
+
+
+def test_power_wiring_check_catches_swapped_cables(tmp_path):
+    """After a bench move, a hub port can switch another board: this board's port stays."""
+    from jigworks.station.drivers.base import ActionLog
+    from jigworks.station.handle import Node, check_power_wiring
+
+    port = tmp_path / "ttyACM-board-a"
+    port.touch()
+
+    class Switch:
+        name = "testpower"
+
+        def __init__(self, controls: bool):
+            self.controls = controls
+
+        def describe(self):
+            return "hub 1-1 port 1"
+
+        def on(self):
+            if self.controls:
+                port.touch()
+
+        def off(self):
+            if self.controls:
+                port.unlink(missing_ok=True)
+
+    class Console:
+        is_open = False
+
+        def __init__(self):
+            self.port = str(port)
+
+    ok = check_power_wiring(Node("dut", None, {}, Switch(True), None, Console(), ActionLog()))
+    assert ok is not None and ok[0] and port.exists()
+    bad = check_power_wiring(
+        Node("dut", None, {}, Switch(False), None, Console(), ActionLog()), timeout=0.5
+    )
+    assert bad is not None and not bad[0] and "cables swapped" in bad[1]

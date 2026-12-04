@@ -35,6 +35,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ### Operator commands
 
+* `jigworks lab check` checks power wiring: each board's console port must go away when its
+  hub port is switched off and come back when it's on (catches swapped cables after a move;
+  `--no-wiring` skips it).
 * `jigworks lab drain | undrain <station>`.
 * `jigworks lab lease <station|labels> [--for 30m] [-c code]`: a Python shell with the
   station handle (`station`, `dut`, `flash(path)`).

@@ -112,6 +112,9 @@ class UhubctlPower:
         res = self.exec(self._argv(None), 20)
         return self._parse_state(res.output) if res.returncode == 0 else None
 
+    def describe(self) -> str:
+        return f"hub {self.hub} port {self.port}"
+
     def self_check(self) -> list[tuple[bool, str]]:
         if uhubctl_path() is None:
             return [(False, "uhubctl is not installed")]
