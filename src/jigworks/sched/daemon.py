@@ -214,8 +214,11 @@ class Daemon:
         self.stop_event.set()
         for eng in list(self.engines.values()):
             eng.cancel()
-        for t in list(self.running.values()):
-            t.join(timeout=60)
+        with self._lock:
+            threads = list(self.running.values())
+        for t in threads:
+            if t.ident is not None:  # started
+                t.join(timeout=60)
         if self.health is not None:
             self.health.stop()
         for server in self._servers:
@@ -376,9 +379,9 @@ class Daemon:
                     t = threading.Thread(
                         target=self._run, args=(run_id, body), name=f"run:{run_id}", daemon=True
                     )
-                    with self._lock:
+                    with self._lock:  # started under the lock: stop() never sees an unstarted one
+                        t.start()
                         self.running[run_id] = t
-                    t.start()
                     continue
             self.stop_event.wait(0.2)
 
