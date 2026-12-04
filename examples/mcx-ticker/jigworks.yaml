@@ -28,6 +28,7 @@ tests:
     build: app
     runner: jigworks
     entry: tests/hil/listen.py:test
+    timeout: 8m
     variants:
       hw:
         provider: lab

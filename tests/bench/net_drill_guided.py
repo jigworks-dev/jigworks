@@ -1,25 +1,26 @@
 """Guided network-pull drill (success criterion 5): unplug a bench host's network mid-test.
 
 Run it on the coordinator, while ``jigworks daemon`` runs there and the bench host's
-``jigworks agent`` is registered with it, in a terminal you can see from the bench host::
+``jigworks agent`` is registered with it::
 
-    python tests/bench/net_drill_guided.py --plan examples/mcx-ticker \\
-        --target frdm_mcxa153 --test listen
+    python tests/bench/net_drill_guided.py --plan examples/mcx-ticker --target frdm_mcxa153
 
 It starts a hardware run through the daemon and waits until the test is running on a station
-of a remote agent. Then it tells you to unplug that host's network cable, notices the agent
-stop answering, waits for Jigworks to give up on the attempt, tells you to plug the cable back
-in, and checks:
+of a remote agent. Then it beeps, says "pull now" aloud (macOS) and gives you ``--pull-window``
+seconds (150) to get to that host and unplug its network cable. Leave the cable out at least a
+minute, plug it back in and come back: the script notices the agent stop answering and answer
+again by itself, and checks:
 
 * the interrupted attempt is ``broken`` with a station diagnosis (``agent_unreachable``),
   never ``failed``;
+* the cable stayed out until Jigworks gave up on the agent;
 * the station was marked ``suspect``;
 * once the host is back, the agent answers again and the station returns to ``ready`` on its
   own (agent re-registration and the health keeper's canary), without a requalify.
 
-The test must run for a while after boot: ``listen`` in examples/mcx-ticker watches 30 s of
-ticks; the zephyr-hil-demo ``stability`` test pings for ~20 s. Jigworks gives up on an agent
-after ``JIGWORKS_AGENT_LOST_S`` (15 s by default), so the cable stays out for about that long.
+The test must outlast the walk: ``listen`` in examples/mcx-ticker watches 3 min of ticks, the
+zephyr-hil-demo ``hold`` test pings for ~3 min. Jigworks gives up on an agent after
+``JIGWORKS_AGENT_LOST_S`` (15 s by default); a cable back in sooner doesn't count.
 
 A host with Wi-Fi as well as Ethernet keeps answering over Wi-Fi when the cable comes out:
 switch Wi-Fi off first (or pick a host that has only one link).
@@ -38,18 +39,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from power_drill import load_inventory, start_run, through_daemon, wait_for_main_phase
-from unplug_guided import BOLD, GREEN, RED, RESET, ask, say, shout
+from unplug_guided import BOLD, GREEN, RED, RESET, YELLOW, ask, say, shout
 
 from jigworks.home import Home
 from jigworks.records.index import Index
 from jigworks.records.writer import ResultsTree
 
-PULL_WINDOW_S = 30.0
-BACK_WITHIN_S = 300.0
+PULL_WINDOW_S = 150.0  # to walk to the bench host and pull its cable
+BACK_WITHIN_S = 900.0  # for the cable to go back in and the station to requalify itself
 
 CHECK_TEXT = {
     "broken_not_failed": "The interrupted attempt is 'broken' (a lab problem), not 'failed'",
     "station_diagnosis": "It carries a station diagnosis (e.g. agent_unreachable)",
+    "out_long_enough": "The cable stayed out until Jigworks gave up on the agent",
     "station_suspect": "The station was marked suspect",
     "agent_back": "The agent answers again after the cable is back",
     "station_ready_again": "The station went back to ready by itself (no requalify)",
@@ -67,10 +69,11 @@ def reachable(url: str) -> bool:
         return False
 
 
-def wait_for_cut(url: str, attempt: Path) -> str:
-    """ "pulled" once the agent misses two checks in a row; "too_late" if the attempt ended."""
+def wait_for_cut(url: str, attempt: Path, window: float) -> str:
+    """Returns "pulled" once the agent misses two checks in a row, "too_late" if the attempt
+    ended first, else "timeout"."""
     misses = 0
-    deadline = time.time() + PULL_WINDOW_S
+    deadline = time.time() + window
     while time.time() < deadline:
         if (attempt / "record.json").exists():
             return "too_late"
@@ -88,8 +91,9 @@ def state_of(home: Home, sid: str) -> str:
 def one_pull(args: argparse.Namespace, home: Home, n: int) -> dict:
     inventory = load_inventory(None, home)
     say(f"\n{BOLD}--- network pull {n} of {args.repeat} ({args.target}) ---{RESET}")
-    say("Starting a run through the daemon. Building and flashing takes a minute or so;")
-    say("go stand by the bench host. I'll tell you when to pull its network cable.")
+    say("Starting a run through the daemon. Building and flashing takes a minute or so.")
+    say(f"When it's running I'll beep and say 'pull now'; you then have {args.pull_window:.0f} s")
+    say("to get to the bench host and unplug its network cable.")
     proc, out_text, t0 = start_run(args)
     out: dict = {"cut": None, "station": None}
     found = wait_for_main_phase(args, home, proc, t0)
@@ -104,26 +108,35 @@ def one_pull(args: argparse.Namespace, home: Home, n: int) -> dict:
     url, host = st.agent.url, st.agent.name
     out.update(station=sid, attempt=str(attempt), agent=host)
 
-    shout(f"PULL NOW: the network cable of agent {host} ({url})")
-    status = wait_for_cut(url, attempt)
+    shout(
+        f"PULL NOW: the network cable of agent {host} ({url})\n"
+        f"  You have {args.pull_window:.0f} s. Leave it out at least a minute, plug it back in,"
+        " then come back.",
+        spoken=f"Pull now: the network cable of {host}",
+    )
+    status = wait_for_cut(url, attempt, args.pull_window)
     if status != "pulled":
         why = (
             "the test ended before the network went"
             if status == "too_late"
-            else "the agent kept answering for 30 s (Wi-Fi still up?)"
+            else f"the agent kept answering for {args.pull_window:.0f} s (Wi-Fi still up?)"
         )
         say(f"{RED}{why}; this one won't count.{RESET}")
         proc.wait()
         return {**out, "ok": False, "finished_before_cut": True, "why": why}
     out["cut"] = time.time()
     say(f"{GREEN}Got it: {host} stopped answering at {time.strftime('%H:%M:%S')}.{RESET}")
-    say("Leave it out. Waiting for Jigworks to give up on the attempt (about 15 s)...")
+    say("Waiting for Jigworks to give up on the attempt (about 15 s)...")
+    too_soon = False
     while not (attempt / "record.json").exists() and proc.poll() is None:
-        time.sleep(0.2)
+        if not too_soon and reachable(url):
+            too_soon = True
+            say(f"{YELLOW}{host} answers again already: the cable went back in too soon.{RESET}")
+        time.sleep(0.5)
     first = ResultsTree(home.results).read_record(attempt / "record.json")
     diags = [d.code for d in first.diagnoses if d.kind == "station"]
     say(f"The attempt ended {first.status} ({', '.join(diags) or 'no station diagnosis'}).")
-    ask(f"Plug {host}'s network cable back in, then press Enter")
+    say(f"Waiting for {host} to answer again (plug the cable back in if it's still out)...")
 
     t_back = time.time()
     back = False
@@ -133,7 +146,9 @@ def one_pull(args: argparse.Namespace, home: Home, n: int) -> dict:
             break
         time.sleep(1)
     if back:
-        say(f"{GREEN}{host} answers again ({time.time() - t_back:.0f} s).{RESET}")
+        say(
+            f"{GREEN}{host} answers again ({time.time() - out['cut']:.0f} s after the pull).{RESET}"
+        )
     say("Waiting for the run to finish and the station to come back to ready...")
     proc.wait(timeout=args.wait)
     ready = False
@@ -148,6 +163,7 @@ def one_pull(args: argparse.Namespace, home: Home, n: int) -> dict:
     checks = {
         "broken_not_failed": first.status == "broken",
         "station_diagnosis": bool(diags),
+        "out_long_enough": not too_soon,
         "station_suspect": any("->suspect" in e["kind"] for e in events if e["at"] >= since),
         "agent_back": back,
         "station_ready_again": ready,
@@ -174,7 +190,13 @@ def main() -> int:
     )
     ap.add_argument("--plan", required=True)
     ap.add_argument("--target", required=True, help="board target whose hardware job to cut")
-    ap.add_argument("--test", default="listen", help="test to interrupt (must run ~20 s+)")
+    ap.add_argument("--test", default="listen", help="test to interrupt (runs ~3 min)")
+    ap.add_argument(
+        "--pull-window",
+        type=float,
+        default=PULL_WINDOW_S,
+        help="seconds to get to the bench host and pull (keep it below the test's length)",
+    )
     ap.add_argument("--repeat", type=int, default=2)
     ap.add_argument(
         "--after-expects",
@@ -197,6 +219,7 @@ def main() -> int:
         wait=1200.0,
         after_expects=cli.after_expects,
         extra=["--test", cli.test],
+        pull_window=cli.pull_window,
     )
     results: list[dict] = []
     n = 0

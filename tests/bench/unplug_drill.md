@@ -23,17 +23,19 @@ back in, checks the same points as the automated drill and requalifies the board
 python tests/bench/unplug_guided.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab
 ```
 
-Run it in a terminal you can see from the hub (3 pulls per board type by default; `--repeat`,
+It interrupts the `hold` test (3 min of pings). When the test is running it beeps and says
+"pull now" aloud (macOS), and you have `--pull-window` seconds (150) to get to the hub and pull,
+so the terminal can be in another room. 3 pulls per board type by default (`--repeat`,
 `--target` to change). The first time, it offers to map the labels printed on the hub to the
 logical ports (they usually differ): it switches each board off in turn and asks which one went
 dark. `--map-labels` redoes the mapping.
 
 Per pull, expect:
 
-1. `PULL NOW: the <board> on hub label N`: unplug that cable within ~20 s (the `stability`
-   test is pinging the board). Pulling a different board gets a warning.
-2. `Got it: unplugged`; leave it out until asked to plug it back in (after Jigworks has
-   recorded the interrupted attempt and started the retry on the other board).
+1. `PULL NOW: the <board> on hub label N`: unplug that cable within the window. Pulling a
+   different board gets a warning.
+2. Leave it out ~30 s (Jigworks records the interrupted attempt and starts the retry on the
+   other board within seconds), plug it back in, go back and press Enter.
 3. A checklist: `broken` not `failed`, a station diagnosis (`device_gone`), retried on the
    sibling, the board marked suspect/quarantined, the hub port switched off.
 4. The board is requalified (3 canary cycles) and back to `ready`.
@@ -58,7 +60,7 @@ goes through the daemon.
 
 * **Power cut** (automated): `power_drill.py` cuts the port with `uhubctl` on the agent's host
   over SSH (the test holds the agent's lease). `--ssh <host>` if the agent's URL isn't a host
-  you can `ssh` to.
+  you can `ssh` to. No one needs to be at the bench, so it keeps the short `stability` test.
 
   ```sh
   python tests/bench/power_drill.py --plan examples/zephyr-hil-demo \
@@ -72,8 +74,10 @@ goes through the daemon.
 * **Network pull** (guided): `net_drill_guided.py` runs a long test on a station behind an
   agent, tells you to unplug that host's network cable, and checks the attempt ends `broken`
   with `agent_unreachable`, the station goes `suspect`, and, once the cable is back, the agent
-  answers again and the station returns to `ready` without a requalify. The host must have
-  no other link (switch Wi-Fi off first).
+  answers again and the station returns to `ready` without a requalify. Same 150 s window and
+  spoken cue; leave the cable out at least a minute, plug it back in and come back (the script
+  notices the agent answering again by itself). The host must have no other link (switch
+  Wi-Fi off first).
 
   ```sh
   python tests/bench/net_drill_guided.py --plan examples/mcx-ticker --target frdm_mcxa153

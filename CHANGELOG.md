@@ -21,7 +21,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   the board, not the network.
 * The bench drills run through the daemon and remote agents: `power_drill.py` cuts power on
   the agent's host over SSH, `unplug_guided.py` notices remote pulls, and the new
-  `net_drill_guided.py` walks you through unplugging a bench host's network.
+  `net_drill_guided.py` walks you through unplugging a bench host's network. The guided
+  drills interrupt 3-minute tests (`hold` in the demo, `listen` in mcx-ticker), say "pull now"
+  aloud on macOS and give you `--pull-window` seconds (150) to get to the bench.
 * `examples/mcx-ticker`: NXP FRDM-MCXA153 with pyOCD (`tick` measures the period; `listen`
   runs 30 s for the drills).
 * An agent whose station definitions change (labels, ports, power wiring) but not their ids is

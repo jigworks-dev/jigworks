@@ -39,6 +39,14 @@ tests:
     variants:
       hw: { provider: lab, requires: { board: [nrf52840dk, esp32c3_devkitc] } }
 
+  - id: hold        # hardware only: the guided drills pull cables during this one (~3 min)
+    build: app
+    runner: jigworks
+    entry: tests/hil/hold.py:test
+    timeout: 8m
+    variants:
+      hw: { provider: lab, requires: { board: [nrf52840dk, esp32c3_devkitc] } }
+
   - id: timing
     build: app
     runner: jigworks

@@ -5,7 +5,7 @@ tests:
 
 * `tick` flashes the board and measures the tick period from when each line arrived
   (`console.matched_at`): 0.49-0.51 s.
-* `listen` watches 60 ticks (30 s), long enough to pull a cable mid-test
+* `listen` watches 360 ticks (3 min), long enough to walk to the bench and pull a cable
   (`tests/bench/net_drill_guided.py`, `tests/bench/unplug_guided.py`).
 
 Bench host: `pip install 'jigworks[pyocd]'`, `pyocd pack install mcxa153`, and on Linux the

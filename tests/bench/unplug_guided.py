@@ -4,8 +4,8 @@ Run it on the bench host in a terminal you can watch while standing at the hub::
 
     python tests/bench/unplug_guided.py --plan examples/zephyr-hil-demo --inventory ~/bench/lab
 
-For each pull it starts a hardware run of the ``stability`` test, waits until the test is running,
-then tells you which board to unplug (by the label printed on the hub). It notices the pull,
+For each pull it starts a hardware run of the ``hold`` test (~3 min of pings), waits until the
+test is running, then beeps, says "pull now" aloud (macOS) and tells you which board to unplug (by the label printed on the hub). It notices the pull,
 tells you when to plug back in, checks what success criterion 3 asks, explains each result, and
 requalifies the board. Default: 3 pulls per board type.
 
@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -52,7 +53,7 @@ from jigworks.station.inventory import Inventory, Station
 from jigworks.station.lock import StationBusy, StationLock
 
 CURRENT_RUN: list[subprocess.Popen] = []  # the jigworks run of the pull in progress
-PULL_WINDOW_S = 30.0  # the stability test pings for ~20 s after boot
+PULL_WINDOW_S = 150.0  # time to walk over and pull; the hold test pings for ~3 min after boot
 
 BOARD_NAMES = {"nrf52840dk": "nRF52840 DK", "esp32c3_devkitc": "ESP32-C3 DevKitC"}
 
@@ -72,9 +73,17 @@ def say(msg: str = "") -> None:
     print(msg, flush=True)
 
 
-def shout(msg: str) -> None:
+def speak(msg: str) -> None:
+    """Out loud too, for a laptop in the next room (macOS ``say``)."""
+    if shutil.which("say"):
+        subprocess.Popen(["say", msg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def shout(msg: str, spoken: str | None = None) -> None:
     bar = "=" * max(60, len(msg) + 4)
     say(f"\a\n{YELLOW}{BOLD}{bar}\n  {msg}\n{bar}{RESET}\n")
+    if spoken:
+        speak(spoken)
 
 
 def ask(prompt: str) -> str:
@@ -184,7 +193,9 @@ def driver_failures(actions: Path) -> int:
     return sum(1 for line in actions.read_text().splitlines() if " FAILED " in line)
 
 
-def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, float | None]:
+def wait_for_pull(
+    inventory: Inventory, sid: str, attempt: Path, window: float = PULL_WINDOW_S
+) -> tuple[str, float | None]:
     """Watch every station's console port until the right one disappears.
 
     Returns ("pulled", time), ("too_late", None) if the attempt ended first (including the
@@ -198,7 +209,7 @@ def wait_for_pull(inventory: Inventory, sid: str, attempt: Path) -> tuple[str, f
     ports = {s.qualified_id: console_port(s) for s in inventory.stations if s.agent is None}
     present = {k for k, p in ports.items() if p and os.path.exists(p)}
     warned: set[str] = set()
-    deadline = time.time() + PULL_WINDOW_S
+    deadline = time.time() + window
     while time.time() < deadline:
         if (attempt / "record.json").exists():
             return "too_late", None
@@ -230,8 +241,9 @@ def one_pull(
     requalified = requalify_not_ready(args, home, inventory)
     if requalified:
         say(f"(requalified first: {', '.join(requalified)})")
-    say("Starting a run of the stability test. Building and flashing takes ~30-60 s;")
-    say("go stand by the hub. I'll tell you which cable to pull.")
+    say(f"Starting a run of the {args.extra[-1]} test. Building and flashing takes a minute or so.")
+    say(f"When it's running I'll beep and say 'pull now'; you then have {args.pull_window:.0f} s")
+    say("to get to the bench and pull the cable I name here.")
     proc, out_text, t0 = start_run(args)
     CURRENT_RUN[:] = [proc]
     out: dict = {"cut": None, "station": None}
@@ -243,8 +255,12 @@ def one_pull(
     attempt, sid = found
     st = inventory.get(sid)
     out.update(station=sid, attempt=str(attempt), label=hub_label(st))
-    shout(f"PULL NOW: the {name} on {where(st)}   ({sid})")
-    status, at = wait_for_pull(inventory, sid, attempt)
+    shout(
+        f"PULL NOW: the {name} on {where(st)}   ({sid})\n"
+        f"  You have {args.pull_window:.0f} s. Leave it out ~30 s, plug it back in, then come back.",
+        spoken=f"Pull now: the {name} on {where(st)}",
+    )
+    status, at = wait_for_pull(inventory, sid, attempt, args.pull_window)
     if status == "pulled":
         out["cut"] = at
         say(f"{GREEN}Got it: unplugged at {time.strftime('%H:%M:%S')}. Leave it out.{RESET}")
@@ -252,7 +268,7 @@ def one_pull(
         out["cut"] = time.time()
         out["finished_before_cut"] = True
         say(
-            f"{RED}{'The test ended before the cable came out' if status == 'too_late' else 'No pull seen within 30 s'}; "
+            f"{RED}{'The test ended before the cable came out' if status == 'too_late' else f'No pull seen within {args.pull_window:.0f} s'}; "
             f"this one won't count.{RESET}"
         )
 
@@ -261,7 +277,7 @@ def one_pull(
         while not (attempt / "record.json").exists() and proc.poll() is None:
             time.sleep(0.2)
         say("Jigworks has recorded the interrupted attempt and is retrying on the other board.")
-        ask(f"Plug the cable back into {where(st)}, then press Enter")
+        ask(f"Once the cable is back in {where(st)}, press Enter")
         say("Waiting for the retry to finish...")
 
     r = evaluate(args, home, proc, out_text, out)
@@ -313,7 +329,13 @@ def main() -> int:
         "--target", action="append", help="board target(s); default: every target in the lab"
     )
     ap.add_argument("--repeat", type=int, default=3, help="pulls per board type")
-    ap.add_argument("--test", default="stability", help="test to interrupt (must run ~20 s)")
+    ap.add_argument("--test", default="hold", help="test to interrupt (runs ~3 min)")
+    ap.add_argument(
+        "--pull-window",
+        type=float,
+        default=PULL_WINDOW_S,
+        help="seconds to get to the bench and pull (keep it below the test's length)",
+    )
     ap.add_argument("--map-labels", action="store_true", help="(re)map hub labels, then exit")
     ap.add_argument("--home", type=Path, default=None)
     cli = ap.parse_args()
@@ -362,6 +384,7 @@ def main() -> int:
             wait=1200.0,
             after_expects=4,
             extra=["--test", cli.test],
+            pull_window=cli.pull_window,
         )
         if len(target_stations(inventory, target)) < 2:
             say(f"{YELLOW}{target}: fewer than two stations, so no retry on a sibling.{RESET}")
