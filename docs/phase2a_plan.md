@@ -148,8 +148,21 @@ one host.
 fault tests are done. On the bench, a MacBook coordinator drove the Pi agent's boards (leases,
 flashing, canaries) and passed the agent-freeze drill. The 20-run soak across the network (build on
 the Mac, blink test on the Pi's boards) passed 20 of 20 after adding console timestamps; the first
-soak failed one run on Wi-Fi jitter (the D20 risk, now handled by a jitter buffer). Open: the
-physical cable-pull and power-cut drills.
+soak failed one run on Wi-Fi jitter (the D20 risk, now handled by a jitter buffer).
+
+A second bench host, an Orange Pi 5 with an NXP FRDM-MCXA153 (pyOCD) reached over Tailscale,
+joined the same coordinator; a 40-run soak across both agents passed 40 of 40. Drills through the
+agents (`tests/bench/`, run from the coordinator):
+
+* **Power cut** (criterion 4, `power_drill.py`, power cut over SSH on the agent's host): 2/2.
+* **Cable pull** (`unplug_guided.py`, 3 pulls on the Pi's DKs): 3/3. In one, the retry's board
+  didn't enumerate; Jigworks quarantined it and passed on the replugged one.
+* **Network pull** (criterion 5, `net_drill_guided.py`, the Orange Pi's Ethernet): the first run
+  found a bug, fixed with a regression test: an outage shorter than the 15 s lost-agent limit made
+  a short console `expect` time out as the test's fault. **Open:** the re-run on the bench.
+
+The bench work also fixed console timing (`console.matched_at`, serial stamping), agent station
+edits that never reached the coordinator, and canary-length CLI timeouts.
 
 ### M7 · gpio, meter, monitors, richer test kit (3 weeks)
 

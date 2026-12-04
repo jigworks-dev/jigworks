@@ -32,6 +32,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   `agent_unreachable` (a station problem), not the firmware's fault: a network outage shorter
   than the lost-agent threshold made a test `failed` in the Orange Pi network-pull drill.
 * A console counts as silent if only whitespace arrived (a line ending read on its own).
+* CLI calls that run canaries (`lab requalify`, `undrain`, `lease` start and end) wait up to
+  15 min for the daemon instead of 60 s; three canary cycles through an agent take over a minute.
 * `console.matched_at`: when the text an `expect()` matched arrived, on the `t.clock()` clock.
   Time output against output with it; `expect()` may return later than the line arrived.
 * The serial console stamps a line when its first byte arrives (it could be up to 100 ms late).

@@ -19,6 +19,8 @@ InvOpt = Annotated[
     Path | None, typer.Option("--inventory", "-i", help="Inventory file or directory.")
 ]
 
+CANARY_WAIT_S = 900.0  # daemon calls that run canaries: a few minutes through an agent
+
 
 def _inventory(inventory: Path | None, home: Path | None):
     h = Home.resolve(home)
@@ -237,7 +239,8 @@ def lab_requalify(
     sid = inv.get(station).qualified_id
     client = DaemonClient(h)
     if client.alive():
-        res = client.post(f"/stations/{sid.replace('/', '~')}/requalify", {})
+        # 3 canary cycles; through an agent each is ~20 s (hub power cycle, upload, flash)
+        res = client.post(f"/stations/{sid.replace('/', '~')}/requalify", {}, timeout=CANARY_WAIT_S)
     else:
         try:
             writer = WriterLock(h).acquire("lab requalify")
@@ -371,7 +374,9 @@ def lab_undrain(
     client = DaemonClient(h)
     try:
         if client.alive():
-            res = client.post(f"/stations/{sid.replace('/', '~')}/undrain", {"by": by})
+            res = client.post(
+                f"/stations/{sid.replace('/', '~')}/undrain", {"by": by}, timeout=CANARY_WAIT_S
+            )
         else:
             writer = _writer(h, "lab undrain")
             try:
@@ -427,7 +432,11 @@ def lab_lease(
 
     if client.alive():
         try:
-            res = client.post("/leases", {"selector": selector, "seconds": seconds, "by": by})
+            res = client.post(  # may run an idle canary first
+                "/leases",
+                {"selector": selector, "seconds": seconds, "by": by},
+                timeout=CANARY_WAIT_S,
+            )
         except DaemonError as e:
             typer.echo(str(e), err=True)
             raise typer.Exit(1) from e
@@ -444,7 +453,10 @@ def lab_lease(
 
         def end() -> str:
             try:
-                return client.post(f"/leases/{lid}/end", {}).get("state", "?")
+                # teardown, and the canary reflash for stations that have one
+                return client.post(f"/leases/{lid}/end", {}, timeout=CANARY_WAIT_S).get(
+                    "state", "?"
+                )
             except DaemonError as e:
                 return f"? ({e})"
 

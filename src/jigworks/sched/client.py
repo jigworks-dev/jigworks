@@ -61,8 +61,8 @@ class DaemonClient:
     def get(self, path: str, timeout: float = 60) -> Any:
         return self._request("GET", path, timeout=timeout)
 
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        return self._request("POST", path, body)
+    def post(self, path: str, body: dict[str, Any], timeout: float = 60) -> Any:
+        return self._request("POST", path, body, timeout=timeout)
 
     def submit(self, body: dict[str, Any]) -> str:
         return self.post("/runs", body)["run_id"]
