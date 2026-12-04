@@ -22,6 +22,8 @@ from jigworks.plan.compile import Filters
 from jigworks.records.index import Index
 from jigworks.records.models import RunRecord
 from jigworks.records.writer import ResultsTree
+from jigworks.remote import protocol
+from jigworks.remote.registry import AgentState
 from jigworks.sched.engine import PRIORITY_VALUE, Engine, RunError, RunRequest
 from jigworks.sched.health import HealthKeeper
 from jigworks.sched.operator import OperatorError
@@ -172,6 +174,12 @@ class Daemon:
         self._interactive: dict[str, str] = {}  # interactive lease id -> station
         self.lease_sweep_s = 5.0
         self._threads: list[threading.Thread] = []
+        # Remote agents (M5): their stations live in <home>/agents/*.yaml inventory files.
+        if self.inventory is None:
+            self.inventory = Inventory()
+        self.agents: dict[str, AgentState] = {}
+        self.agents_dir = self.home.root / "agents"
+        self._load_agent_files()
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -198,6 +206,7 @@ class Daemon:
             self.home,
             self.config.health,
             on_quarantine=lambda sid, detail: self.publisher().quarantined(sid, detail),
+            reachable=self.agent_reachable,
         ).start()
         self._start_server()
         for target, name in (
@@ -205,6 +214,7 @@ class Daemon:
             (self._lease_sweeper, "leases"),
             (self._poll_loop, "poller"),
             (self._schedule_loop, "schedule"),
+            (self._agent_watch, "agents"),
         ):
             t = threading.Thread(target=target, name=name, daemon=True)
             t.start()
@@ -261,6 +271,127 @@ class Daemon:
             self.logs[run_id] = EventLog()
         return run_id
 
+    # ------------------------------------------------------------------ remote agents
+    def _load_agent_files(self) -> None:
+        """Stations of agents registered before a restart: usable once they re-register."""
+        assert self.inventory is not None
+        for f in sorted(self.agents_dir.glob("*--*.yaml")):
+            try:
+                part = Inventory.load(f)
+            except Exception as e:
+                log.warning("ignoring %s: %s", f, e)
+                continue
+            for st in part.stations:
+                assert st.agent is not None
+                a = self.agents.setdefault(st.agent.name, AgentState(st.agent.name, st.agent.url))
+                a.stations.append(st.qualified_id)
+                if f not in a.files:
+                    a.files.append(f)
+            self.inventory.stations += part.stations
+            self.inventory.sources += part.sources
+
+    def register_agent(self, body: dict[str, Any]) -> dict[str, Any]:
+        """An agent's registration, repeated every few seconds as its heartbeat."""
+        from jigworks.remote.registry import write_agent_inventory
+
+        assert self.inventory is not None
+        from jigworks.remote.protocol import PROTOCOL_VERSION
+
+        if int(body.get("protocol") or 1) != PROTOCOL_VERSION:
+            raise ValueError(
+                f"agent {body['name']} speaks protocol {body.get('protocol')}, this daemon "
+                f"{PROTOCOL_VERSION}: run the same jigworks version on both"
+            )
+        name = body["name"]
+        now = time.monotonic()
+        with self._lock:
+            a = self.agents.get(name)
+            stations = sorted(f"{s.get('lab')}/{s['id']}" for s in body.get("stations") or [])
+            changed = (
+                a is None
+                or a.url != body["url"]
+                or sorted(a.stations) != stations
+                or a.key != body["key"]
+            )
+            if changed:
+                local = {s.qualified_id for s in self.inventory.stations if s.agent is None}
+                clash = sorted(set(stations) & local)
+                if clash:
+                    raise ValueError(
+                        f"agent {name}: stations already served by this host: {', '.join(clash)}"
+                    )
+                others = {sid for n, o in self.agents.items() if n != name for sid in o.stations}
+                clash = sorted(set(stations) & others)
+                if clash:
+                    raise ValueError(
+                        f"agent {name}: stations already served by another agent: {', '.join(clash)}"
+                    )
+                files, ids = write_agent_inventory(self.agents_dir, body)
+                fresh = Inventory.load_many(files) if files else Inventory()
+                old_files = {str(f) for f in (a.files if a else [])}
+                self.inventory.stations[:] = [
+                    s
+                    for s in self.inventory.stations
+                    if not (s.agent is not None and s.agent.name == name)
+                ] + fresh.stations
+                self.inventory.sources[:] = [
+                    s for s in self.inventory.sources if s not in old_files
+                ] + fresh.sources
+                if a is None:
+                    a = AgentState(name, body["url"])
+                    self.agents[name] = a
+                a.url, a.stations, a.files = body["url"], ids, files
+                if self.stations is not None:
+                    for sid in ids:
+                        self.stations.add(sid)
+                log.info(
+                    "agent %s registered from %s: %s", name, a.url, ", ".join(ids) or "no stations"
+                )
+            assert a is not None
+            a.key = body["key"]
+            a.version = body.get("version", "")
+            a.last_seen = now
+            back = a.lost
+            a.lost = False
+        if back:
+            log.info("agent %s is back", name)
+            if self.stations is not None:
+                for sid in a.stations:
+                    # suspect stations get a canary from the health loop now the agent answers
+                    self.stations.record(sid, "agent_back", f"agent {name} reachable again")
+        return {"ok": True, "stations": a.stations}
+
+    def agent_reachable(self, sid: str) -> bool:
+        assert self.inventory is not None
+        try:
+            st = self.inventory.get(sid)
+        except KeyError:
+            return False
+        if st.agent is None:
+            return True
+        a = self.agents.get(st.agent.name)
+        return a is not None and a.link() == "ok"
+
+    def _agent_watch(self) -> None:
+        """D19: an agent silent for protocol.LOST_S makes its free stations suspect."""
+        while not self.stop_event.wait(1.0):
+            for a in list(self.agents.values()):
+                if a.lost or a.link() == "ok":
+                    continue
+                a.lost = True
+                log.warning(
+                    "agent %s: no heartbeat for %.0fs: its stations are suspect",
+                    a.name,
+                    protocol.LOST_S,
+                )
+                if self.stations is None:
+                    continue
+                for sid in a.stations:
+                    if sid in self.stations.info:
+                        self.stations.set_state(
+                            sid, "station_diagnosis", f"agent {a.name} unreachable"
+                        )
+
     def status(self) -> dict[str, Any]:
         assert self.index is not None and self.stations is not None
         return {
@@ -271,6 +402,7 @@ class Daemon:
                 for sid, i in self.stations.info.items()
             },
             "leases": self.index.active_leases(),
+            "agents": {n: a.to_json() for n, a in sorted(self.agents.items())},
         }
 
     def requalify(self, station: str) -> dict[str, Any]:

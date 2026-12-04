@@ -1,5 +1,30 @@
 {
   "$defs": {
+    "AgentRef": {
+      "additionalProperties": false,
+      "description": "The ``jigworks agent`` that serves a file's stations (written by the coordinator when an\nagent registers, under ``<home>/agents/``).",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "key"
+      ],
+      "title": "AgentRef",
+      "type": "object"
+    },
     "Canary": {
       "additionalProperties": false,
       "properties": {
@@ -238,6 +263,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "agent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AgentRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "lab": {
       "title": "Lab",
       "type": "string"

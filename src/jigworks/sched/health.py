@@ -44,8 +44,12 @@ class HealthKeeper:
         home: Home,
         config: HealthConfig,
         on_quarantine: Callable[[str, str], None] | None = None,
+        reachable: Callable[[str], bool] | None = None,
     ):
         self.on_quarantine = on_quarantine
+        # False for a station whose agent is lost: no canary until it's back (a canary would
+        # fail on the network, not the board, and quarantine it).
+        self.reachable = reachable or (lambda sid: True)
         self.book = book
         self.inventory = inventory
         self.home = home
@@ -70,7 +74,7 @@ class HealthKeeper:
     def _loop(self) -> None:
         while not self._stop.wait(0.2):
             for sid, info in list(self.book.info.items()):
-                if info.state == "suspect" and info.owner is None:
+                if info.state == "suspect" and info.owner is None and self.reachable(sid):
                     self.background_canary(sid)
 
     def background_canary(self, sid: str) -> CanaryResult | None:

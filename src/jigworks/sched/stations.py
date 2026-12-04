@@ -76,6 +76,16 @@ class StationBook:
                 canary_failures=int(init.get("canary_failures", 0)),
             )
 
+    def add(self, sid: str) -> None:
+        """A station that joined after start (an agent registered)."""
+        with self._lock:
+            self.info.setdefault(sid, StationInfo())
+
+    def record(self, sid: str, event: str, detail: str) -> None:
+        """Log an event that doesn't change the state."""
+        if self._record_event is not None:
+            self._record_event(sid, event, None, detail)
+
     # queries ------------------------------------------------------------------------------------
     def state(self, sid: str) -> StationState:
         return self.info[sid].state

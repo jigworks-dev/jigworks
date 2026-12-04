@@ -51,3 +51,27 @@ jobs:
           python-version: "3.12"
       - run: uv sync --group dev --extra postgres
       - run: uv run pytest
+
+  remote:
+    # The same suite with every fake-lab station behind a loopback `jigworks agent` (M5).
+    runs-on: ubuntu-latest
+    env:
+      JIGWORKS_TEST_REMOTE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --group dev
+      - run: uv run pytest
+
+  macos:
+    # macOS is a supported coordinator and bench host (see docs/macos.md).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --group dev
+      - run: uv run pytest

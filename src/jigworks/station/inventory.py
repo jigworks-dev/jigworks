@@ -79,6 +79,22 @@ class Instrument(_Model):
     wired_to: str | None = None
 
 
+class AgentRef(_Model):
+    """The ``jigworks agent`` that serves a file's stations (written by the coordinator when an
+    agent registers, under ``<home>/agents/``)."""
+
+    name: str
+    url: str
+    key: str  # the agent's key; ``env:NAME`` reads it from the environment
+
+    def resolved_key(self) -> str:
+        import os
+
+        if self.key.startswith("env:"):
+            return os.environ.get(self.key[4:], "")
+        return self.key
+
+
 class Station(_Model):
     id: str
     host: str | None = None
@@ -88,6 +104,12 @@ class Station(_Model):
     instruments: list[Instrument] = Field(default_factory=list)
     lab: str = ""  # filled from the file's ``lab``
     _source: Path | None = PrivateAttr(default=None)
+    _agent: AgentRef | None = PrivateAttr(default=None)
+
+    @property
+    def agent(self) -> AgentRef | None:
+        """The remote agent serving this station, or None for a station on this host."""
+        return self._agent
 
     @property
     def source_dir(self) -> Path:
@@ -139,6 +161,7 @@ class Station(_Model):
 class InventoryFile(_Model):
     schema_version: Literal["1"] = "1"
     lab: str
+    agent: AgentRef | None = None
     stations: list[Station] = Field(default_factory=list)
 
 
@@ -191,6 +214,7 @@ class Inventory(BaseModel):
             for s in parsed.stations:
                 s.lab = parsed.lab
                 s._source = f
+                s._agent = parsed.agent
                 inv.stations.append(s)
             inv.sources.append(str(f))
         ids = [s.qualified_id for s in inv.stations]

@@ -71,15 +71,27 @@ def fake_dir(tmp_path: Path, monkeypatch):
     return d
 
 
+# JIGWORKS_TEST_REMOTE=1 runs the suite a second time with every fake-lab station behind a
+# loopback `jigworks agent` (M5): tests can't tell local from remote.
+REMOTE = os.environ.get("JIGWORKS_TEST_REMOTE") == "1"
+
+
 @pytest.fixture
-def fake_lab(fake_dir):
+def fake_lab(fake_dir, tmp_path_factory):
     """The two-station fake lab with boards reset to healthy defaults."""
     from jigworks.station.drivers.fake import FakeBoard
     from jigworks.station.inventory import Inventory
 
     for name in ("nrf-a", "nrf-b"):
         FakeBoard(name).reset(banners={"canaries/": "canary ok"})
-    return Inventory.load(FIXTURES / "fake_lab")
+    local = Inventory.load(FIXTURES / "fake_lab")
+    if not REMOTE:
+        yield local
+        return
+    from tests.helpers.agent import loopback_agent
+
+    with loopback_agent(local, tmp_path_factory.mktemp("agent")) as lb:
+        yield lb.inventory
 
 
 @pytest.fixture

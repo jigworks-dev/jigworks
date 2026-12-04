@@ -261,6 +261,8 @@ class Console:
         self._at_line_start = True
         self._opened = False
         self.actions = actions or ActionLog()
+        # Listeners for everything received (the remote agent streams consoles with these).
+        self._taps: list[Callable[[str, Any], None]] = []
 
     @property
     def is_open(self) -> bool:
@@ -311,6 +313,21 @@ class Console:
     @property
     def received_any(self) -> bool:
         return self._received_any
+
+    def subscribe(self, tap: Callable[[str, Any], None]) -> str:
+        """Call ``tap("data", text)`` for every chunk from now on, and ``tap("gone", error)`` if
+        the device goes away. Returns everything received so far (atomically: no chunk is
+        missed or repeated)."""
+        with self._cond:
+            self._taps.append(tap)
+            if self._gone is not None:
+                tap("gone", self._gone)
+            return self._buf
+
+    def unsubscribe(self, tap: Callable[[str, Any], None]) -> None:
+        with self._cond:
+            if tap in self._taps:
+                self._taps.remove(tap)
 
     def mark(self) -> None:
         """Ignore output received so far for the next ``expect``."""
@@ -368,6 +385,8 @@ class Console:
                 self._buf = self._buf[drop:]
                 self._pos = max(0, self._pos - drop)
             self._cond.notify_all()
+            for tap in self._taps:  # under the lock: in order, and none missed by subscribe()
+                tap("data", text)
         if self._log_file is not None:
             out = []
             for ch in text:
@@ -384,3 +403,5 @@ class Console:
         with self._cond:
             self._gone = err
             self._cond.notify_all()
+            for tap in self._taps:
+                tap("gone", err)

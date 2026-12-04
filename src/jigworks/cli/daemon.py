@@ -151,6 +151,11 @@ def status(
             f"  station {sid:<28} {st['state']:<11} health {st['health']:.2f}"
             + (f"  owner {st['owner']}" if st.get("owner") else "")
         )
+    for n, ag in sorted(data.get("agents", {}).items()):
+        typer.echo(
+            f"  agent   {n:<28} {ag['link']:<11} {ag['url']}  seen {ag['last_seen_s']:g}s ago"
+            f"  {len(ag['stations'])} stations"
+        )
     for r in data.get("recent", []):
         typer.echo(
             f"  {r['id']}  {r['project']:<16} {r['event']:<8} {(r['ref'] or ''):<12} {r['outcome']}"

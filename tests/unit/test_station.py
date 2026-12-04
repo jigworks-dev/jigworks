@@ -15,7 +15,8 @@ def test_inventory_labels_and_matching(fake_lab):
     labels = st.device_labels(st.device())
     assert labels["board"] == "nrf52840dk" and labels["target"] == "nrf52840dk/nrf52840"
     assert st.matching_device(parse_selector({"board": "nrf52840dk", "rev": ">=A"}))
-    assert st.source_dir == FIXTURES / "fake_lab"
+    if st.agent is None:  # behind a loopback agent, the coordinator's copy lives elsewhere
+        assert st.source_dir == FIXTURES / "fake_lab"
 
 
 def test_open_station_and_canary(fake_lab, tmp_path):

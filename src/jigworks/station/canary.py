@@ -25,6 +25,10 @@ def run_canary(station: Station, workdir: Path, inventory_root: Path | None = No
     t0 = time.monotonic()
     if station.canary is None:
         return CanaryResult(True, "no canary configured", 0.0)
+    if station.agent is not None:  # the agent has the image and the board
+        from jigworks.remote.client import remote_canary
+
+        return CanaryResult(*remote_canary(station, workdir))
     image_path = Path(station.canary.image)
     if not image_path.is_absolute():
         image_path = (inventory_root or station.source_dir) / image_path

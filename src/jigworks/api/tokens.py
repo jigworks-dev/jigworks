@@ -5,7 +5,8 @@ once, at creation. Each token has scopes:
 
 * ``read``: every GET.
 * ``submit``: start runs.
-* ``lab``: station operations (requalify; later drain and leases).
+* ``lab``: station operations (requalify, drain, leases, overrides, approvals, repro).
+* ``agent``: a ``jigworks agent`` registering its stations (and nothing else).
 * ``admin``: everything, including shutting the daemon down.
 
 The Unix socket needs no token: only the daemon's user can open it.
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field
 from jigworks.util.ids import new_id
 from jigworks.util.timefmt import iso
 
-SCOPES = ("read", "submit", "lab", "admin")
+SCOPES = ("read", "submit", "lab", "agent", "admin")
 PREFIX = "jwt_"  # recognizable in logs and secret scanners
 
 

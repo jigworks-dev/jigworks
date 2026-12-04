@@ -40,6 +40,11 @@ def station_teardown(station: Station, attachments: Path | None) -> tuple[bool, 
     """Stop captures, power off (or reset when there's no power control), release handles."""
     from jigworks.station.handle import open_station
 
+    if station.agent is not None:
+        from jigworks.remote.client import remote_teardown
+
+        return remote_teardown(station, attachments)
+
     actions = ActionLog(path=attachments / "station-teardown.log" if attachments else None)
     try:
         handle = open_station(station, actions=actions, open_consoles=False)

@@ -41,6 +41,18 @@ class FiltersIn(BaseModel):
     builds_only: bool = False
 
 
+class AgentRegistration(BaseModel):
+    """What `jigworks agent` sends to register (and to heartbeat)."""
+
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
+    url: str = Field(pattern=r"^https?://")
+    key: str = Field(min_length=16)
+    protocol: int = 1
+    version: str = ""
+    stations: list[dict[str, Any]] = []
+    leases: dict[str, str] = {}
+
+
 class SubmitRequest(BaseModel):
     """Start a run: a configured repo at a ref or commit (or, over the Unix socket only, a
     local plan directory)."""
@@ -174,6 +186,7 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
     submit_scope = Depends(scope("submit"))
     admin_scope = Depends(scope("admin"))
     lab_scope = Depends(scope("lab"))
+    agent_scope = Depends(scope("agent"))
 
     def results() -> Path:
         return daemon.home.results / "runs"
@@ -411,6 +424,20 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
             return daemon.approve(body.commit, by=by, via="api" if tcp else "cli")
         except ApprovalError as e:
             raise HTTPException(409, str(e)) from e
+
+    @app.post("/agents/register")
+    def register_agent(
+        body: AgentRegistration, _: TokenEntry | None = agent_scope
+    ) -> dict[str, Any]:
+        """A `jigworks agent` offers its stations; repeated every few seconds as its heartbeat."""
+        try:
+            return daemon.register_agent(body.model_dump())
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.get("/agents")
+    def agents(_: TokenEntry | None = read) -> dict[str, Any]:
+        return {n: a.to_json() for n, a in sorted(daemon.agents.items())}
 
     @app.post("/shutdown", status_code=202, response_model=Ok)
     def shutdown(_: TokenEntry | None = admin_scope) -> Ok:

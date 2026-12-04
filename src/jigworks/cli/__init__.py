@@ -39,6 +39,7 @@ def _root(
     pass
 
 
+from jigworks.cli import agent as _agent  # noqa: E402,F401
 from jigworks.cli import check as _check  # noqa: E402,F401
 from jigworks.cli import daemon as _daemon  # noqa: E402,F401
 from jigworks.cli import init as _init  # noqa: E402,F401

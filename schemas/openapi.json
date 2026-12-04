@@ -1,6 +1,60 @@
 {
   "components": {
     "schemas": {
+      "AgentRegistration": {
+        "description": "What `jigworks agent` sends to register (and to heartbeat).",
+        "properties": {
+          "key": {
+            "minLength": 16,
+            "title": "Key",
+            "type": "string"
+          },
+          "leases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Leases",
+            "type": "object"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "protocol": {
+            "default": 1,
+            "title": "Protocol",
+            "type": "integer"
+          },
+          "stations": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Stations",
+            "type": "array"
+          },
+          "url": {
+            "pattern": "^https?://",
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "key"
+        ],
+        "title": "AgentRegistration",
+        "type": "object"
+      },
       "ApproveRequest": {
         "properties": {
           "by": {
@@ -1558,6 +1612,67 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/agents": {
+      "get": {
+        "operationId": "agents_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Agents Agents Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agents"
+      }
+    },
+    "/agents/register": {
+      "post": {
+        "description": "A `jigworks agent` offers its stations; repeated every few seconds as its heartbeat.",
+        "operationId": "register_agent_agents_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Register Agent Agents Register Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Agent"
+      }
+    },
     "/approvals": {
       "post": {
         "description": "Approve an untrusted commit (a fork PR head): its hardware jobs run (D17).",

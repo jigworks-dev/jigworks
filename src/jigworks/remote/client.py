@@ -1,0 +1,444 @@
+"""The coordinator's side of a remote station (D20): the same handle a test gets locally.
+
+:func:`open_remote_station` leases the station from its agent and returns a
+:class:`~jigworks.station.handle.StationHandle` whose nodes call the agent over HTTP and whose
+consoles stream over a WebSocket. ``expect`` runs here, on the coordinator's copy of the console.
+A heartbeat thread keeps the lease; if the agent can't be reached for
+:data:`~jigworks.remote.protocol.LOST_S`, every console and pending call fails with
+``agent_unreachable`` (a station diagnosis), never a test failure.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from jigworks.remote import protocol
+from jigworks.remote.protocol import AgentUnreachable, raise_error
+from jigworks.station.drivers.base import ActionLog, Console, DriverError, FlashImage
+from jigworks.station.handle import StationHandle
+from jigworks.station.inventory import AgentRef, Device, Station
+
+OP_TIMEOUT_S = 900.0  # a flash of a big image through a slow probe
+
+
+class AgentClient:
+    def __init__(self, ref: AgentRef, timeout: float = 15.0):
+        self.ref = ref
+        self.base = ref.url.rstrip("/")
+        self.timeout = timeout
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        *,
+        token: str | None = None,
+        raw: bytes | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
+        headers = {"Authorization": f"Bearer {token or self.ref.resolved_key()}"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
+                text = resp.read()
+                return json.loads(text) if text else None
+        except urllib.error.HTTPError as e:
+            if method == "HEAD":
+                return e.code
+            try:
+                err = json.loads(e.read()).get("error") or {}
+            except ValueError:
+                err = {}
+            if e.code == 410:
+                raise DriverError(
+                    f"agent {self.ref.name}: {err.get('message', 'lease gone')}",
+                    code="lease_revoked",
+                ) from None
+            if err.get("type"):
+                raise_error(err)
+            raise DriverError(
+                f"agent {self.ref.name}: HTTP {e.code} on {path}: {err.get('message', '')}",
+                code="agent_error",
+            ) from None
+        except (TimeoutError, urllib.error.URLError, OSError) as e:
+            reason = getattr(e, "reason", e)
+            raise AgentUnreachable(
+                f"agent {self.ref.name} at {self.base} unreachable: {reason}"
+            ) from None
+
+    def has(self, digest: str, token: str) -> bool:
+        return self.request("HEAD", f"/artifacts/{digest}", token=token) is None
+
+    def info(self) -> dict[str, Any]:
+        return self.request("GET", "/info")
+
+
+class _Lease:
+    """A lease on the agent plus the heartbeat that keeps it."""
+
+    def __init__(self, client: AgentClient, station: Station, holder: str):
+        self.client = client
+        r = client.request(
+            "POST", "/leases", {"station": station.qualified_id, "holder": holder}, timeout=120
+        )
+        self.id: str = r["lease_id"]
+        self.token: str = r["token"]
+        self.lost: AgentUnreachable | None = None
+        self.on_lost: list[Callable[[AgentUnreachable], None]] = []
+        self._stop = threading.Event()
+        self._last_ok = time.monotonic()
+        self._thread = threading.Thread(target=self._beat, name=f"heartbeat-{self.id}", daemon=True)
+        self._thread.start()
+
+    def _beat(self) -> None:
+        while not self._stop.wait(protocol.HEARTBEAT_S / 2):
+            try:
+                self.client.request(
+                    "POST",
+                    f"/leases/{self.id}/heartbeat",
+                    {},
+                    token=self.token,
+                    timeout=protocol.HEARTBEAT_S,
+                )
+                self._last_ok = time.monotonic()
+            except AgentUnreachable as e:
+                if time.monotonic() - self._last_ok > protocol.LOST_S:
+                    self._lose(
+                        AgentUnreachable(
+                            f"{e} for {protocol.LOST_S:g}s: the agent tears the station down"
+                        )
+                    )
+                    return
+            except DriverError as e:  # 410: the agent ended the lease (expired, agent restarted)
+                self._lose(AgentUnreachable(f"agent {self.client.ref.name}: {e}"))
+                return
+
+    def _lose(self, err: AgentUnreachable) -> None:
+        if self.lost is None:
+            self.lost = err
+            for cb in list(self.on_lost):
+                cb(err)
+
+    def call(self, path: str, body: Any = None, timeout: float = OP_TIMEOUT_S) -> Any:
+        """A node operation; fails as soon as the lease is lost instead of waiting out a timeout."""
+        if self.lost is not None:
+            raise self.lost
+        box: dict[str, Any] = {}
+        done = threading.Event()
+
+        def run() -> None:
+            try:
+                box["r"] = self.client.request(
+                    "POST",
+                    f"/leases/{self.id}/{path}",
+                    body or {},
+                    token=self.token,
+                    timeout=timeout,
+                )
+            except BaseException as e:
+                box["e"] = e
+            finally:
+                done.set()
+
+        threading.Thread(target=run, daemon=True).start()
+        while not done.wait(0.2):
+            if self.lost is not None:
+                raise self.lost
+        if "e" in box:
+            raise box["e"]
+        return (box.get("r") or {}).get("result")
+
+    def end(self) -> dict[str, Any] | None:
+        self._stop.set()
+        if self.lost is not None:
+            return None
+        try:
+            return self.client.request(
+                "POST", f"/leases/{self.id}/end", {}, token=self.token, timeout=180
+            )
+        except DriverError:
+            return None  # unreachable or already gone: the agent tears down on its own
+
+
+class RemoteConsole(Console):
+    """The coordinator's copy of a console on an agent."""
+
+    name = "console"
+
+    def __init__(self, lease: _Lease, role: str, log_path: Path | None, actions: ActionLog):
+        super().__init__(log_path=log_path, actions=actions)
+        self._lease = lease
+        self._role = role
+        self._ws: Any = None
+        self._reader: threading.Thread | None = None
+        self.port = f"agent://{lease.client.ref.name}/{role}"  # never a local path
+        lease.on_lost.append(self._set_gone)
+
+    def _open(self) -> None:
+        from websockets.sync.client import connect
+
+        url = (
+            self._lease.client.base.replace("http", "ws", 1)
+            + f"/leases/{self._lease.id}/nodes/{self._role}/console"
+        )
+        try:
+            self._stack = contextlib.ExitStack()
+            self._ws = self._stack.enter_context(
+                connect(
+                    url,
+                    additional_headers={"Authorization": f"Bearer {self._lease.token}"},
+                    open_timeout=15,
+                    max_size=None,
+                )
+            )
+        except Exception as e:
+            raise AgentUnreachable(
+                f"console of {self._role} on agent {self._lease.client.ref.name}: {e}"
+            ) from None
+        self._reader = threading.Thread(
+            target=self._read, name=f"console-{self._role}", daemon=True
+        )
+        self._reader.start()
+
+    def _read(self) -> None:
+        ws = self._ws
+        try:
+            for raw in ws:
+                msg = json.loads(raw)
+                if msg.get("t") == "data":
+                    self._feed(msg["d"].encode("utf-8"))
+                elif msg.get("t") == "gone":
+                    try:
+                        raise_error(msg["error"])
+                    except DriverError as e:
+                        self._set_gone(e)
+        except Exception as e:
+            if not self._closed:
+                self._set_gone(
+                    AgentUnreachable(
+                        f"console stream from agent {self._lease.client.ref.name} dropped: {e}"
+                    )
+                )
+            return
+        if not self._closed:
+            self._set_gone(
+                AgentUnreachable(f"agent {self._lease.client.ref.name} closed the console stream")
+            )
+
+    def _write(self, data: bytes) -> None:
+        if self._lease.lost is not None:
+            raise self._lease.lost
+        try:
+            self._ws.send(data)
+        except Exception as e:
+            raise AgentUnreachable(
+                f"sending to the console on agent {self._lease.client.ref.name}: {e}"
+            ) from None
+
+    def _close(self) -> None:
+        if self._ws is not None:
+            with contextlib.suppress(Exception):
+                self._stack.close()
+
+
+class _RemotePower:
+    def __init__(self, node: RemoteNode, driver: str):
+        self._node = node
+        self.name = driver
+
+    def _op(self, op: str) -> None:
+        with self._node.actions.track(f"agent:{self.name}", op):
+            self._node._lease.call(f"nodes/{self._node.role}/power/{op}")
+
+    def on(self) -> None:
+        self._op("on")
+
+    def off(self) -> None:
+        self._op("off")
+
+    def cycle(self) -> None:
+        self._op("cycle")
+
+
+class RemoteNode:
+    """A node on an agent: the interface of :class:`~jigworks.station.handle.Node`."""
+
+    def __init__(
+        self,
+        lease: _Lease,
+        role: str,
+        device: Device,
+        labels: dict[str, str],
+        actions: ActionLog,
+        log_path: Path | None,
+    ):
+        self._lease = lease
+        self.role = role
+        self.target = device.target
+        self.labels = labels
+        self.actions = actions
+        self.allow_protection_writes = device.allow_protection_writes
+        driver = device.power.driver if device.power else "none"
+        self.power: Any = _RemotePower(self, driver)
+        self._console = (
+            RemoteConsole(lease, role, log_path, actions)
+            if device.console and device.console.driver != "none"
+            else None
+        )
+        self._dut_id: str | None = None
+
+    @property
+    def console(self) -> Console:
+        if self._console is None:
+            raise DriverError(f"node {self.role!r} has no console", code="no_console")
+        if not self._console.is_open:
+            self._console.open()
+        return self._console
+
+    @property
+    def has_console(self) -> bool:
+        return self._console is not None
+
+    def flash(self, image: FlashImage) -> None:
+        from jigworks.station.guard import guard
+
+        # The agent checks too (it owns the board); checking here saves the upload.
+        guard(image, allow=self.allow_protection_writes, where=f"node {self.role!r}")
+        files = {}
+        with self.actions.track("agent", "upload", image.artifact or ""):
+            for rel, path in image.files.items():
+                data = Path(path).read_bytes()
+                digest = hashlib.sha256(data).hexdigest()
+                if not self._lease.client.has(digest, self._lease.token):
+                    self._lease.client.request(
+                        "PUT",
+                        f"/artifacts/{digest}",
+                        raw=data,
+                        token=self._lease.token,
+                        timeout=300,
+                    )
+                files[rel] = digest
+        if self._console is not None and self._console.is_open:
+            self._console.mark()
+        with self.actions.track("agent:flash", "flash", image.artifact or ""):
+            self._lease.call(
+                f"nodes/{self.role}/flash", {"artifact": image.artifact, "files": files}
+            )
+
+    def erase(self) -> None:
+        with self.actions.track("agent:flash", "erase"):
+            self._lease.call(f"nodes/{self.role}/erase")
+
+    def reset(self) -> None:
+        if self._console is not None and self._console.is_open:
+            self._console.mark()
+        with self.actions.track("agent:flash", "reset"):
+            self._lease.call(f"nodes/{self.role}/reset")
+
+    @property
+    def dut_id(self) -> str | None:
+        if self._dut_id is None:
+            try:
+                self._dut_id = self._lease.call(f"nodes/{self.role}/device_id")
+            except DriverError:
+                return None
+        return self._dut_id
+
+    def close(self) -> None:
+        if self._console is not None:
+            self._console.close()
+
+    def self_check(self) -> list[tuple[str, bool, str]]:
+        return [tuple(c) for c in self._lease.call(f"nodes/{self.role}/self_check")]  # type: ignore[misc]
+
+
+class RemoteStationHandle(StationHandle):
+    lease: _Lease | None = None
+
+    def close(self) -> None:
+        super().close()
+        if self.lease is not None:
+            res = self.lease.end()
+            self.lease = None
+            if res and res.get("actions") and self.attachments is not None:
+                with contextlib.suppress(OSError):
+                    (self.attachments / "agent-actions.log").write_text(res["actions"])
+
+
+def open_remote_station(
+    station: Station,
+    attachments: Path | None = None,
+    actions: ActionLog | None = None,
+    roles: dict[str, Device] | None = None,
+    open_consoles: bool = True,
+    holder: str = "coordinator",
+) -> StationHandle:
+    assert station.agent is not None
+    actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
+    client = AgentClient(station.agent)
+    with actions.track(f"agent:{station.agent.name}", "lease", station.qualified_id):
+        lease = _Lease(client, station, holder)
+    nodes: dict[str, Any] = {}
+    for role, device in (roles or {d.role: d for d in station.devices}).items():
+        log = attachments / f"console-{role}.log" if attachments else None
+        nodes[role] = RemoteNode(lease, role, device, station.device_labels(device), actions, log)
+    handle = RemoteStationHandle(
+        id=station.qualified_id,
+        nodes=nodes,
+        actions=actions,
+        station=station,
+        attachments=attachments,
+    )
+    handle.lease = lease
+    if open_consoles:
+        try:
+            for n in nodes.values():
+                if n.has_console:
+                    n.console.open()
+        except Exception:
+            handle.close()
+            raise
+    return handle
+
+
+def remote_teardown(station: Station, attachments: Path | None = None) -> tuple[bool, str]:
+    """Station teardown through the agent: ends any lease the coordinator left, then tears down."""
+    assert station.agent is not None
+    try:
+        r = AgentClient(station.agent).request(
+            "POST", f"/stations/{station.qualified_id.replace('/', '~')}/teardown", {}, timeout=180
+        )
+    except DriverError as e:
+        # Unreachable: the agent tears down on its own when the lease's heartbeats stop (D19).
+        return False, str(e)
+    if attachments is not None and r.get("actions"):
+        attachments.mkdir(parents=True, exist_ok=True)
+        (attachments / "station-teardown.log").write_text(r["actions"])
+    return bool(r.get("ok")), r.get("message", "")
+
+
+def remote_canary(station: Station, workdir: Path) -> tuple[bool, str, float, str | None]:
+    """Run the station's canary on its agent (the image lives there)."""
+    assert station.agent is not None
+    try:
+        r = AgentClient(station.agent).request(
+            "POST", f"/stations/{station.qualified_id.replace('/', '~')}/canary", {}, timeout=600
+        )
+    except DriverError as e:
+        return False, str(e), 0.0, e.code
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "driver-actions.log").write_text(r.get("actions") or "")
+    return bool(r["ok"]), r["message"], float(r["duration_s"]), r.get("code")

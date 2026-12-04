@@ -248,6 +248,10 @@ def open_station(
     open_consoles: bool = True,
 ) -> StationHandle:
     """Build a handle with drivers for every device on ``station`` (or the chosen ``roles``)."""
+    if station.agent is not None:  # served by `jigworks agent` on another host (D20)
+        from jigworks.remote.client import open_remote_station
+
+        return open_remote_station(station, attachments, actions, roles, open_consoles)
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
     nodes: dict[str, Node] = {}
     for role, device in (roles or {d.role: d for d in station.devices}).items():
