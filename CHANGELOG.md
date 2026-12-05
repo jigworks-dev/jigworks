@@ -33,6 +33,14 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   local station does, so a monitor can read the meter while a phase uses the console; lease
   teardown waits for all of them.
 
+### Examples
+
+* zephyr-hil-demo: an `idle <s>` shell command (the console UART suspended while the board
+  idles; `CONFIG_DEMO_IDLE_SUSPEND_CONSOLE`) and `tests/hil/power.py`, which measures idle
+  current with the station's meter. The plan entry, its limit and the `power` gate are commented
+  in `jigworks.yaml` until a bench station has a meter; the suite runs them on the fake lab,
+  where a board whose sleep is broken fails the gate with the current trace attached.
+
 ## 0.4.0 (Phase 2a, M5)
 
 Remote stations: a bench host runs `jigworks agent`, the coordinator's daemon schedules onto its

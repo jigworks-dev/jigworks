@@ -5,13 +5,17 @@
  *   ping            -> "pong"           (round-trip timing test)
  *   crc <text>      -> "crc 0xXXXX"     (functional check)
  *   loopback        -> "loopback ok" / "loopback fail" (GPIO out -> in, jumper wired on the bench)
+ *   idle <s>        -> "idle <s>s", then <s> seconds with the console suspended, then "awake"
+ *                      (the power test measures the current meanwhile)
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/pm/device.h>
 
 #include "checksum.h"
 
@@ -70,7 +74,31 @@ static int cmd_loopback(const struct shell *sh, size_t argc, char **argv)
 #endif
 }
 
+static int cmd_idle(const struct shell *sh, size_t argc, char **argv)
+{
+	int seconds = argc > 1 ? atoi(argv[1]) : 5;
+
+	if (seconds < 1 || seconds > 60) {
+		shell_error(sh, "usage: idle <1..60 seconds>");
+		return -EINVAL;
+	}
+	shell_print(sh, "idle %ds", seconds);
+#if defined(CONFIG_DEMO_IDLE_SUSPEND_CONSOLE)
+	const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_shell_uart));
+
+	k_sleep(K_MSEC(50)); /* let the reply leave before the UART stops */
+	(void)pm_device_action_run(uart, PM_DEVICE_ACTION_SUSPEND); /* -ENOTSUP: stays on */
+	k_sleep(K_SECONDS(seconds));
+	(void)pm_device_action_run(uart, PM_DEVICE_ACTION_RESUME);
+#else
+	k_sleep(K_SECONDS(seconds));
+#endif
+	shell_print(sh, "awake");
+	return 0;
+}
+
 SHELL_CMD_REGISTER(ping, NULL, "Reply pong", cmd_ping);
+SHELL_CMD_REGISTER(idle, NULL, "Idle for <s> seconds with the console suspended", cmd_idle);
 SHELL_CMD_REGISTER(crc, NULL, "CRC-16/CCITT-FALSE of a string", cmd_crc);
 SHELL_CMD_REGISTER(loopback, NULL, "GPIO loopback self-test", cmd_loopback);
 

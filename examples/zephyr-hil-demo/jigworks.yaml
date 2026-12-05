@@ -59,6 +59,22 @@ tests:
     limits:
       ping_rtt_p50: { max: 30ms }
 
+  # The power test (tests/hil/power.py: idle current behind a power gate) needs a station
+  # with a meter. When the bench has one, add it to lab/stations.yaml and add here:
+  #
+  #   - id: power
+  #     build: app
+  #     runner: jigworks
+  #     entry: tests/hil/power.py:test
+  #     timeout: 3m
+  #     variants:
+  #       hw: { provider: lab, requires: { board: nrf52840dk, meter: true } }
+  #     limits:         # nRF52840 asleep with the console suspended: a few uA
+  #       idle_current: { max: 20uA, marginal_max: 12uA }
+  #
+  # with `power` in events.push.run and a gate: { id: power, tests: [power], rule: passed }.
+  # tests/integration/test_power_example.py runs exactly this on the fake lab.
+
 gates:
   - id: rom-growth
     measurement: build.rom_bytes

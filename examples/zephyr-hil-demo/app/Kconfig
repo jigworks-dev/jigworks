@@ -1,0 +1,13 @@
+# Jigworks HIL demo app options.
+
+config DEMO_IDLE_SUSPEND_CONSOLE
+	bool "Suspend the console UART during 'idle'"
+	default y
+	depends on PM_DEVICE
+	help
+	  The 'idle' shell command suspends the console UART while the board idles, so the SoC
+	  can drop to its sleep current (on the nRF52840 the UART alone keeps the high-frequency
+	  clock running: hundreds of uA). The power test measures that current; turning this
+	  off is the "push that breaks sleep" the power gate catches.
+
+source "Kconfig.zephyr"
