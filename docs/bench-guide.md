@@ -12,6 +12,7 @@ works; x86 needs nothing different.
 | Two of each board type (e.g. 2× nRF52840 DK, 2× ESP32-C3 DevKitC) | A lab failure is retried on the sibling |
 | A USB hub that really switches per-port power (uhubctl "ppps") | Power-cycle boards without relays. Most hubs don't; see below |
 | Short USB data cables, two jumper wires | The demo's GPIO loopback (P0.03↔P0.04 on the DK) |
+| Optional: a current meter (Nordic PPK2, or an INA219 module with a 10 Ω shunt) | Idle-current tests and power gates; see [A current meter](#a-current-meter) |
 
 ## Host setup (Linux)
 
@@ -116,6 +117,34 @@ a hub uhubctl can't see. It also switches each board's power off and on to prove
 the inventory powers *that* board (its console port must go away and come back). Run it after
 moving or recabling the bench: a swapped cable otherwise goes unnoticed while every power cycle
 hits the wrong board. `--no-wiring` skips this.
+
+## A current meter
+
+Idle-current tests (the demo's `tests/hil/power.py`) need a meter in series with the board's
+supply. A Nordic PPK2 needs no preparation (`driver: ppk2`). An INA219 module on the bench
+host's I2C bus is the cheap alternative (`driver: ina219`), with two changes:
+
+* **Swap the shunt.** The INA219 measures the voltage across its shunt resistor in 10 µV steps.
+  Modules ship with 0.1 Ω (marked `R100`): 100 µA steps, blind to sleep currents. Replace it
+  with 10 Ω (1 µA steps, up to 4 mA on the 40 mV range) and set `shunt: 10` in the inventory.
+  When the board draws more (boot, radio), the reading clips at the range's top and the shunt
+  drops more voltage (150 mV at 15 mA), which the nRF52840 tolerates.
+* **Enable I2C on the host.** On Raspberry Pi OS: `sudo raspi-config nonint do_i2c 0`, then
+  `ls /dev/i2c-1`. The user running Jigworks needs to be in the `i2c` group.
+
+Wiring an nRF52840 DK (check the DK user guide's current-measurement section for your board
+revision): cut the solder bridge that bypasses the nRF current-measurement header (SB9 on the
+nRF52840 DK) and put the INA219 in series across that header, `VIN+` on the supply side, `VIN-`
+on the nRF side. The INA219's `VCC`/`GND`/`SDA`/`SCL` go to the Pi's 3.3 V, GND, GPIO2 (pin 3)
+and GPIO3 (pin 5); the Pi's and the DK's grounds must be joined. With the bridge cut the nRF
+gets no power unless the header is bridged, by the meter or a jumper.
+
+```yaml
+    instruments:
+      - { id: ina-a, kind: meter, driver: ina219, wired_to: dut, shunt: 10 }
+```
+
+`jigworks lab check` reads the chip back and reports its resolution and range.
 
 ## Run the daemon as a service
 

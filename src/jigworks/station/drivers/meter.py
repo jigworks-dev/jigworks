@@ -25,6 +25,7 @@ monitor the meter in a phase that doesn't sample it.
 from __future__ import annotations
 
 import base64
+import contextlib
 import math
 import random
 import sys
@@ -337,3 +338,163 @@ class FakeMeter(_Meter):
         g = self._rng.gauss
         values = array("d", (max(0.0, base * (1 + self.noise * g(0, 1))) for _ in range(n)))
         return Series(hz, values, started)
+
+
+def _ohms(v: str | float) -> float:
+    s = str(v).strip()
+    for suffix in ("ohms", "ohm", "Ω", "R"):
+        if s.endswith(suffix):
+            s = s[: -len(suffix)].strip()
+            break
+    try:
+        q = parse_quantity(s) if s and s[-1].isalpha() else parse_quantity(float(s))
+    except ValueError:
+        q = None
+    if q is None or q.unit.base != "" or q.value <= 0:
+        raise DriverError(f"shunt {v!r}: expected ohms like 10 or 10ohm", code="bad_config")
+    return float(q.value)
+
+
+class Ina219Meter(_Meter):
+    """TI INA219 on the bench host's I2C bus (``smbus2``), reading the shunt voltage.
+
+    The INA219 measures the shunt voltage in 10 uV steps, so the shunt sets the resolution and
+    the range: the 0.1 ohm resistor on common modules gives 100 uA steps (fine for mA, useless
+    for sleep current); 10 ohm gives 1 uA steps up to 4 mA on the 40 mV range. A bigger shunt
+    drops more voltage when the board draws more (10 ohm x 15 mA = 150 mV off the supply), and
+    currents beyond the range read as its maximum.
+
+    ``average`` (1..128) averages that many conversions on the chip per reading: less noise,
+    lower rate (12-bit conversions take 532 us each).
+    """
+
+    name = "ina219"
+    RANGES = {"40mV": 0b00, "80mV": 0b01, "160mV": 0b10, "320mV": 0b11}
+    AVERAGES = {
+        1: 0b0011,
+        2: 0b1001,
+        4: 0b1010,
+        8: 0b1011,
+        16: 0b1100,
+        32: 0b1101,
+        64: 0b1110,
+        128: 0b1111,
+    }
+    CONVERSION_S = 532e-6
+    REG_CONFIG, REG_SHUNT = 0x00, 0x01
+    SHUNT_LSB_V = 10e-6
+
+    def __init__(
+        self,
+        shunt: str | float = 0.1,
+        bus: int = 1,
+        address: int | str = 0x40,
+        range: str = "40mV",
+        average: int = 1,
+        actions: ActionLog | None = None,
+        **_: object,
+    ):
+        super().__init__(actions)
+        self.shunt = _ohms(shunt)
+        self.bus = int(bus)
+        self.address = int(address, 0) if isinstance(address, str) else int(address)
+        if range not in self.RANGES:
+            raise DriverError(f"ina219 range is one of {', '.join(self.RANGES)}", code="bad_config")
+        if int(average) not in self.AVERAGES:
+            raise DriverError("ina219 average is 1, 2, 4, ... 128", code="bad_config")
+        self.range = range
+        self.average = int(average)
+        self.max_rate_hz = 1.0 / (self.CONVERSION_S * self.average)
+        self._smbus: Any = None
+
+    @property
+    def resolution_a(self) -> float:
+        return self.SHUNT_LSB_V / self.shunt
+
+    @property
+    def full_scale_a(self) -> float:
+        return float(parse_quantity(self.range).value) / self.shunt
+
+    def _config_word(self) -> int:
+        # BRNG=0 (16 V), PGA, BADC 12-bit, SADC (averaging), MODE=101 (shunt, continuous)
+        return (
+            (self.RANGES[self.range] << 11)
+            | (0b0011 << 7)
+            | (self.AVERAGES[self.average] << 3)
+            | 0b101
+        )
+
+    def _open(self) -> Any:
+        if self._smbus is not None:
+            return self._smbus
+        try:
+            from smbus2 import SMBus  # pyright: ignore[reportMissingImports]
+        except ImportError as e:
+            raise DriverError(
+                "the ina219 meter needs smbus2: pip install 'jigworks[hardware]'",
+                code="tool_missing",
+            ) from e
+        try:
+            bus = SMBus(self.bus)
+            word = self._config_word()
+            bus.write_i2c_block_data(self.address, self.REG_CONFIG, [word >> 8, word & 0xFF])
+        except (OSError, FileNotFoundError) as e:
+            raise DriverError(
+                f"ina219 at 0x{self.address:02x} on i2c-{self.bus}: {e}", code="meter_failed"
+            ) from e
+        self._smbus = bus
+        return bus
+
+    def _read_shunt(self, bus: Any) -> float:
+        hi, lo = bus.read_i2c_block_data(self.address, self.REG_SHUNT, 2)  # MSB first
+        raw = (hi << 8) | lo
+        if raw & 0x8000:
+            raw -= 1 << 16
+        return raw * self.SHUNT_LSB_V / self.shunt
+
+    def _sample(self, hz: float, seconds: float, n: int) -> Series:
+        bus = self._open()
+        out = array("d")
+        try:
+            started = time.monotonic()
+            for i in range(n):
+                wait = started + i / hz - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                out.append(self._read_shunt(bus))
+            elapsed = time.monotonic() - started
+        except OSError as e:
+            self.close()
+            raise DriverError(f"ina219: {e}", code="meter_failed") from e
+        # readings are paced, not clocked by the chip: if the bus fell behind, say so in the rate
+        actual = n / elapsed if elapsed > 0 else hz
+        return Series(actual if abs(actual - hz) / hz > 0.05 else hz, out, started)
+
+    def close(self) -> None:
+        if self._smbus is not None:
+            with contextlib.suppress(OSError):
+                self._smbus.close()
+            self._smbus = None
+
+    def self_check(self) -> list[tuple[bool, str]]:
+        try:
+            bus = self._open()
+            hi, lo = bus.read_i2c_block_data(self.address, self.REG_CONFIG, 2)
+        except (DriverError, OSError) as e:
+            return [(False, str(e))]
+        finally:
+            self.close()
+        if ((hi << 8) | lo) != self._config_word():
+            return [
+                (False, f"ina219 at 0x{self.address:02x}: config didn't stick (another device?)")
+            ]
+        what = (
+            f"ina219 at 0x{self.address:02x} on i2c-{self.bus}: {self.shunt:g} ohm shunt, "
+            f"{self.resolution_a * 1e6:g} uA steps up to {self.full_scale_a * 1e3:g} mA"
+        )
+        out = [(True, what)]
+        if self.resolution_a > 10e-6:
+            out.append(
+                (True, "note: steps this coarse can't resolve sleep currents; see the bench guide")
+            )
+        return out

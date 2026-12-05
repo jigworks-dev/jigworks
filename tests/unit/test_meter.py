@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from array import array
 
 import pytest
@@ -130,3 +131,92 @@ def test_ppk2_bad_settings():
         Ppk2Meter(mode="volt")
     with pytest.raises(DriverError, match=r"0\.8V\.\.5V"):
         Ppk2Meter(voltage="12V")
+
+
+class StandInBus:
+    """smbus2.SMBus with an INA219 at 0x40: the shunt register reads ``raw`` (10 uV steps)."""
+
+    def __init__(self, raw: int = 5):
+        self.raw = raw
+        self.config = [0x39, 0x9F]  # the chip's power-on default
+        self.reads = 0
+        self.closed = False
+
+    def write_i2c_block_data(self, addr, reg, data):
+        if addr != 0x40:
+            raise OSError(121, "Remote I/O error")
+        assert reg == 0x00
+        self.config = list(data)
+
+    def read_i2c_block_data(self, addr, reg, n):
+        if addr != 0x40:
+            raise OSError(121, "Remote I/O error")  # what Linux says when nothing ACKs
+        assert n == 2
+        if reg == 0x00:
+            return self.config
+        self.reads += 1
+        v = self.raw & 0xFFFF
+        return [v >> 8, v & 0xFF]
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def i2c(monkeypatch):
+    """A stand-in smbus2 whose bus 1 holds an INA219 at 0x40."""
+    import types
+
+    bus = StandInBus()
+    opened: list[int] = []
+
+    def smbus(n):
+        opened.append(n)
+        return bus
+
+    monkeypatch.setitem(sys.modules, "smbus2", types.SimpleNamespace(SMBus=smbus))
+    bus.opened = opened
+    return bus
+
+
+def test_ina219_reads_the_shunt(i2c):
+    from jigworks.station.drivers.meter import Ina219Meter
+
+    bus = i2c
+    bus.raw = 5  # 50 uV
+    m = Ina219Meter(shunt="10ohm")
+    s = m.sample("1kHz", "20ms")
+    assert len(s) == 20 and bus.reads == 20
+    assert s.mean() == pytest.approx(5e-6)  # 50 uV / 10 ohm
+    bus.raw = -3  # negative: current flowing back
+    assert m.read("5ms") == pytest.approx(-3e-6)
+    assert (m.resolution_a, m.full_scale_a) == pytest.approx((1e-6, 4e-3))
+    # 40 mV range, 12-bit bus, 1 sample, shunt continuous
+    assert bus.config == [0x01, 0x9D] and bus.opened == [1]
+    m.close()
+    assert bus.closed
+
+
+def test_ina219_rate_and_settings():
+    from jigworks.station.drivers.meter import Ina219Meter
+
+    m = Ina219Meter(shunt=10, average=8, range="80mV")
+    assert m.max_rate_hz == pytest.approx(1 / (8 * 532e-6))
+    with pytest.raises(DriverError, match="at most"):
+        m.sample("1kHz", "1s")
+    assert m._config_word() == (0b01 << 11) | (0b0011 << 7) | (0b1011 << 3) | 0b101
+    for bad in ({"shunt": "0"}, {"shunt": "ten"}, {"range": "50mV"}, {"average": 3}):
+        with pytest.raises(DriverError) as e:
+            Ina219Meter(**bad)
+        assert e.value.code == "bad_config"
+    assert Ina219Meter(address="0x41").address == 0x41
+
+
+def test_ina219_self_check(i2c):
+    from jigworks.station.drivers.meter import Ina219Meter
+
+    ok = Ina219Meter(shunt="10R").self_check()
+    assert ok == [(True, "ina219 at 0x40 on i2c-1: 10 ohm shunt, 1 uA steps up to 4 mA")]
+    coarse = Ina219Meter().self_check()  # the module's own 0.1 ohm
+    assert coarse[0][0] and "100 uA steps" in coarse[0][1] and "can't resolve" in coarse[1][1]
+    assert Ina219Meter(address=0x41).self_check()[0][0] is False  # nothing answers there

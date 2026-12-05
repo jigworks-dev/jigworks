@@ -29,6 +29,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   `charge`) and attaches it to the test as CSV; `t.meter.read()` is a short mean, for monitors.
   Through an agent the sampling runs there and the samples come back as float32. A missing meter
   is `no_meter` (kind `test`), a meter error `meter_failed` (`station`).
+* `ina219` meter: a TI INA219 on the bench host's I2C bus (`smbus2`), with the shunt's value in
+  the inventory. The bench guide explains swapping the module's 0.1 Ω shunt for 10 Ω (1 µA
+  steps) and wiring it to an nRF52840 DK's current-measurement header.
 * The agent runs gpio and meter calls alongside board operations (power, flash, reset), as a
   local station does, so a monitor can read the meter while a phase uses the console; lease
   teardown waits for all of them.

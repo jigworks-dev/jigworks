@@ -87,6 +87,10 @@ def make_meter(inst: Instrument, actions: ActionLog) -> Any:
         from jigworks.station.drivers.meter import Ppk2Meter
 
         return Ppk2Meter(actions=actions, **s)
+    if inst.driver == "ina219":
+        from jigworks.station.drivers.meter import Ina219Meter
+
+        return Ina219Meter(actions=actions, **s)
     if inst.driver == "fake":
         from jigworks.station.drivers.meter import FakeMeter
 
