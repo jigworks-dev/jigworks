@@ -30,6 +30,7 @@ before the call is still seen, and waiting again returns the next edge. A missin
 from __future__ import annotations
 
 import contextlib
+import queue
 import threading
 import time
 from dataclasses import dataclass
@@ -358,14 +359,27 @@ class FakeGpio(_Gpio):
         for src, dst in self.echo.items():
             self._line(src, "out")
             self._line(dst, "in")
+        # One thread answers every write, in order: a timer per write could fire out of order
+        # on a loaded machine (a release echoed before its press), which no firmware does.
+        self._echoes: queue.Queue[tuple[float, str, int]] = queue.Queue()
+        self._echo_thread: threading.Thread | None = None
 
     def _write(self, spec: LineSpec, value: int) -> None:
         self.values[spec.name] = value
         dst = self.echo.get(spec.name)
         if dst is not None:
-            timer = threading.Timer(self.echo_delay, self.drive, (dst, value))
-            timer.daemon = True
-            timer.start()
+            self._echoes.put((time.monotonic() + self.echo_delay, dst, value))
+            if self._echo_thread is None:
+                self._echo_thread = threading.Thread(
+                    target=self._echo_loop, daemon=True, name="fake-gpio-echo"
+                )
+                self._echo_thread.start()
+
+    def _echo_loop(self) -> None:
+        while True:
+            due, dst, value = self._echoes.get()
+            time.sleep(max(0.0, due - time.monotonic()))
+            self.drive(dst, value)
 
     def _read(self, spec: LineSpec) -> int:
         return self.values[spec.name]

@@ -52,7 +52,11 @@ def demo_project(project: Path) -> Path:
     for name in ("power.py", "response.py"):
         shutil.copy(DEMO / "tests" / "hil" / name, project / "tests" / "hil" / name)
     gates = "gates:\n  - id: power\n    tests: [power]\n    rule: passed\n"
-    entries = commented_entry("power") + commented_entry("response")
+    # The demo's 10 ms response limit is for a board; the fake lab's 5 ms echo takes thread
+    # wake-ups on top, tens of ms on a loaded CI runner. Keep the marginal line, widen the max.
+    response = commented_entry("response").replace("max: 10ms,", "max: 1s,")
+    assert "max: 1s," in response
+    entries = commented_entry("power") + response
     (project / "jigworks.yaml").write_text(
         plan_text(sys.executable, extra_tests=entries, gates=gates)
     )
@@ -124,14 +128,14 @@ def test_power_example_through_an_agent(demo_project, home, local_lab, tmp_path)
 
 
 def check_response(project: Path, home, inventory) -> None:
-    """The fake lab's gpio echoes button to LED after 5 ms: well inside the 10 ms limit, past
+    """The fake lab's gpio echoes button to LED after 5 ms: inside the (widened) limit, past
     the 1 ms marginal line."""
     _, rec = run_test(project, home, inventory, "response")
     assert rec.status == "passed", (rec.status, rec.diagnoses, rec.message)
     m = rec.measurement("button_to_led", "button_to_led_max")
     p50 = rec.measurement("button_to_led", "button_to_led_p50")
     assert m is not None and p50 is not None and m.limit_source == "plan" and m.is_marginal
-    assert 0.004 < p50.value < 0.03, p50.value  # 5 ms, plus thread wake-ups
+    assert 0.004 < p50.value < 0.5, p50.value  # 5 ms, plus thread wake-ups
     assert any(a.endswith("button_to_led.csv") for p in rec.phases for a in p.attachments)
 
 

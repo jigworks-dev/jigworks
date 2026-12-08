@@ -167,14 +167,17 @@ subtest, not the test. A **checkpoint** stops the test if anything before it fai
 ```python
 from jigworks import checkpoint, subtest
 
-radio = test("radio", phases=[
-    flash_and_boot,
-    subtest("wifi", [wifi_connect, wifi_throughput]),
-    subtest("ble", [ble_advertise, ble_pair]),
-    checkpoint(),        # both radios must pass before the soak
-    soak,
-    power_off,
-])
+radio = test(
+    "radio",
+    phases=[
+        flash_and_boot,
+        subtest("wifi", [wifi_connect, wifi_throughput]),
+        subtest("ble", [ble_advertise, ble_pair]),
+        checkpoint(),  # both radios must pass before the soak
+        soak,
+        power_off,
+    ],
+)
 ```
 
 A **monitor** samples a value while a phase runs; its limits apply to every sample, and the
@@ -183,11 +186,14 @@ whole series is attached as a CSV:
 ```python
 from jigworks import monitors
 
+
 @phase
-@monitors(Measurement("die_temp").with_unit(units.CELSIUS).in_range(maximum="85C"),
-          read_die_temp, period="500ms")
-def soak(t):
-    ...
+@monitors(
+    Measurement("die_temp").with_unit(units.CELSIUS).in_range(maximum="85C"),
+    read_die_temp,
+    period="500ms",
+)
+def soak(t): ...
 ```
 
 The sampling function runs on its own thread, so it should read something the phase isn't
@@ -212,15 +218,16 @@ so the network doesn't blur them:
 @phase
 @measures(Measurement("idle_current").with_unit(units.MICROAMP).in_range(maximum="20uA"))
 def idle(t):
-    series = t.meter.sample(rate="10kHz", duration="5s")   # attached as meter-1.csv
-    t.measure("idle_current", series.mean())             # also p99(), max(), charge()
+    series = t.meter.sample(rate="10kHz", duration="5s")  # attached as meter-1.csv
+    t.measure("idle_current", series.mean())  # also p99(), max(), charge()
+
 
 @phase
 @measures(Measurement("button_to_led").with_unit(units.MILLISECOND).in_range(maximum="10ms"))
 def response(t):
-    t0 = t.dut.gpio.set("button", 1)                     # lines named in the inventory
+    t0 = t.dut.gpio.set("button", 1)  # lines named in the inventory
     t1 = t.dut.gpio.wait_edge("led", "rising", timeout="100ms")
-    t.measure("button_to_led", t1 - t0)                  # times on the bench host's clock
+    t.measure("button_to_led", t1 - t0)  # times on the bench host's clock
 ```
 
 Teardown phases run whenever setup completed, even after failures and timeouts. Driver errors

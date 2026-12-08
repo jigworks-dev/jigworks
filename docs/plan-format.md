@@ -68,6 +68,7 @@ leased for the whole session. Tests take it through fixtures:
 ```python
 import pytest
 
+
 @pytest.fixture(scope="module")
 def booted(dut, jigworks):
     dut.power.cycle()
@@ -75,6 +76,7 @@ def booted(dut, jigworks):
     dut.console.expect("app ready", timeout="10s")
     yield dut
     dut.power.off()
+
 
 def test_crc(booted, jigworks):
     booted.console.send("crc jigworks\r\n")

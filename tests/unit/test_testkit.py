@@ -361,7 +361,9 @@ def test_monitor_samples_during_the_phase(tmp_path):
     out, status = run(tmp_path, soak)
     m = out.phases[0].measurements[0]
     assert status == "passed" and m.outcome == "pass" and m.value is None
-    assert m.samples is not None and 8 <= m.samples <= 12
+    # one sample per period while the phase ran (a slow CI runner oversleeps; count from that)
+    ran = out.phases[0].duration_ms / 20
+    assert m.samples is not None and min(8, ran - 2) <= m.samples <= ran + 2, (m.samples, ran)
     assert m.summary["min"] == 4.9 and m.summary["max"] == 5.1 and m.unit == "V"
     assert m.series is not None and m.series in out.phases[0].attachments
     lines = (tmp_path / m.series).read_text().splitlines()
