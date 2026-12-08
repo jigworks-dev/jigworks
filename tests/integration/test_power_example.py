@@ -51,7 +51,11 @@ def demo_project(project: Path) -> Path:
     (project / "tests" / "hil").mkdir(parents=True)
     for name in ("power.py", "response.py"):
         shutil.copy(DEMO / "tests" / "hil" / name, project / "tests" / "hil" / name)
-    gates = "gates:\n  - id: power\n    tests: [power]\n    rule: passed\n"
+    gates = (
+        "gates:\n  - id: power\n    tests: [power]\n    rule: passed\n"
+        "  - id: idle-drift\n    measurement: idle_current.idle_current\n    test: power\n"
+        '    rule: "delta_pct <= 10"\n'
+    )
     # The demo's 10 ms response limit is for a board; the fake lab's 5 ms echo takes thread
     # wake-ups on top, tens of ms on a loaded CI runner. Keep the marginal line, widen the max.
     response = commented_entry("response").replace("max: 10ms,", "max: 1s,")
@@ -99,7 +103,6 @@ def check(project: Path, home, inventory) -> None:
     assert m is not None and m.value == pytest.approx(5e-6, rel=0.05)
     assert m.limit_source == "plan" and not m.is_marginal
     assert gate.result == "passed"
-
     # a push that breaks sleep (the console UART left running): the power gate fails
     run_rec, bad, gate = run(project, home, inventory, "600uA")
     assert bad.status == "failed" and gate.result == "failed" and run_rec.outcome == "failed"
@@ -125,6 +128,42 @@ def test_power_example_on_a_local_station(demo_project, home, local_lab):
 def test_power_example_through_an_agent(demo_project, home, local_lab, tmp_path):
     with loopback_agent(local_lab, tmp_path / "lb") as lb:
         check(demo_project, home, lb.inventory)
+
+
+def test_idle_current_drift_gate(demo_project, home, local_lab):
+    """Idle current up 30% on the next commit: inside the 30uA limit, so the test passes, but
+    the drift gate against the last run on the branch fails."""
+    from jigworks.home import Config, HealthConfig
+    from jigworks.records.index import Index
+    from tests.integration.test_gates_report import commit, git
+
+    git(demo_project, "init", "-q", "-b", "main")
+    commit(demo_project, "one")
+
+    def push(current: str):
+        for name in ("nrf-a", "nrf-b"):
+            FakeBoard(name).update(current=current)
+        cfg = Config(health=HealthConfig(canary_idle=None))
+        engine = Engine(home, cfg, inventory=local_lab, index=Index(home.index_location))
+        filters = Filters(kinds=["hardware"], tests=["power"])
+        run = engine.execute(
+            engine.prepare(RunRequest(plan_root=demo_project, event="push", filters=filters))
+        )
+        [gate] = [g for g in run.gates if g.id == "idle-drift"]
+        return run, gate
+
+    first, g = push("5uA")
+    assert g.result == "passed" and g.notes == ["hw@nrf52840dk/nrf52840: no_baseline"], g
+    commit(demo_project, "two")
+    second, g = push("6.5uA")
+    assert second.baseline_run == first.run_id
+    assert [j.status for j in second.jobs if j.kind == "test"] == ["passed"]
+    assert g.result == "failed" and second.outcome == "failed", g
+    assert re.match(
+        r"hw@nrf52840dk/nrf52840: idle_current=6\.\d+uA \(baseline [45]\.\d+uA\) "
+        r"delta_pct=\+[23]\d\.\d\d% -> FAIL",
+        g.details[0],
+    ), g.details
 
 
 def check_response(project: Path, home, inventory) -> None:

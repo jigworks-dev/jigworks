@@ -83,7 +83,9 @@ tests:
   #                     # the nRF); a board whose sleep is broken, hundreds of uA.
   #       idle_current: { max: 30uA, marginal_max: 22uA }
   #
-  # with `power` in events.push.run and a gate: { id: power, tests: [power], rule: passed }.
+  # with `power` in events.push.run and two gates: { id: power, tests: [power], rule: passed }
+  # and, for idle current creeping up while still inside the limit, { id: idle-drift,
+  # measurement: idle_current.idle_current, test: power, rule: "delta_pct <= 10" }.
   # tests/integration/test_power_example.py runs exactly this on the fake lab.
   #
   # The response test (tests/hil/response.py: button to LED, timed from the bench host) needs

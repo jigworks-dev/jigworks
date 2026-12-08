@@ -167,6 +167,8 @@ class Test(StrictModel):
 class Gate(StrictModel):
     id: Ident
     measurement: str | None = None
+    # With a measurement: the test (or test:variant) whose phase measures it; without, a build's
+    test: str | None = None
     tests: list[str] | None = None
     targets: list[str] = Field(default_factory=list)
     rule: str
@@ -177,7 +179,11 @@ class Gate(StrictModel):
         if (self.measurement is None) == (self.tests is None):
             raise ValueError("a gate needs exactly one of 'measurement' or 'tests'")
         if self.measurement is not None and "." not in self.measurement:
-            raise ValueError("'measurement' must be 'phase.name', e.g. build.rom_bytes")
+            raise ValueError(
+                "'measurement' must be 'phase.name', e.g. build.rom_bytes or idle.idle_current"
+            )
+        if self.test is not None and self.measurement is None:
+            raise ValueError("'test' goes with 'measurement' (a 'tests' gate lists its tests)")
         return self
 
 

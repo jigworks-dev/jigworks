@@ -331,14 +331,36 @@ def _check_gates(lp: LoadedPlan, plan: Plan) -> None:
                     "rule",
                 )
             phase = g.measurement.split(".", 1)[0]
-            if phase != "build":
+            if g.test is None and phase != "build":
                 lp.diag(
                     "error",
-                    "unsupported",
-                    f"gate {g.id!r}: only build.* measurement gates are supported yet",
+                    "gate_test",
+                    f"gate {g.id!r}: {g.measurement} is a test's measurement: name the test "
+                    "('test: <id>')",
                     *loc,
                     "measurement",
                 )
+            if g.test is not None:
+                tid = g.test.split(":")[0]
+                if plan.test_by_id(tid) is None:
+                    lp.diag(
+                        "error", "gate_tests", f"gate {g.id!r}: no test {g.test!r}", *loc, "test"
+                    )
+                else:
+                    for name, ev in plan.events.items():
+                        try:
+                            selection = parse_selection(plan, ev.run)
+                        except CompileError:
+                            continue
+                        if tid not in selection:
+                            lp.diag(
+                                "warning",
+                                "gate_scope",
+                                f"gate {g.id!r}: event {name!r} doesn't run {tid!r}, so the "
+                                "gate has nothing to compare there",
+                                *loc,
+                                "test",
+                            )
             for t in g.targets:
                 if t not in all_targets:
                     lp.diag(

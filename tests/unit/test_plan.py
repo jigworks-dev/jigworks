@@ -302,3 +302,26 @@ def test_githook_enqueues(tmp_path):
     hook = install(bare)
     text = hook.read_text()
     assert hook.stat().st_mode & 0o111 and "enqueue" in text and "refs/tags/*) event=tag" in text
+
+
+def test_check_test_measurement_gates(tmp_path):
+    def diags(gates: str, events: str = "events:\n  push:\n    run: [smoke]\n"):
+        lp = load_plan(write_plan(tmp_path, BASE + "gates:\n" + gates + events))
+        check_plan(lp)
+        return {(d.severity, d.code) for d in lp.diagnostics} - {("warning", "no_inventory")}
+
+    ok = '  - id: drift\n    measurement: boot.boot_time\n    test: smoke\n    rule: "delta_pct <= 10"\n'
+    assert diags(ok) == set()
+    # a test's measurement without the test, a test that doesn't exist
+    assert ("error", "gate_test") in diags(ok.replace("    test: smoke\n", ""))
+    assert ("error", "gate_tests") in diags(ok.replace("test: smoke", "test: nope"))
+    # an event that doesn't run the test: nothing to compare there, a warning
+    assert diags(ok, "events:\n  push:\n    run: []\n") == {("warning", "gate_scope")}
+    # 'test' belongs to measurement gates
+    lp = load_plan(
+        write_plan(
+            tmp_path,
+            BASE + "gates:\n  - id: g\n    tests: [smoke]\n    test: smoke\n    rule: passed\n",
+        )
+    )
+    assert not lp.ok

@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from jigworks.records.gate_rules import Rule, parse_rule
@@ -120,6 +121,118 @@ def _build_value(
     return None, None
 
 
+def _job_record(tree: ResultsTree, run: RunRecord, job_id: str) -> TestRecord | None:
+    """The job's last attempt's record."""
+    recs = [rp for rp in tree.records(run.run_id) if f"/jobs/{job_id}/" in str(rp)]
+    if not recs:
+        return None
+    return tree.read_record(max(recs, key=lambda rp: int(rp.parent.name or 0)))
+
+
+def _compare(
+    rule: Rule,
+    value: float,
+    base_value: float | None,
+    label: str,
+    notes: list[str],
+    fmt: Callable[[float], str] = lambda v: f"{v:g}",
+) -> tuple[bool, list[str]]:
+    ok = True
+    parts = []
+    for c in rule.comparisons:
+        if c.operand == "value":
+            x = value
+        elif base_value is None:
+            notes.append(f"{label}: no_baseline")
+            continue
+        elif c.operand == "delta":
+            x = value - base_value
+        else:
+            x = 100.0 * (value - base_value) / base_value if base_value else 0.0
+        parts.append(
+            f"delta_pct={x:+.2f}%"
+            if c.operand == "delta_pct"
+            else (
+                f"delta={'+' if x >= 0 else '-'}{fmt(abs(x))}"
+                if c.operand == "delta"
+                else f"value={fmt(value)}"
+            )
+        )
+        ok &= c.holds(x)
+    return ok, parts
+
+
+def evaluate_test_measurement_gate(
+    gate: Gate, rule: Rule, run: RunRecord, baseline: RunRecord | None, tree: ResultsTree
+) -> GateRecord:
+    """A test's measurement, per job (target and variant), against the baseline run's job for
+    the same test, variant and target. A value decides even if the test failed (a limit it
+    broke is still a value); a job with no value is ``unknown``, or ``failed`` if it failed."""
+    assert gate.measurement is not None and gate.test is not None
+    phase, name = gate.measurement.split(".", 1)
+    test, _, variant = gate.test.partition(":")
+
+    def jobs(r: RunRecord) -> list[Any]:
+        return [
+            j
+            for j in r.jobs
+            if j.kind == "test"
+            and j.test_id == test
+            and (not variant or j.variant == variant)
+            and (not gate.targets or j.target in gate.targets)
+        ]
+
+    unit = ""
+
+    def value_of(r: RunRecord, j: Any) -> float | None:
+        nonlocal unit
+        rec = _job_record(tree, r, j.job_id)
+        m = rec.measurement(phase, name) if rec else None
+        if m is None or not isinstance(m.value, int | float):
+            return None
+        unit = unit or m.display_unit or m.unit
+        return m.value
+
+    def fmt(v: float) -> str:
+        """In the measurement's unit, as its diagnoses show it: ``6.5uA``."""
+        if not unit:
+            return f"{v:g}"
+        from jigworks.testkit.measurement import shown
+        from jigworks.testkit.units import parse
+
+        return shown(v, parse(unit))
+
+    scoped = jobs(run)
+    if not scoped:
+        return GateRecord(id=gate.id, result="passed", notes=["no jobs in scope"])
+    result: GateResult = "passed"
+    details: list[str] = []
+    notes: list[str] = []
+    base_jobs = {(j.variant, j.target): j for j in jobs(baseline)} if baseline else {}
+    for j in scoped:
+        label = f"{j.variant}@{j.target}"
+        value = value_of(run, j) if j.status in ("passed", "failed") else None
+        if value is None:
+            if j.status == "failed":
+                result = "failed"
+            elif result != "failed":
+                result = "unknown"
+            details.append(f"{label}: no {name} ({j.status})")
+            continue
+        bj = base_jobs.get((j.variant, j.target))
+        base_value = value_of(baseline, bj) if baseline is not None and bj is not None else None
+        ok, parts = _compare(rule, value, base_value, label, notes, fmt)
+        base_txt = f" (baseline {fmt(base_value)})" if base_value is not None else ""
+        details.append(
+            f"{label}: {name}={fmt(value)}{base_txt} {' '.join(parts)} -> {'ok' if ok else 'FAIL'}"
+        )
+        if bj is not None and base_value is not None and bj.station_id != j.station_id:
+            notes.append(f"{label}: baseline ran on {bj.station_id}, this run on {j.station_id}")
+        if not ok:
+            result = "failed"
+    return GateRecord(id=gate.id, result=result, details=details, notes=sorted(set(notes)))
+
+
 def evaluate_measurement_gate(
     gate: Gate,
     rule: Rule,
@@ -129,6 +242,8 @@ def evaluate_measurement_gate(
     plan: Plan,
 ) -> GateRecord:
     assert gate.measurement is not None
+    if gate.test is not None:
+        return evaluate_test_measurement_gate(gate, rule, run, baseline, tree)
     phase, name = gate.measurement.split(".", 1)
     targets = gate.targets or sorted({j.target for j in run.jobs if j.kind == "build" and j.target})
     builds = [b.id for b in plan.builds] or [None]
@@ -153,24 +268,7 @@ def evaluate_measurement_gate(
             base_value = None
             if baseline is not None:
                 base_value, _ = _build_value(tree, baseline, build_id, target, phase, name)
-            ok = True
-            parts = []
-            for c in rule.comparisons:
-                if c.operand == "value":
-                    x = value
-                elif base_value is None:
-                    notes.append(f"{label}: no_baseline")
-                    continue
-                elif c.operand == "delta":
-                    x = value - base_value
-                else:
-                    x = 100.0 * (value - base_value) / base_value if base_value else 0.0
-                parts.append(
-                    f"delta_pct={x:+.2f}%"
-                    if c.operand == "delta_pct"
-                    else (f"delta={x:+g}" if c.operand == "delta" else f"value={value:g}")
-                )
-                ok &= c.holds(x)
+            ok, parts = _compare(rule, value, base_value, label, notes)
             base_txt = f" (baseline {base_value:g})" if base_value is not None else ""
             details.append(
                 f"{label}: {name}={value:g}{base_txt} {' '.join(parts)} -> {'ok' if ok else 'FAIL'}"

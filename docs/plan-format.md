@@ -118,6 +118,7 @@ instrument kind wired to it.
 | `id` | Gate id |
 | `tests` + `rule: passed` | Every job of these tests (or `test:variant`) the event selected must pass. `broken` makes the gate `unknown`, not `failed` |
 | `measurement` + `rule` | `build.rom_bytes` / `build.ram_bytes` per target, e.g. `"delta_pct <= 1.0"`, `"value < 256KiB"`, `"delta <= 2KiB and delta_pct <= 1"` |
+| `measurement` + `test` + `rule` | A test's measurement (`phase.name`), per job of that test (or `test:variant`), against the baseline run's job for the same variant and target: e.g. `measurement: idle_current.idle_current`, `test: power`, `rule: "delta_pct <= 10"` catches idle current creeping up while it is still inside the test's limit. The value counts even if the test failed; a job with no value makes the gate `unknown` (or `failed` if the job failed). If the baseline ran on another station the gate notes it |
 | `targets` | Limit a measurement gate to these targets |
 | `baseline` | A ref, commit or run id to compare with (default: last completed run on the same branch) |
 

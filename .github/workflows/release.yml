@@ -3,13 +3,37 @@ name: release
 # A tag vX.Y.Z builds the wheel and sdist, publishes them to PyPI (trusted publishing: PyPI
 # trusts this workflow in the `pypi` environment, so no API token is stored), and attaches them
 # to a draft GitHub release whose notes are that version's CHANGELOG section (a tag without one
-# stops before anything is published).
+# stops before anything is published). Nothing runs unless `ci` passed on the tagged commit.
 on:
   push:
     tags: ["v*"]
 
 jobs:
+  # A release is cut only from a commit whose `ci` workflow passed (0.5.0 was tagged on a red
+  # commit). If CI on the commit is still running, wait for it; anything but success stops here.
+  ci-passed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 90); do
+            s=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}" \
+                  --jq '[.workflow_runs[] | select(.event == "push")][0] | "\(.status) \(.conclusion)"')
+            echo "ci on ${GITHUB_SHA::7}: ${s:-none}"
+            case "$s" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::ci did not pass on ${GITHUB_SHA}"; exit 1 ;;
+              "" | null*) echo "::error::no ci run on ${GITHUB_SHA}: push the commit to a branch first"; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "::error::ci on ${GITHUB_SHA} still not finished after 45 min"; exit 1
+
   build:
+    needs: ci-passed
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
