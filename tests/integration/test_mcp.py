@@ -66,7 +66,7 @@ def test_mcp_tools(daemon, home, project):
                         "plan_dir": str(project),
                         "tests": ["smoke"],
                         "kinds": ["hardware"],
-                        "wait_seconds": 120,
+                        "wait_seconds": 40,  # inside pytest's 60 s, to see the run if late
                     },
                 )
             )

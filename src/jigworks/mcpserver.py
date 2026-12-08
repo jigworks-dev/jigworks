@@ -170,20 +170,25 @@ def build_server(client: DaemonClient) -> tuple[Any, Leases]:
         return {"run_id": run_id}
 
     def _wait(run_id: str, timeout: float) -> dict[str, Any]:
+        """Long-poll the run's events, and check its record between polls: the record decides
+        (a run that ended before this daemon's event log existed has none)."""
         deadline = time.monotonic() + timeout
         after = 0
-        done = False
-        while not done and time.monotonic() < deadline:
-            wait = max(1.0, min(10.0, deadline - time.monotonic()))
+        while True:
+            run = client.get(f"/runs/{_q(run_id)}")
+            if run.get("outcome") not in ("queued", "running"):
+                return {"done": True, "run": run}
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return {"done": False, "run": run}
+            wait = max(1.0, min(5.0, left))
             try:
                 res = client.get(
                     f"/runs/{_q(run_id)}/events?after={after}&wait={wait:.0f}", timeout=wait + 30
                 )
+                after = res["next"]
             except DaemonError:
-                break  # no event log (an older run): the record says where it stands
-            after, done = res["next"], res["done"]
-        run = client.get(f"/runs/{_q(run_id)}")
-        return {"done": done or run.get("outcome") not in ("queued", "running"), "run": run}
+                time.sleep(wait)  # no event log: poll the record
 
     @server.tool(annotations=read_only)
     async def wait_for_run(run_id: str, timeout_seconds: float = 300) -> dict[str, Any]:

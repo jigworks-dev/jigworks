@@ -392,7 +392,9 @@ def test_marginal_samples_and_plan_limits(tmp_path):
     from jigworks import monitors
 
     @phase
-    @monitors(vbus(marginal_min="4.85V"), volts([5.0, 4.8]), period="10ms")
+    # marginal first (a slow runner may take one sample in 50 ms) and last (the second run
+    # continues the same reader)
+    @monitors(vbus(marginal_min="4.85V"), volts([4.8, 5.0, 4.8]), period="10ms")
     def soak(t):
         time.sleep(0.05)
 

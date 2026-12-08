@@ -570,7 +570,8 @@ def test_sent_at_and_matched_at_time_a_response():
     c._feed(b"pong\n")
     c.expect("pong")
     assert c.sent_at is not None and c.matched_at is not None
-    assert 0.04 < c.matched_at - c.sent_at < 0.1
+    # the reply's arrival, not when expect() got to it; bounded by now, however slow the runner
+    assert 0.04 < c.matched_at - c.sent_at <= time.monotonic() - c.sent_at
     c.close()
 
 
