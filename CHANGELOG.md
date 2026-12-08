@@ -2,7 +2,7 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased (Phase 2a, M7)
+## 0.5.0 (Phase 2a, M7)
 
 ### Test kit
 
@@ -69,7 +69,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   on the bench, through the Pi's agent: 2.3 ms median, and the P0.03-P0.04 loopback `ok`.
 * zephyr-hil-demo: a `response` test (`tests/hil/response.py`) presses button 1 from the bench
   host and times LED 1 (`button_echo on` in the firmware), commented in the plan until a station
-  has the wiring (the bench guide's "Wiring a button and an LED").
+  has the wiring (the bench guide's "Wiring a button and an LED"). On the bench, through the
+  Pi's agent: 63 µs median, 100 µs max over 40 edges.
 
 ## 0.4.0 (Phase 2a, M5)
 
