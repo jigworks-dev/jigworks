@@ -246,8 +246,22 @@ first toggle and times three by `console.matched_at`; the README's and spec's ex
 still used `t.clock()` for console timing were fixed too. Jigworks itself diagnosed both runs as
 the test defined them; the lesson is for test authors, and the README states it.
 
-Left for the gate (decision 0005): the clean-environment rehearsal (criterion 1, fixing the
-adopter guide from what it finds) and the gate review.
+**Clean-environment rehearsal (criterion 1), 2026-12-08: met.** A new user account on the Pi
+(no Jigworks venv, home, config or history), the prerequisites the README lists set up first
+and untimed (Zephyr v4.2.0 by its getting-started guide, SDK 0.17.2, nrfutil), the Pi's agent
+and demo daemon stopped so the boards were free. From `pip install "jigworks[hardware]"`
+(0.6.0 from PyPI) to a passing run, following only the README: **3 min 54 s**. `jigworks run`
+built for both targets and passed the smoke test on QEMU and on an nRF52840 DK (1 min 49 s).
+
+What it found, all fixed after: the DKs' hub ports were still off from the soak's teardown, and
+`init` said only "no board found" (it now names what to check and says to rerun with
+`--force`), it didn't notice the ports were off (it now reads the ports' sysfs `disable`
+files, which needs neither `uhubctl` nor its permissions), and "exists, kept" didn't mention
+`--force`. Console access needed no `dialout` membership: SEGGER's udev rule opens J-Link ports
+to everyone (ESP32 USB-UARTs do need it; `lab check` says so). The rehearser knew the tool, so
+this checks the docs and the steps, not a newcomer's time (decision 0005).
+
+Left for the gate: the gate review.
 
 ---
 

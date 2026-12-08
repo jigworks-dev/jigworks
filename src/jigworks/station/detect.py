@@ -96,6 +96,12 @@ def detect(
         det.switchable_hubs, off = parse_uhubctl(uhubctl_output)
         # USB 3 halves (bus 2) of a hub carry no USB 2 serial devices; only report USB 2 ports.
         det.ports_off = [(h, p) for h, p in off if not h.startswith("2-")]
+    # Ports switched off through sysfs (how Jigworks keeps a port off; readable by anyone, so
+    # this works without uhubctl or its permissions).
+    for f in sorted((sys_root / "bus" / "usb" / "devices").glob("*:1.0/*-port*/disable")):
+        hub, _, port = f.parent.name.rpartition("-port")
+        if _read(f) == "1" and not hub.startswith("2-") and (hub, port) not in det.ports_off:
+            det.ports_off.append((hub, port))
     if not by_id_dir.is_dir():
         det.notes.append(f"{by_id_dir} doesn't exist: no USB serial ports found")
         return det

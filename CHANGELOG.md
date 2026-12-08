@@ -12,6 +12,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   it's still inside the test's limit. Values are shown in the measurement's unit, and the gate
   notes when the baseline ran on another station.
 
+### Init
+
+* `init` reports hub ports switched off through sysfs (how Jigworks leaves a port off) even
+  without `uhubctl`, says what to check when it finds no board (`nrfutil device list`,
+  `/dev/serial/by-id/`) and to rerun with `--force`, and "exists, kept" mentions `--force`.
+
 ### Releases
 
 * The release workflow publishes nothing unless the `ci` workflow passed on the tagged commit

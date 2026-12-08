@@ -99,3 +99,26 @@ def test_udev_rule_names_the_hub():
     rule = udev_rule({"1-1.2": "2109:2817", "2-2": "2109:0817"})
     assert 'ATTRS{idVendor}=="2109", ATTRS{idProduct}=="0817|2817"' in rule
     assert "*-port*/disable" in rule
+
+
+def test_ports_switched_off_in_sysfs_without_uhubctl(tmp_path):
+    """Jigworks keeps a port off through its sysfs 'disable' file, readable by anyone: init
+    reports it even where uhubctl can't list the hub (not installed, or no permission)."""
+    port = tmp_path / "sys" / "bus" / "usb" / "devices" / "1-1.2.4:1.0" / "1-1.2.4-port3"
+    port.mkdir(parents=True)
+    (port / "disable").write_text("1\n")
+    on = port.parent / "1-1.2.4-port1"
+    on.mkdir()
+    (on / "disable").write_text("0\n")
+    (tmp_path / "dev" / "serial" / "by-id").mkdir(parents=True)
+    det = detect(tmp_path / "dev" / "serial" / "by-id", tmp_path / "sys", uhubctl_output="")
+    assert det.ports_off == [("1-1.2.4", "3")]
+
+
+def test_no_board_found_says_what_to_check(tmp_path):
+    (tmp_path / "by-id").mkdir()
+    det = detect(tmp_path / "by-id", tmp_path / "sys", uhubctl_output="")
+    _, [msg] = render_stations("nrf52840dk/nrf52840", det)
+    assert "nrfutil device list" in msg and "jigworks init --force" in msg
+    _, [msg] = render_stations("esp32c3_devkitc/esp32c3", det)
+    assert "/dev/serial/by-id/" in msg
