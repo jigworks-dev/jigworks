@@ -449,11 +449,27 @@ def test_a_station_busy_on_the_agent_host_is_not_scheduled(project, home, local_
             held.release()
 
 
+def assert_spaced(got: list[tuple[float, str]], dues: list[float]) -> None:
+    """Lines printed 100 ms apart on the agent are scheduled exactly 100 ms apart (what broken
+    playout gets wrong, by 50 ms and more), and none is delivered before its time. How late the
+    playout thread wakes is up to the runner, so delivery times are only checked loosely."""
+    gaps = [b - a for a, b in itertools.pairwise(dues)]
+    assert all(abs(g - 0.1) < 0.001 for g in gaps), gaps
+    late = [at - due for (at, _), due in zip(got, dues, strict=True)]
+    assert all(-0.001 < x < 0.2 for x in late), late
+
+
 def test_console_playout_removes_network_jitter():
     from jigworks.remote.client import Playout
 
     got: list[tuple[float, str]] = []
-    po = Playout(lambda k, d: got.append((time.monotonic(), d)), delay=0.25)
+    dues: list[float] = []
+
+    def deliver(k, d):
+        got.append((time.monotonic(), d))
+        dues.append(po.delivering or 0.0)
+
+    po = Playout(deliver, delay=0.25)
     t0 = time.monotonic()
     # the board printed a line at agent times 0.0, 0.1, 0.2, 0.3; the network delivered them
     # with 0-150 ms of jitter (the second one late, the third early)
@@ -463,10 +479,8 @@ def test_console_playout_removes_network_jitter():
         po.push("data", f"line {at}", at=t0 - 0.05 + at)
     time.sleep(0.5)
     po.close()
-    gaps = [b[0] - a[0] for a, b in itertools.pairwise(got)]
     assert [d for _, d in got] == ["line 0.0", "line 0.1", "line 0.2", "line 0.3"]
-    # 40 ms: CI VMs wake threads late (macOS runners up to ~20 ms); broken playout is 50+ ms off
-    assert all(abs(g - 0.1) < 0.04 for g in gaps), gaps
+    assert_spaced(got, dues)
 
 
 def test_mark_flushes_buffered_output():
@@ -485,8 +499,14 @@ def test_console_playout_keeps_spacing_when_latency_drops():
     # from the fastest chunk mid-stream bunched the ticks together (478 ms for 500 ms).
     from jigworks.remote.client import Playout
 
-    got: list[float] = []
-    po = Playout(lambda k, d: got.append(time.monotonic()), delay=0.25)
+    got: list[tuple[float, str]] = []
+    dues: list[float] = []
+
+    def deliver(k, d):
+        got.append((time.monotonic(), d))
+        dues.append(po.delivering or 0.0)
+
+    po = Playout(deliver, delay=0.25)
     t0 = time.monotonic()
     for i, latency in enumerate((0.20, 0.15, 0.10, 0.05, 0.0, 0.0)):
         at = i * 0.1
@@ -495,8 +515,8 @@ def test_console_playout_keeps_spacing_when_latency_drops():
         po.push("data", f"tick {i}", at=t0 + at)
     time.sleep(0.7)
     po.close()
-    gaps = [b - a for a, b in itertools.pairwise(got)]
-    assert len(got) == 6 and all(abs(g - 0.1) < 0.04 for g in gaps), gaps
+    assert len(got) == 6
+    assert_spaced(got, dues)
 
 
 def test_a_station_being_torn_down_is_not_reported_busy(local_lab, tmp_path, monkeypatch):
