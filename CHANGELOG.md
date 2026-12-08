@@ -16,6 +16,16 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * zephyr-hil-demo: `smoke-pytest`, the smoke test in pytest (`tests/hil/test_smoke.py`), on QEMU
   and on hardware.
 
+### MCP
+
+* `jigworks mcp` (D22, the `mcp` extra): the daemon's API as MCP tools over stdio: `status`,
+  `list_stations`, `list_runs`, `get_run`, `start_run` (optionally waiting), `wait_for_run`,
+  `get_test_record`, `list_attachments`, `read_attachment` (the end of a log by default),
+  `repro_job`, `lease_station` and `end_lease`. Through the Unix socket, or a daemon's TCP API
+  with `--url` and `JIGWORKS_TOKEN`; its leases are kept alive while it runs and ended when it
+  exits. See docs/mcp.md.
+* `DaemonClient` talks to a daemon over TCP with a token, as well as over its Unix socket.
+
 ## 0.5.0 (Phase 2a, M7)
 
 ### Test kit

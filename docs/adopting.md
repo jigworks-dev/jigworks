@@ -48,6 +48,8 @@ works for you; if it doesn't within an hour, that is the first thing we want to 
 * Working on the bench: `jigworks lab drain <station>` before you unplug anything (it finishes
   its current job first); `jigworks lab lease <station>` for a Python shell with the board's
   handle while the scheduler keeps off it.
+* Agents: `jigworks mcp` gives an MCP client (Claude Code, an IDE assistant) tools to start
+  runs, wait for them and read records and logs; see [MCP server](mcp.md).
 * Pull requests: with `pull_requests: true` on the repo (and an `events.pr` in the plan), PRs run
   too. PRs from forks by people without write access wait until you comment
   `/jigworks approve <sha>`: read the [security](security.md) page first.

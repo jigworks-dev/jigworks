@@ -147,6 +147,10 @@ def test_tcp_listener_serves_with_tokens(home, fake_lab):
             assert len(json.loads(resp.read())) == 2
         # the CLI's socket still works alongside
         assert DaemonClient(home).alive()
+        # and DaemonClient speaks TCP with a token (jigworks mcp --url)
+        tcp = DaemonClient(None, url=f"http://127.0.0.1:{port}/", token=secret)
+        assert tcp.alive() and len(tcp.get("/stations")) == 2
+        assert not DaemonClient(None, url=f"http://127.0.0.1:{port}", token="wrong").alive()
     finally:
         d.stop()
 

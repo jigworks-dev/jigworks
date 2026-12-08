@@ -8,6 +8,7 @@ import socket
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from jigworks.home import Home
 
@@ -29,13 +30,31 @@ class DaemonError(Exception):
 
 
 class DaemonClient:
-    def __init__(self, home: Home):
+    """The daemon's API: over its Unix socket (``home``), or over TCP (``url`` and a token)."""
+
+    def __init__(self, home: Home | None, url: str | None = None, token: str | None = None):
+        if home is None and url is None:
+            raise ValueError("give a home (Unix socket) or a url")
         self.home = home
+        self.url = urlsplit(url) if url else None
+        self.token = token
+
+    def _connection(self, timeout: float) -> http.client.HTTPConnection:
+        if self.url is None:
+            assert self.home is not None
+            return _UnixConnection(str(self.home.socket), timeout=timeout)
+        cls = (
+            http.client.HTTPSConnection
+            if self.url.scheme == "https"
+            else http.client.HTTPConnection
+        )
+        return cls(self.url.netloc, timeout=timeout)
 
     def alive(self) -> bool:
-        path = self.home.socket
-        if not path.exists():
-            return False
+        if self.url is None:
+            assert self.home is not None
+            if not self.home.socket.exists():
+                return False
         try:
             self.get("/status", timeout=3)
             return True
@@ -45,16 +64,40 @@ class DaemonClient:
     def _request(
         self, method: str, path: str, body: dict[str, Any] | None = None, timeout: float = 60
     ) -> Any:
-        conn = _UnixConnection(str(self.home.socket), timeout=timeout)
+        conn = self._connection(timeout)
         try:
             data = json.dumps(body).encode() if body is not None else None
             headers = {"Content-Type": "application/json"} if data else {}
+            if self.token:
+                headers["Authorization"] = f"Bearer {self.token}"
+            if self.url is not None:
+                path = self.url.path.rstrip("/") + path
             conn.request(method, path, body=data, headers=headers)
             resp = conn.getresponse()
             payload = json.loads(resp.read() or b"{}")
             if resp.status >= 400:
                 raise DaemonError(payload.get("error") or f"HTTP {resp.status}")
             return payload
+        finally:
+            conn.close()
+
+    def get_bytes(self, path: str, timeout: float = 60) -> bytes:
+        """A raw GET (an attachment); errors as for JSON calls."""
+        conn = self._connection(timeout)
+        try:
+            headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+            if self.url is not None:
+                path = self.url.path.rstrip("/") + path
+            conn.request("GET", path, headers=headers)
+            resp = conn.getresponse()
+            data = resp.read()
+            if resp.status >= 400:
+                try:
+                    msg = json.loads(data).get("error")
+                except ValueError:
+                    msg = None
+                raise DaemonError(msg or f"HTTP {resp.status}")
+            return data
         finally:
             conn.close()
 
