@@ -147,10 +147,11 @@ def flash_and_boot(t):
 @phase
 @measures(Measurement("pair_time").with_unit(units.SECOND).in_range(maximum="2s"))
 def pair(t):
-    t0 = t.clock()
-    t.dut.console.send(b"ble pair\n")
-    t.dut.console.expect("Connected", timeout="10s")
-    t.measure("pair_time", t.clock() - t0)  # numbers are SI base units (seconds here)
+    con = t.dut.console
+    con.send(b"ble pair\n")
+    con.expect("Connected", timeout="10s")
+    # from the send to the reply's arrival, both stamped next to the board (seconds, SI)
+    t.measure("pair_time", con.matched_at - con.sent_at)
 
 
 @phase(kind="teardown")
@@ -201,7 +202,9 @@ using at that moment (a meter, a gpio, a sysfs file), not the console the phase 
 
 To time output against output, use when the matched text arrived, not when `expect()`
 returned (a line may already be waiting in the buffer): `t.dut.console.matched_at` is on the
-same clock as `t.clock()`.
+same clock as `t.clock()`, and so is `t.dut.console.sent_at` (when the last `send()` went out).
+Both are stamped on the bench host, so for a remote station the network between it and the
+coordinator doesn't count.
 
 ```python
     t.dut.console.expect(r"tick \d+")

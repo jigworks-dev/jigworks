@@ -443,10 +443,10 @@ def flash_and_boot(t):
 @phase
 @measures(Measurement("pair_time").with_unit(units.SECOND))
 def pair(t):
-    t0 = t.clock()
-    t.dut.console.send(b"ble pair\n")  # pairs with the bench's BLE peer instrument
-    t.dut.console.expect("Connected", timeout="10s")
-    t.measure("pair_time", t.clock() - t0)
+    con = t.dut.console
+    con.send(b"ble pair\n")  # pairs with the bench's BLE peer instrument
+    con.expect("Connected", timeout="10s")
+    t.measure("pair_time", con.matched_at - con.sent_at)  # stamped next to the board
 
 
 @phase
