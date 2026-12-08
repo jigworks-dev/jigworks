@@ -146,6 +146,8 @@ class Station(_Model):
         """Labels used for matching: the device's labels merged over the station's."""
         labels = {**self.labels, **device.labels}
         labels.setdefault("target", device.target)
+        if device.gpio is not None:
+            labels.setdefault("gpio", "true")  # `requires: { gpio: true }`
         for inst in self.instruments:
             if inst.wired_to in (None, device.role):
                 labels.setdefault(inst.kind, inst.id)

@@ -162,6 +162,31 @@ read 0) and put that reading in `offset`, which is subtracted from every sample.
 
 `jigworks lab check` reads the chip back and reports its resolution, range and offset.
 
+## Wiring a button and an LED
+
+The demo's `response` test (`tests/hil/response.py`) presses a board's button from the bench
+host and times its LED, with two wires from the host's GPIO header. On an nRF52840 DK and a
+Raspberry Pi:
+
+| Pi | DK | |
+| --- | --- | --- |
+| pin 11 (GPIO17) | P0.11 (button 1) | open-drain: the Pi pulls it low, the nRF's pull-up raises it |
+| pin 13 (GPIO27) | P0.13 (LED 1) | the nRF drives it, low when lit |
+
+The DK's USB cable already joins the grounds. On the station's device:
+
+```yaml
+        gpio:
+          driver: gpiod
+          chip: gpiochip0
+          lines:
+            button: { line: 17, direction: out, active_low: true, drive: open_drain }
+            led:    { line: 27, direction: in, active_low: true }
+```
+
+The user running Jigworks needs to be in the `gpio` group. `gpioinfo` (from `gpiod`) shows the
+lines as `jigworks` while a job holds them.
+
 ## Run the daemon as a service
 
 A user unit keeps the daemon running across logouts and reboots. Save as

@@ -45,6 +45,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   `matched_at - sent_at` is the board's response time, also behind an agent. The agent
   acknowledges each write with its own timestamp; until now a round trip timed with `t.clock()`
   through an agent included the console's 0.25 s playout delay (the demo's ping read ~290 ms).
+* gpio lines take `drive: open_drain` (or `open_source`), and `set` returns the time just
+  before it drives the line, so a board that answers within the write is still seen. A device
+  with gpio matches `requires: { gpio: true }`.
 
 ### Report
 
@@ -60,10 +63,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   current with the station's meter. The plan entry, its limit and the `power` gate are commented
   in `jigworks.yaml` until a bench station has a meter; the suite runs them on the fake lab,
   where a board whose sleep is broken fails the gate with the current trace attached.
-* zephyr-hil-demo: the power test's `marginal_max` is 18 µA, above what an nRF52840 DK reads
-  asleep in its DEFAULT power mode (13-18 µA, measured with an INA219).
+* zephyr-hil-demo: the power test's limit is 30 µA (marginal above 22 µA), above what an
+  nRF52840 DK reads asleep in its DEFAULT power mode (13-19 µA over six runs, with an INA219).
 * zephyr-hil-demo: the `timing` test measures the ping round trip with `sent_at`/`matched_at`;
   on the bench, through the Pi's agent: 2.3 ms median, and the P0.03-P0.04 loopback `ok`.
+* zephyr-hil-demo: a `response` test (`tests/hil/response.py`) presses button 1 from the bench
+  host and times LED 1 (`button_echo on` in the firmware), commented in the plan until a station
+  has the wiring (the bench guide's "Wiring a button and an LED").
 
 ## 0.4.0 (Phase 2a, M5)
 

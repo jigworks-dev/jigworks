@@ -70,12 +70,27 @@ tests:
   #     variants:
   #       hw: { provider: lab, requires: { board: nrf52840dk, meter: true } }
   #     limits:         # nRF52840 asleep with the console suspended. An nRF52840 DK in its
-  #                     # DEFAULT power mode reads 13-18 uA (the on-board debugger leaks into
+  #                     # DEFAULT power mode reads 13-19 uA (the on-board debugger leaks into
   #                     # the nRF); a board whose sleep is broken, hundreds of uA.
-  #       idle_current: { max: 20uA, marginal_max: 18uA }
+  #       idle_current: { max: 30uA, marginal_max: 22uA }
   #
   # with `power` in events.push.run and a gate: { id: power, tests: [power], rule: passed }.
   # tests/integration/test_power_example.py runs exactly this on the fake lab.
+  #
+  # The response test (tests/hil/response.py: button to LED, timed from the bench host) needs
+  # gpio lines to the board: the bench guide's "Wiring a button and an LED". Then add here:
+  #
+  #   - id: response
+  #     build: app
+  #     runner: jigworks
+  #     entry: tests/hil/response.py:test
+  #     timeout: 3m
+  #     variants:
+  #       hw: { provider: lab, requires: { board: nrf52840dk, gpio: true } }
+  #     limits:         # an interrupt and a pin write: tens of microseconds on an nRF52840
+  #       button_to_led_max: { max: 10ms, marginal_max: 1ms }
+  #
+  # tests/integration/test_power_example.py runs it on the fake lab too.
 
 gates:
   - id: rom-growth

@@ -61,11 +61,14 @@ Bench-host lines wired to a device, named for the tests:
 ```
 
 `direction` is `in` or `out`; `bias` (inputs) is `pull_up`, `pull_down` or `disabled`; `initial`
-is an output's value when the station opens. Lines are requested for the length of a job and
-released afterwards.
+is an output's value when the station opens; `drive` (outputs) is `push_pull` (the default),
+`open_drain` or `open_source`. An open-drain line only pulls low: the way to press a board's
+button whose pin has a pull-up, and to stay out of a board running below the host's 3.3 V.
+Lines are requested for the length of a job and released afterwards. A device with `gpio`
+matches `requires: { gpio: true }`.
 
 Tests call `t.dut.gpio.set(name, value)`, `get(name)` and `wait_edge(name, "rising" | "falling"
-| "both", timeout)`. `set` returns when the line changed and `wait_edge` the kernel's timestamp of
+| "both", timeout)`. `set` returns when it started driving the line and `wait_edge` the kernel's timestamp of
 the edge, both on the bench host's clock, so `wait_edge(...) - set(...)` is the board's response
 time even through a remote agent. `wait_edge` sees an edge that came before it was called (after
 the last `set`, or the last edge it returned); a missing edge is `edge_timeout`, the code's fault.

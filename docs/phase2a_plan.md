@@ -189,13 +189,13 @@ shunt swapped for 10 Ω (1 µA steps up to 4 mA), on the Pi's I2C bus and in ser
 nRF52840 DK's P22 (SB40 cut). Its zero error, 3 µA, is subtracted (`offset`). Two pushes to a
 copy of the demo with the power test on push, through the Pi's agent:
 
-* the plan as shipped: `passed`, idle 18.6 µA (limit 20 µA);
+* the plan as shipped: `passed`, idle 18.6 µA (limit then 20 µA, now 30 µA);
 * a commit that keeps the console up while idle: idle 774 µA, the `power` gate and the run
   `failed`, the trace drawn on the run's report page with the limit it broke.
 
 Idle current on this DK in its DEFAULT power mode varies from run to run (12.7 to 18.6 µA over
 five runs), above what the nRF52840 itself draws: the on-board debugger leaks into it. The
-example's `marginal_max` is 18 µA; a lab that needs tighter limits uses `nRF ONLY` mode and a
+example's limit is 30 µA, marginal above 22 µA; a lab that needs tighter limits uses `nRF ONLY` mode and a
 probe that doesn't need the on-board debugger, or a PPK2 in source mode.
 
 ### M8 · pytest runner, MCP, docs, the gate (2 weeks)

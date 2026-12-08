@@ -9,6 +9,7 @@ Inventory, on a device::
         button: { line: 17, direction: out }              # drives a DUT input
         led:    { line: 27, direction: in, bias: pull_down }  # reads a DUT output
         nreset: { line: 22, direction: out, active_low: true, initial: 0 }
+        press:  { line: 23, direction: out, active_low: true, drive: open_drain }  # pulls low only
 
 Tests address lines by name::
 
@@ -16,8 +17,8 @@ Tests address lines by name::
     t1 = t.dut.gpio.wait_edge("led", "rising", timeout="100ms")
     t.measure("response", t1 - t0)
 
-``set`` and ``wait_edge`` return times on the bench host's monotonic clock (``wait_edge``: the
-kernel's timestamp of the edge), so their differences measure the board, not the network, when
+``set`` and ``wait_edge`` return times on the bench host's monotonic clock (``set``: just before
+the line was driven; ``wait_edge``: the kernel's timestamp of the edge), so their differences measure the board, not the network, when
 the station is behind an agent (D20). Don't compare them with ``t.clock()``.
 
 ``wait_edge`` returns the first matching edge after the later of the last ``set`` on this gpio
@@ -55,6 +56,7 @@ class LineSpec:
     active_low: bool = False
     bias: str | None = None  # pull_up | pull_down | disabled
     initial: int = 0
+    drive: str | None = None  # outputs: push_pull (default) | open_drain | open_source
 
     @classmethod
     def parse(cls, name: str, raw: Any) -> LineSpec:
@@ -71,6 +73,14 @@ class LineSpec:
             raise DriverError(
                 f"gpio line {name!r}: bias is pull_up, pull_down or disabled", code="bad_config"
             )
+        drive = raw.get("drive")
+        if drive is not None and (
+            drive not in ("push_pull", "open_drain", "open_source") or direction != "out"
+        ):
+            raise DriverError(
+                f"gpio line {name!r}: drive is push_pull, open_drain or open_source, on outputs",
+                code="bad_config",
+            )
         return cls(
             name,
             int(raw["line"]),
@@ -78,6 +88,7 @@ class LineSpec:
             bool(raw.get("active_low", False)),
             bias,
             int(bool(raw.get("initial", 0))),
+            drive,
         )
 
 
@@ -159,8 +170,10 @@ class _Gpio:
     def set(self, name: str, value: int | bool) -> float:
         spec = self._line(name, "out")
         with self.actions.track(self.name, "set", f"{name}={int(bool(value))}"):
-            self._write(spec, int(bool(value)))
+            # stamped before the write: a board that answers within the syscall (an nRF's
+            # interrupt takes ~10 us) still answers after it
             at = time.monotonic()
+            self._write(spec, int(bool(value)))
         self.edges.did_set(at)
         return at
 
@@ -237,6 +250,7 @@ class GpiodGpio(_Gpio):
         from gpiod.line import (  # pyright: ignore[reportMissingImports]
             Bias,
             Direction,
+            Drive,
             Edge,
             Value,
         )
@@ -248,6 +262,12 @@ class GpiodGpio(_Gpio):
                     direction=Direction.OUTPUT,
                     active_low=s.active_low,
                     output_value=Value.ACTIVE if s.initial else Value.INACTIVE,
+                    drive={
+                        None: Drive.PUSH_PULL,
+                        "push_pull": Drive.PUSH_PULL,
+                        "open_drain": Drive.OPEN_DRAIN,
+                        "open_source": Drive.OPEN_SOURCE,
+                    }[s.drive],
                 )
             else:
                 config[s.line] = gpiod.LineSettings(

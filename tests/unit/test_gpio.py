@@ -76,6 +76,53 @@ def test_bad_line_config():
         FakeGpio({"x": {"line": 1, "direction": "sideways"}})
     with pytest.raises(DriverError, match="expected"):
         FakeGpio({"x": 17})
+    with pytest.raises(DriverError, match="drive"):
+        FakeGpio({"x": {"line": 1, "direction": "out", "drive": "strong"}})
+    with pytest.raises(DriverError, match="drive"):  # inputs don't drive
+        FakeGpio({"x": {"line": 1, "direction": "in", "drive": "open_drain"}})
+
+
+def test_gpiod_requests_open_drain_outputs(monkeypatch):
+    """An open-drain line only pulls low: a 3.3 V host pressing a 3.0 V board's button."""
+    import enum
+    import sys
+    import types
+
+    from jigworks.station.drivers.gpio import GpiodGpio
+
+    line = types.SimpleNamespace(
+        **{
+            n: enum.Enum(n, members)
+            for n, members in {
+                "Bias": "AS_IS PULL_UP PULL_DOWN DISABLED",
+                "Direction": "INPUT OUTPUT",
+                "Drive": "PUSH_PULL OPEN_DRAIN OPEN_SOURCE",
+                "Edge": "NONE BOTH",
+                "Value": "INACTIVE ACTIVE",
+            }.items()
+        }
+    )
+    requested = {}
+
+    def request_lines(chip, consumer, config):
+        requested.update(config)
+        return object()
+
+    gpiod = types.SimpleNamespace(
+        LineSettings=lambda **kw: kw, request_lines=request_lines, line=line
+    )
+    monkeypatch.setitem(sys.modules, "gpiod", gpiod)
+    monkeypatch.setitem(sys.modules, "gpiod.line", line)
+    GpiodGpio(
+        {
+            "button": {"line": 17, "direction": "out", "active_low": True, "drive": "open_drain"},
+            "reset": {"line": 22, "direction": "out"},
+            "led": {"line": 27, "direction": "in", "active_low": True},
+        }
+    )._request()
+    assert requested[17]["drive"] is line.Drive.OPEN_DRAIN and requested[17]["active_low"]
+    assert requested[22]["drive"] is line.Drive.PUSH_PULL
+    assert "drive" not in requested[27] and requested[27]["edge_detection"] is line.Edge.BOTH
 
 
 def test_edge_timeout_is_the_codes_fault():

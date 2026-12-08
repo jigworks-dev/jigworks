@@ -1,4 +1,4 @@
-"""The demo's power test (examples/zephyr-hil-demo/tests/hil/power.py) on the fake lab, with
+"""The demo's power and response tests (examples/zephyr-hil-demo/tests/hil/) on the fake lab, with
 the plan entry, limits and gate commented in the example's jigworks.yaml (criterion 6 without
 the hardware): a board that sleeps passes; one whose sleep is broken fails the power gate, with
 the current trace attached."""
@@ -27,17 +27,17 @@ DEMO = ROOT / "examples" / "zephyr-hil-demo"
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
-def commented_power_entry() -> str:
-    """The plan entry for `power`, as commented in the demo's jigworks.yaml."""
+def commented_entry(test_id: str) -> str:
+    """A test's plan entry, as commented in the demo's jigworks.yaml."""
     lines = (DEMO / "jigworks.yaml").read_text().splitlines()
-    start = next(i for i, ln in enumerate(lines) if "add here:" in ln) + 2
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == f"#   - id: {test_id}")
     block = []
     for ln in lines[start:]:
         if ln.strip() == "#":
             break
         block.append(ln.split("#", 1)[1][1:] if "# " in ln else "")
     text = textwrap.dedent("\n".join(block)) + "\n"
-    assert text.startswith("- id: power"), text
+    assert text.startswith(f"- id: {test_id}"), text
     return textwrap.indent(text, "  ")
 
 
@@ -49,33 +49,41 @@ def local_lab(fake_lab):
 @pytest.fixture
 def demo_project(project: Path) -> Path:
     (project / "tests" / "hil").mkdir(parents=True)
-    shutil.copy(DEMO / "tests" / "hil" / "power.py", project / "tests" / "hil" / "power.py")
+    for name in ("power.py", "response.py"):
+        shutil.copy(DEMO / "tests" / "hil" / name, project / "tests" / "hil" / name)
     gates = "gates:\n  - id: power\n    tests: [power]\n    rule: passed\n"
+    entries = commented_entry("power") + commented_entry("response")
     (project / "jigworks.yaml").write_text(
-        plan_text(sys.executable, extra_tests=commented_power_entry(), gates=gates)
+        plan_text(sys.executable, extra_tests=entries, gates=gates)
     )
     for name in ("nrf-a", "nrf-b"):  # the demo firmware, as far as the test sees it
         FakeBoard(name).update(
-            boot_lines=["app ready", "demo:~$ "], responses={r"^idle 4": "idle 4s\nawake"}
+            boot_lines=["app ready", "demo:~$ "],
+            responses={r"^idle 4": "idle 4s\nawake", r"^button_echo on": "button_echo on"},
         )
     return project
 
 
-def run(project: Path, home, inventory, current: str):
-    for name in ("nrf-a", "nrf-b"):
-        FakeBoard(name).update(current=current)
+def run_test(project: Path, home, inventory, test_id: str):
     engine = Engine(home, no_idle_canary(), inventory=inventory)
     run = engine.execute(
         engine.prepare(
-            RunRequest(plan_root=project, filters=Filters(kinds=["hardware"], tests=["power"]))
+            RunRequest(plan_root=project, filters=Filters(kinds=["hardware"], tests=[test_id]))
         )
     )
     tree = ResultsTree(home.results)
     [rec] = [
         r
         for r in (tree.read_record(p) for p in tree.records(run.run_id))
-        if r.kind == "test" and r.test_id.endswith("power")
+        if r.kind == "test" and r.test_id.endswith(test_id)
     ]
+    return run, rec
+
+
+def run(project: Path, home, inventory, current: str):
+    for name in ("nrf-a", "nrf-b"):
+        FakeBoard(name).update(current=current)
+    run, rec = run_test(project, home, inventory, "power")
     [gate] = [g for g in run.gates if g.id == "power"]
     return run, rec, gate
 
@@ -102,7 +110,7 @@ def check(project: Path, home, inventory) -> None:
 
     generate(home, Index.rebuild(home.index_location, home.results), home.config())
     page = (home.report_dir / "runs" / f"{run_rec.run_id}.html").read_text()
-    assert "<h2>Traces</h2>" in page and "<polygon" in page and "&lt;= 20uA" in page
+    assert "<h2>Traces</h2>" in page and "<polygon" in page and "&lt;= 30uA" in page
     assert re.search(r'href="[^"]*attachments/idle_current/meter-1\.csv">meter-1\.csv', page)
 
 
@@ -113,3 +121,24 @@ def test_power_example_on_a_local_station(demo_project, home, local_lab):
 def test_power_example_through_an_agent(demo_project, home, local_lab, tmp_path):
     with loopback_agent(local_lab, tmp_path / "lb") as lb:
         check(demo_project, home, lb.inventory)
+
+
+def check_response(project: Path, home, inventory) -> None:
+    """The fake lab's gpio echoes button to LED after 5 ms: well inside the 10 ms limit, past
+    the 1 ms marginal line."""
+    _, rec = run_test(project, home, inventory, "response")
+    assert rec.status == "passed", (rec.status, rec.diagnoses, rec.message)
+    m = rec.measurement("button_to_led", "button_to_led_max")
+    p50 = rec.measurement("button_to_led", "button_to_led_p50")
+    assert m is not None and p50 is not None and m.limit_source == "plan" and m.is_marginal
+    assert 0.004 < p50.value < 0.03, p50.value  # 5 ms, plus thread wake-ups
+    assert any(a.endswith("button_to_led.csv") for p in rec.phases for a in p.attachments)
+
+
+def test_response_example_on_a_local_station(demo_project, home, local_lab):
+    check_response(demo_project, home, local_lab)
+
+
+def test_response_example_through_an_agent(demo_project, home, local_lab, tmp_path):
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        check_response(demo_project, home, lb.inventory)
