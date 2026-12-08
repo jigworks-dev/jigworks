@@ -1,4 +1,4 @@
-{% extends "base.html.j2" %}{% from "macros.html.j2" import status, strip, line_chart %}
+{% extends "base.html.j2" %}{% from "macros.html.j2" import status, strip, line_chart, trace_chart %}
 {% block body %}
 <h1>{{ key.label }}</h1>
 <div class="card">
@@ -22,6 +22,7 @@
 <td>{% for a in p.attachments %}<div><a href="{{ attach_root }}{{ a }}">{{ a.split('/')[-1] }}</a></div>{% endfor %}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if latest.cases %}<h2>Cases</h2><div class="card"><table><tr><th>Case</th><th>Status</th><th class="num">ms</th><th>Message</th></tr>
 {% for path, c in leaves %}<tr><td class="mono">{{ path }}</td><td>{{ status(c.status or 'skipped') }}</td><td class="num">{{ c.duration_ms }}</td><td class="muted">{{ c.message or '' }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if traces %}<h2>Traces</h2>{% for c in traces %}<div class="card"><div class="muted">{{ c.title }}</div>{{ trace_chart(c) }}</div>{% endfor %}{% endif %}
 <h2>Attachments</h2><div class="card">{% for a in latest.attachments %}<div><a href="{{ attach_root }}{{ a }}">{{ a }}</a></div>{% else %}<span class="muted">none</span>{% endfor %}</div>
 {% endif %}
 {% endblock %}

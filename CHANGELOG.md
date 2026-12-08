@@ -42,6 +42,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   `.hex` themselves (`nrfutil`, `jlink`, `nrfjprog`, `pyocd`, `openocd`) do, and `lab check` no
   longer fails the station for it.
 
+### Report
+
+* Traces: a series attachment (a meter's `meter-1.csv`, a monitor's CSV) is drawn on its run's
+  page and on the test's page: each pixel column's min..max as a band and its mean as a line,
+  the measurement's limits as reference lines, and a caption with the rate and summary. A run
+  page shows its first 12.
+
 ### Examples
 
 * zephyr-hil-demo: an `idle <s>` shell command (the console UART suspended while the board

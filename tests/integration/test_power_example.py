@@ -96,6 +96,14 @@ def check(project: Path, home, inventory) -> None:
     assert re.match(r"idle_current=\d+(\.\d+)?uA outside limits", bad.diagnoses[0].message)
     trace = [a for p in bad.phases for a in p.attachments if a.endswith("meter-1.csv")]
     assert trace, "the current trace is attached to the failing test"
+    # ...and drawn on the run's report page, with the limit it broke
+    from jigworks.records.index import Index
+    from jigworks.report.generate import generate
+
+    generate(home, Index.rebuild(home.index_location, home.results), home.config())
+    page = (home.report_dir / "runs" / f"{run_rec.run_id}.html").read_text()
+    assert "<h2>Traces</h2>" in page and "<polygon" in page and "&lt;= 20uA" in page
+    assert re.search(r'href="[^"]*attachments/idle_current/meter-1\.csv">meter-1\.csv', page)
 
 
 def test_power_example_on_a_local_station(demo_project, home, local_lab):

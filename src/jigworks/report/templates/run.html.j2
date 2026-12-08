@@ -1,4 +1,4 @@
-{% extends "base.html.j2" %}{% from "macros.html.j2" import status, strip %}
+{% extends "base.html.j2" %}{% from "macros.html.j2" import trace_chart, status, strip %}
 {% block body %}
 <h1>Run <span class="mono">{{ run.run_id }}</span> {{ status(run.outcome) }}</h1>
 <div class="card counts">
@@ -24,6 +24,9 @@
 <div class="card"><table><tr><th>Build</th><th class="num">ROM</th><th class="num">Δ ROM</th><th class="num">RAM</th><th class="num">Δ RAM</th></tr>
 {% for s in sizes %}<tr><td>{{ s.label }}</td><td class="num">{{ s.rom }}</td><td class="num">{{ s.drom }}</td><td class="num">{{ s.ram }}</td><td class="num">{{ s.dram }}</td></tr>{% endfor %}
 </table></div>{% endif %}
+
+{% if traces %}<h2>Traces</h2>
+{% for c in traces %}<div class="card"><div>{{ status(c.status) }} {{ c.job }} · <span class="muted">{{ c.title }}</span></div>{{ trace_chart(c) }}</div>{% endfor %}{% endif %}
 
 <h2>Jobs</h2>
 <div class="card"><table>

@@ -13,3 +13,19 @@
   <div class="tip"></div>
 </div>
 {% endmacro %}
+
+{% macro trace_chart(c) %}
+<div class="chart">
+  <svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ c.title }}: {{ c.summary }}">
+    {% for g in c.grid %}<line x1="{{ c.left }}" x2="{{ c.w - c.right }}" y1="{{ g.y }}" y2="{{ g.y }}" stroke="var(--grid)" stroke-width="1"/>
+    <text x="{{ c.left - 6 }}" y="{{ g.y + 4 }}" text-anchor="end" font-size="11" fill="var(--text-secondary)">{{ g.label }}</text>{% endfor %}
+    <polygon points="{{ c.band }}" fill="var(--series-1)" fill-opacity="0.25" stroke="none"/>
+    <polyline points="{{ c.mean }}" fill="none" stroke="var(--series-1)" stroke-width="1.5" stroke-linejoin="round"/>
+    {% for r in c.refs %}<line x1="{{ c.left }}" x2="{{ c.w - c.right }}" y1="{{ r.y }}" y2="{{ r.y }}" stroke="var(--{{ 'critical' if r.kind == 'limit' else 'warning' }})" stroke-width="1.5" stroke-dasharray="5 4"/>
+    {% if r.kind == 'limit' %}<text x="{{ c.w - c.right - 4 }}" y="{{ r.y - 4 }}" text-anchor="end" font-size="11" fill="var(--critical)">{{ r.label }}</text>{% else %}<text x="{{ c.left + 4 }}" y="{{ r.y - 4 }}" font-size="11" fill="var(--warning)">{{ r.label }}</text>{% endif %}{% endfor %}
+    <text x="{{ c.left }}" y="{{ c.h - 6 }}" font-size="11" fill="var(--text-secondary)">0 s</text>
+    <text x="{{ c.w - c.right }}" y="{{ c.h - 6 }}" text-anchor="end" font-size="11" fill="var(--text-secondary)">{{ c.duration }}</text>
+  </svg>
+  <div class="muted">{{ c.summary }} · <a href="{{ c.href }}">{{ c.href.split('/')[-1] }}</a></div>
+</div>
+{% endmacro %}

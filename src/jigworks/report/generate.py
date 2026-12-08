@@ -26,10 +26,12 @@ from jigworks.report.summary import (
 )
 from jigworks.report.summary import categories as run_categories
 from jigworks.report.summary import sizes as run_sizes
+from jigworks.report.trace import traces
 from jigworks.util.quantity import parse_unit
 from jigworks.util.timefmt import iso
 
 TEMPLATES = Path(__file__).parent / "templates"
+MAX_RUN_TRACES = 12  # a run page shows the first this many; the test pages have the rest
 
 
 def slug(*parts: str | None) -> str:
@@ -251,10 +253,18 @@ class ReportBuilder:
     def build_run(self, run: RunRecord, test_pages: dict[tuple[Any, ...], str]) -> None:
         counts = Counter(j.status for j in run.jobs if j.kind == "test")
         jobs = []
+        run_traces = []
         for j in run.jobs:
             ident = j.test_id if j.kind == "test" else j.build_id
             label = f"{j.test_id}:{j.variant}" if j.kind == "test" else f"build {j.build_id}"
             hist = self.history(j.kind, ident, j.variant, j.target)
+            if j.kind == "test" and len(run_traces) < MAX_RUN_TRACES:
+                rec = self.latest_record(run.run_id, j.job_id)
+                if rec is not None:
+                    adir = self.tree.attempt_dir(run.run_id, j.job_id, rec.attempt)
+                    href = os.path.relpath(adir, self.out / "runs") + "/"
+                    for c in traces(rec, adir, href):
+                        run_traces.append({**c, "job": label, "status": j.status})
             jobs.append(
                 {
                     **j.model_dump(),
@@ -286,6 +296,7 @@ class ReportBuilder:
             jobs=jobs,
             categories=run_categories(run, self.links),
             sizes=sizes,
+            traces=run_traces[:MAX_RUN_TRACES],
         )
 
     def build_tests(self) -> dict[tuple[Any, ...], str]:
@@ -337,6 +348,15 @@ class ReportBuilder:
                 if latest
                 else ""
             )
+            test_traces = (
+                traces(
+                    latest,
+                    self.tree.attempt_dir(last["run_id"], last["id"], latest.attempt),
+                    attach_root,
+                )
+                if latest
+                else []
+            )
             self.write(
                 page,
                 "test.html.j2",
@@ -350,6 +370,7 @@ class ReportBuilder:
                 leaves=leaves,
                 repro=str(repro_path) if repro else None,
                 attach_root=attach_root,
+                traces=test_traces,
             )
             rows.append(
                 {
