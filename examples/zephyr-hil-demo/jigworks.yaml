@@ -69,8 +69,10 @@ tests:
   #     timeout: 3m
   #     variants:
   #       hw: { provider: lab, requires: { board: nrf52840dk, meter: true } }
-  #     limits:         # nRF52840 asleep with the console suspended: a few uA
-  #       idle_current: { max: 20uA, marginal_max: 12uA }
+  #     limits:         # nRF52840 asleep with the console suspended. An nRF52840 DK in its
+  #                     # DEFAULT power mode reads 13-18 uA (the on-board debugger leaks into
+  #                     # the nRF); a board whose sleep is broken, hundreds of uA.
+  #       idle_current: { max: 20uA, marginal_max: 18uA }
   #
   # with `power` in events.push.run and a gate: { id: power, tests: [power], rule: passed }.
   # tests/integration/test_power_example.py runs exactly this on the fake lab.

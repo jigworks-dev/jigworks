@@ -122,7 +122,8 @@ def test_uhubctl_commands_and_verification():
     assert e.value.code == "power_failed"
 
 
-def test_west_flash_with_build_dir(tmp_path):
+def test_west_flash_with_build_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr("jigworks.station.drivers.west.which", lambda name: f"/bin/{name}")
     rec = Recorder()
     hexf = tmp_path / "zephyr.hex"
     image = FlashImage("sha256:x", {"zephyr/zephyr.hex": hexf}, build_dir=tmp_path)
@@ -149,6 +150,27 @@ def test_west_flash_direct_without_build_dir(tmp_path):
     )
     assert rec.calls[0][:3] == ["nrfutil", "device", "program"]
     assert rec.calls[0][-2:] == ["--serial-number", "683"]
+
+
+def test_west_flash_without_west_programs_the_hex(tmp_path, monkeypatch):
+    """An agent's host has the runner's tool but no west: the .hex is enough, and lab check
+    shouldn't call the station broken for it."""
+    monkeypatch.setattr("jigworks.station.drivers.west.which", lambda name: None)
+    monkeypatch.setattr("shutil.which", lambda name: f"/bin/{name}")
+    rec = Recorder()
+    hexf = tmp_path / "zephyr.hex"
+    image = FlashImage("sha256:x", {"zephyr/zephyr.hex": hexf}, build_dir=tmp_path)
+    flash = WestFlash(runner="nrfutil", serial="683", exec_=rec)
+    flash.flash(image)
+    assert rec.calls[0][:3] == ["nrfutil", "device", "program"]
+    assert flash.self_check()[0] == (
+        True,
+        "west not found: .hex images are flashed with runner nrfutil",
+    )
+    assert WestFlash(runner="esp32", serial="1").self_check()[0] == (
+        False,
+        "west is not on PATH (runner esp32 needs it)",
+    )
 
 
 def test_flash_failure_classification(tmp_path):

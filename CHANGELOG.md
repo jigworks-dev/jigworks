@@ -38,6 +38,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * The agent runs gpio and meter calls alongside board operations (power, flash, reset), as a
   local station does, so a monitor can read the meter while a phase uses the console; lease
   teardown waits for all of them.
+* `west` flash: without west installed (an agent's host, typically), runners that can program a
+  `.hex` themselves (`nrfutil`, `jlink`, `nrfjprog`, `pyocd`, `openocd`) do, and `lab check` no
+  longer fails the station for it.
 
 ### Examples
 
@@ -52,6 +55,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 Remote stations: a bench host runs `jigworks agent`, the coordinator's daemon schedules onto its
 boards over the network, and tests can't tell the difference. Verified on two bench hosts (a
 Raspberry Pi 4 on Wi-Fi, an Orange Pi 5 over Tailscale) driven from a Mac.
+* zephyr-hil-demo: the power test's `marginal_max` is 18 µA, above what an nRF52840 DK reads
+  asleep in its DEFAULT power mode (13-18 µA, measured with an INA219).
 
 ### Remote stations (D18-D20)
 

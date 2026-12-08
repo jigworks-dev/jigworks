@@ -25,6 +25,9 @@ from jigworks.util.tools import tool, which
 NRF_FICR_DEVICEID = "0x10000060"
 
 
+DIRECT_RUNNERS = ("nrfutil", "jlink", "nrfjprog", "pyocd", "openocd")  # see _direct_program
+
+
 class WestFlash(ToolFlash):
     name = "west"
 
@@ -44,7 +47,10 @@ class WestFlash(ToolFlash):
 
     def flash(self, image: FlashImage) -> None:
         hex_file = image.pick(".hex")
-        if image.build_dir is not None and image.build_dir.exists():
+        has_build_dir = image.build_dir is not None and image.build_dir.exists()
+        # west needs the build directory; without west (an agent's host, typically) the runner's
+        # own tool programs the .hex, as it does when there's no build directory
+        if has_build_dir and (hex_file is None or which("west") is not None):
             argv = [
                 tool("west"),
                 "flash",
@@ -145,7 +151,12 @@ class WestFlash(ToolFlash):
 
     def self_check(self) -> list[tuple[bool, str]]:
         found = which("west") is not None
-        checks = [(found, "west found" if found else "west is not on PATH")]
+        if found:
+            checks = [(True, "west found")]
+        elif self.runner in DIRECT_RUNNERS:
+            checks = [(True, f"west not found: .hex images are flashed with runner {self.runner}")]
+        else:
+            checks = [(False, f"west is not on PATH (runner {self.runner} needs it)")]
         tool = {
             "nrfutil": "nrfutil",
             "jlink": "JLinkExe",
