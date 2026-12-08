@@ -49,14 +49,14 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   current with the station's meter. The plan entry, its limit and the `power` gate are commented
   in `jigworks.yaml` until a bench station has a meter; the suite runs them on the fake lab,
   where a board whose sleep is broken fails the gate with the current trace attached.
+* zephyr-hil-demo: the power test's `marginal_max` is 18 µA, above what an nRF52840 DK reads
+  asleep in its DEFAULT power mode (13-18 µA, measured with an INA219).
 
 ## 0.4.0 (Phase 2a, M5)
 
 Remote stations: a bench host runs `jigworks agent`, the coordinator's daemon schedules onto its
 boards over the network, and tests can't tell the difference. Verified on two bench hosts (a
 Raspberry Pi 4 on Wi-Fi, an Orange Pi 5 over Tailscale) driven from a Mac.
-* zephyr-hil-demo: the power test's `marginal_max` is 18 µA, above what an nRF52840 DK reads
-  asleep in its DEFAULT power mode (13-18 µA, measured with an INA219).
 
 ### Remote stations (D18-D20)
 
