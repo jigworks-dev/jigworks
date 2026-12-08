@@ -533,7 +533,9 @@ def create_agent_app(agent: Agent) -> Any:
             while True:
                 data = await ws.receive_bytes()
                 lease.beat = time.monotonic()
-                await asyncio.to_thread(_send, con, data)
+                sent = await asyncio.to_thread(_send, con, data)
+                if sent is not None:  # in order with the output, for the coordinator's sent_at
+                    queue.put_nowait({"t": "sent", "at": sent})
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
@@ -543,9 +545,13 @@ def create_agent_app(agent: Agent) -> Any:
     return app
 
 
-def _send(con: Any, data: bytes) -> None:
-    with contextlib.suppress(DriverError):  # the "gone" message tells the coordinator
+def _send(con: Any, data: bytes) -> float | None:
+    """Write to the console; when it went out (the agent's clock), or None if it didn't."""
+    try:
         con.send(data)
+    except DriverError:
+        return None  # the "gone" message tells the coordinator
+    return con.sent_at
 
 
 def _lease_token_ok(agent: Agent, presented: str | None) -> bool:

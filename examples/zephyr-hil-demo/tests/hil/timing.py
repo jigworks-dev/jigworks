@@ -24,12 +24,15 @@ def flash_and_boot(t):
     .in_range(maximum="200ms", marginal_max="100ms"),
 )
 def ping_rtt(t):
+    # The board's round trip: when "ping" went out to when "pong" came in, both stamped where the
+    # serial port is. Timing it with t.clock() would add the network (and the console's playout
+    # delay) when the station is behind an agent.
+    con = t.dut.console
     samples = []
     for _ in range(ROUNDS):
-        t0 = t.clock()
-        t.dut.console.send(b"ping\r\n")
-        t.dut.console.expect("pong", timeout="2s")
-        samples.append(t.clock() - t0)
+        con.send(b"ping\r\n")
+        con.expect("pong", timeout="2s")
+        samples.append(con.matched_at - con.sent_at)
     t.attach("rtt.csv", "seconds\n" + "\n".join(f"{s:.6f}" for s in samples))
     t.measure("ping_rtt_p50", statistics.median(samples))
     t.measure("ping_rtt_max", max(samples))

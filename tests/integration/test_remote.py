@@ -535,3 +535,26 @@ def test_an_edited_station_on_the_agent_reaches_the_coordinator(home, local_lab,
             assert '"rev": "b"' in (home.root / "agents" / "bench1--fake-bench.yaml").read_text()
         finally:
             d.stop()
+
+
+def test_console_response_time_through_an_agent_is_the_boards(local_lab, tmp_path):
+    """matched_at - sent_at measures the board, not the playout delay or the network: the
+    timing test's ping round trip read ~290 ms through the Pi's agent, all of it playout."""
+    from jigworks.station.drivers.fake import FakeBoard
+
+    FakeBoard("nrf-a").update(responses={"ping": "pong"})
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        h = open_station(lb.inventory.get("fake-bench/nrf-a"))
+        try:
+            con = h.dut.console
+            for _ in range(3):
+                t0 = time.monotonic()
+                con.send(b"ping\r\n")
+                con.expect("pong", timeout=5)
+                wall = time.monotonic() - t0
+                assert con.sent_at is not None and con.matched_at is not None
+                board = con.matched_at - con.sent_at
+                assert wall > 0.2  # the playout's 0.25 s, at least
+                assert 0 <= board < 0.05, board
+        finally:
+            h.close()

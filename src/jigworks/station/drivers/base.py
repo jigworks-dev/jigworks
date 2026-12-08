@@ -266,6 +266,9 @@ class Console:
         # (end offset in _buf, time.monotonic() it arrived) per chunk, for matched_at
         self._arrivals: list[tuple[int, float]] = []
         self.matched_at: float | None = None
+        # when the last send went out, on matched_at's clock: matched_at - sent_at is the board's
+        # response time, also behind an agent (whose playout delays both by the same amount)
+        self.sent_at: float | None = None
 
     @property
     def is_open(self) -> bool:
@@ -380,10 +383,11 @@ class Console:
             with self._cond:
                 if self._rx_at_send is None:  # first command since the last expect
                     self._rx_at_send = self._rx_count
+            self.sent_at = time.monotonic()
             self._write(data)
 
     # feeding
-    def _feed(self, data: bytes) -> None:
+    def _feed(self, data: bytes, at: float | None = None) -> None:
         if not data:
             return
         text = data.decode("utf-8", errors="replace")
@@ -394,7 +398,7 @@ class Console:
                 # what "silent" counts: the tail of a line already matched ("\r\n" in a chunk
                 # of its own) doesn't mean the board is still talking
                 self._rx_count += 1
-            self._arrivals.append((len(self._buf), time.monotonic()))
+            self._arrivals.append((len(self._buf), time.monotonic() if at is None else at))
             if len(self._buf) > 4_000_000:  # bound memory on chatty consoles
                 drop = len(self._buf) - 2_000_000
                 self._buf = self._buf[drop:]

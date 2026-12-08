@@ -41,6 +41,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * `west` flash: without west installed (an agent's host, typically), runners that can program a
   `.hex` themselves (`nrfutil`, `jlink`, `nrfjprog`, `pyocd`, `openocd`) do, and `lab check` no
   longer fails the station for it.
+* Consoles record `sent_at`, when the last `send` went out, on `matched_at`'s clock:
+  `matched_at - sent_at` is the board's response time, also behind an agent. The agent
+  acknowledges each write with its own timestamp; until now a round trip timed with `t.clock()`
+  through an agent included the console's 0.25 s playout delay (the demo's ping read ~290 ms).
 
 ### Report
 
@@ -58,6 +62,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   where a board whose sleep is broken fails the gate with the current trace attached.
 * zephyr-hil-demo: the power test's `marginal_max` is 18 µA, above what an nRF52840 DK reads
   asleep in its DEFAULT power mode (13-18 µA, measured with an INA219).
+* zephyr-hil-demo: the `timing` test measures the ping round trip with `sent_at`/`matched_at`;
+  on the bench, through the Pi's agent: 2.3 ms median, and the P0.03-P0.04 loopback `ok`.
 
 ## 0.4.0 (Phase 2a, M5)
 

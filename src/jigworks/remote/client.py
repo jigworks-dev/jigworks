@@ -233,6 +233,7 @@ class Playout:
         self.delay = delay
         self._offset: float | None = None
         self._last_due = 0.0
+        self.delivering: float | None = None  # the due time of the item being delivered
         self._q: queue.Queue[tuple[float, str, Any] | None] = queue.Queue()
         self._thread = threading.Thread(target=self._run, name="console-playout", daemon=True)
         self._thread.start()
@@ -251,6 +252,14 @@ class Playout:
         due = max(due, self._last_due)  # never reorder
         self._last_due = due
         self._q.put((due, kind, payload))
+
+    def local_time(self, at: float | None) -> float | None:
+        """An agent time on the delivery timeline (fixing the clocks' offset if nothing has)."""
+        if at is None:
+            return None
+        if self._offset is None:
+            self._offset = time.monotonic() - at
+        return at + self._offset + self.delay
 
     def close(self) -> None:
         self._q.put(None)
@@ -276,6 +285,7 @@ class Playout:
                 continue
             while not self._hurry and (wait := due - time.monotonic()) > 0:
                 time.sleep(min(wait, 0.01))
+            self.delivering = due
             self.deliver(kind, payload)
 
 
@@ -327,6 +337,11 @@ class RemoteConsole(Console):
                 msg = json.loads(raw)
                 if msg.get("t") == "data":
                     self._playout.push("data", msg["d"], msg.get("at"))
+                elif msg.get("t") == "sent":
+                    # the agent wrote it then: on the playout's timeline, like the output it answers
+                    sent = self._playout.local_time(msg.get("at"))
+                    if sent is not None:
+                        self.sent_at = sent
                 elif msg.get("t") == "gone":
                     try:
                         raise_error(msg["error"])
@@ -365,7 +380,8 @@ class RemoteConsole(Console):
 
     def _deliver(self, kind: str, payload: Any) -> None:
         if kind == "data":
-            self._feed(payload.encode("utf-8"))
+            # stamped with its slot on the timeline, not the moment the playout got to it
+            self._feed(payload.encode("utf-8"), at=self._playout.delivering)
         else:
             self._set_gone(payload)
 

@@ -556,6 +556,24 @@ def test_matched_at_is_when_the_match_arrived_not_when_expect_ran():
     c.close()
 
 
+def test_sent_at_and_matched_at_time_a_response():
+    from jigworks.station.drivers.base import Console
+
+    class Writable(Console):
+        def _write(self, data: bytes) -> None:
+            pass
+
+    c = Writable().open()
+    assert c.sent_at is None
+    c.send(b"ping\r\n")
+    time.sleep(0.05)  # the board takes its time
+    c._feed(b"pong\n")
+    c.expect("pong")
+    assert c.sent_at is not None and c.matched_at is not None
+    assert 0.04 < c.matched_at - c.sent_at < 0.1
+    c.close()
+
+
 def test_serial_console_stamps_lines_when_they_arrive(tmp_path):
     master, slave = os.openpty()
     c = SerialConsole(os.ttyname(slave), 115200).open()
