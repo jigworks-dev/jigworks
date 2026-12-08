@@ -264,6 +264,7 @@ and commands that touch results take `--home` (default `$JIGWORKS_HOME` or `~/.l
 
 * [Plan format](https://github.com/jigworks-dev/jigworks/blob/main/docs/plan-format.md) · [Inventory format](https://github.com/jigworks-dev/jigworks/blob/main/docs/inventory-format.md) · [Record format](https://github.com/jigworks-dev/jigworks/blob/main/docs/record-format.md)
 * [Bench guide](https://github.com/jigworks-dev/jigworks/blob/main/docs/bench-guide.md) · [Remote stations](https://github.com/jigworks-dev/jigworks/blob/main/docs/remote-agent.md) · [macOS](https://github.com/jigworks-dev/jigworks/blob/main/docs/macos.md) · [Security and trust](https://github.com/jigworks-dev/jigworks/blob/main/docs/security.md) · [Adopting Jigworks](https://github.com/jigworks-dev/jigworks/blob/main/docs/adopting.md)
+* [Operating Jigworks](https://github.com/jigworks-dev/jigworks/blob/main/docs/operating.md) · [HTTP API reference](https://github.com/jigworks-dev/jigworks/blob/main/docs/api.md) · [MCP server](https://github.com/jigworks-dev/jigworks/blob/main/docs/mcp.md)
 * [Concept mapping to Jumpstarter, OpenHTF and Allure](https://github.com/jigworks-dev/jigworks/blob/main/docs/concept-mapping.md)
 * JSON Schemas for every format: [schemas/](https://github.com/jigworks-dev/jigworks/tree/main/schemas)
 * Decisions: [docs/decisions/](https://github.com/jigworks-dev/jigworks/tree/main/docs/decisions)

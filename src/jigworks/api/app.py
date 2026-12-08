@@ -181,6 +181,7 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
                 raise HTTPException(403, f"token {token.name!r} lacks scope {name!r}")
             return token
 
+        check.scope = name  # type: ignore[attr-defined]  # for the OpenAPI document
         return check
 
     read = Depends(scope("read"))
@@ -215,25 +216,30 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
     # -------------------------------------------------------------- reads
     @app.get("/status", dependencies=[read])
     def status() -> dict[str, Any]:
+        """The queue, running jobs, stations, active leases and agents."""
         return daemon.status()
 
     @app.get("/runs", dependencies=[read])
     def runs(limit: int = Query(50, le=500), project: str | None = None) -> list[dict[str, Any]]:
+        """Recent runs, newest first."""
         assert daemon.index is not None
         return daemon.index.runs(limit=limit, project=project)
 
     @app.get("/runs/{run_id}", response_model=RunRecord, dependencies=[read])
     def run(run_id: str) -> dict[str, Any]:
+        """A run record: outcome, jobs, gates."""
         return run_json(run_id)
 
     @app.get("/runs/{run_id}/jobs", dependencies=[read])
     def run_jobs(run_id: str) -> list[dict[str, Any]]:
+        """A run's jobs, as indexed (status, station, attempts, timings)."""
         assert daemon.index is not None
         run_json(run_id)
         return daemon.index.jobs(run_id)
 
     @app.get("/runs/{run_id}/events", response_model=RunEvents, dependencies=[read])
     def run_events(run_id: str, after: int = 0, wait: float = Query(10, le=30)) -> RunEvents:
+        """A run's events after ``after``; waits up to ``wait`` seconds for new ones (long poll)."""
         ev = daemon.logs.get(run_id)
         if ev is None:
             raise HTTPException(
@@ -244,17 +250,20 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
 
     @app.get("/jobs/{job_id}", dependencies=[read])
     def job(job_id: str) -> dict[str, Any]:
+        """A job and its diagnoses."""
         assert daemon.index is not None
         row = job_row(job_id)
         return {**row, "diagnoses": daemon.index.diagnoses(job_id)}
 
     @app.get("/jobs/{job_id}/record", response_model=TestRecord, dependencies=[read])
     def job_record(job_id: str, attempt: int | None = None) -> dict[str, Any]:
+        """A job's test record (the last attempt unless ``attempt`` is given)."""
         d, _ = attempt_dir(job_row(job_id), attempt)
         return json.loads((d / "record.json").read_text())
 
     @app.get("/jobs/{job_id}/attachments", dependencies=[read])
     def job_attachments(job_id: str, attempt: int | None = None) -> dict[str, Any]:
+        """The files of a job attempt."""
         d, n = attempt_dir(job_row(job_id), attempt)
         files = sorted(
             str(p.relative_to(d)) for p in d.rglob("*") if p.is_file() and p.name != "record.json"
@@ -263,6 +272,7 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
 
     @app.get("/jobs/{job_id}/attachments/{name:path}", dependencies=[read])
     def job_attachment(job_id: str, name: str, attempt: int | None = None) -> FileResponse:
+        """One file of a job attempt."""
         d, _ = attempt_dir(job_row(job_id), attempt)
         path = (d / name).resolve()
         if not path.is_relative_to(d.resolve()) or not path.is_file():
@@ -271,6 +281,7 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
 
     @app.get("/stations", response_model=list[StationOut], dependencies=[read])
     def stations() -> list[StationOut]:
+        """Stations with their state, health, owner and labels."""
         assert daemon.stations is not None
         inv = {s.qualified_id: s for s in (daemon.inventory.stations if daemon.inventory else [])}
         return [
@@ -286,17 +297,20 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
 
     @app.get("/stations/{station_id}/events", dependencies=[read])
     def station_events(station_id: str, limit: int = Query(50, le=500)) -> list[dict[str, Any]]:
+        """A station's recent events (state changes, canaries, quarantines). Use ``~`` for ``/`` in the id."""
         assert daemon.index is not None
         return daemon.index.station_events(station_id.replace("~", "/"), limit=limit)
 
     @app.get("/leases", dependencies=[read])
     def leases() -> list[dict[str, Any]]:
+        """Active leases."""
         assert daemon.index is not None
         return daemon.index.active_leases()
 
     # -------------------------------------------------------------- writes
     @app.post("/runs", status_code=201, response_model=SubmitResponse)
     def submit(body: SubmitRequest, token: TokenEntry | None = submit_scope) -> SubmitResponse:
+        """Start a run: one of the daemon's repos at a ref or commit (or, locally, a plan directory)."""
         data = body.model_dump(exclude_none=True)
         if tcp:
             if body.plan_root or body.inventory:
@@ -320,6 +334,7 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
 
     @app.post("/stations/{station_id}/requalify", dependencies=[Depends(scope("lab"))])
     def requalify(station_id: str) -> dict[str, Any]:
+        """Return a quarantined or suspect station to ready after repeated canary cycles pass."""
         try:
             return daemon.requalify(station_id.replace("~", "/"))
         except KeyError as e:
@@ -346,6 +361,7 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
     def undrain(
         station_id: str, body: ByRequest, token: TokenEntry | None = lab_scope
     ) -> dict[str, Any]:
+        """Return a drained station to scheduling."""
         from jigworks.sched.operator import OperatorError
 
         try:
@@ -367,12 +383,14 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
 
     @app.post("/leases/{lease_id}/heartbeat")
     def lease_heartbeat(lease_id: str, _: TokenEntry | None = lab_scope) -> dict[str, Any]:
+        """Keep a lease alive; 410 once it has ended or was revoked."""
         if not daemon.lease_heartbeat(lease_id):
             raise HTTPException(410, f"lease {lease_id} has ended or was revoked")
         return {"ok": True}
 
     @app.post("/leases/{lease_id}/end")
     def lease_end(lease_id: str, _: TokenEntry | None = lab_scope) -> dict[str, Any]:
+        """End a lease: the station's teardown (and canary reflash) runs."""
         from jigworks.sched.operator import OperatorError
 
         try:
@@ -401,6 +419,8 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
     def override(
         run_id: str, body: OverrideRequest, token: TokenEntry | None = lab_scope
     ) -> dict[str, Any]:
+        """Publish a run the lab blocked as success, with who and why; refused if any failure
+        is the code's or the test's."""
         import getpass
 
         from jigworks.records.override import OverrideRefused
@@ -438,16 +458,20 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
 
     @app.get("/agents")
     def agents(_: TokenEntry | None = read) -> dict[str, Any]:
+        """Registered remote agents and their link health."""
         return {n: a.to_json() for n, a in sorted(daemon.agents.items())}
 
     @app.post("/shutdown", status_code=202, response_model=Ok)
     def shutdown(_: TokenEntry | None = admin_scope) -> Ok:
+        """Stop the daemon (running jobs finish their teardown)."""
         daemon.stop_event.set()
         return Ok()
 
     # -------------------------------------------------------------- webhooks
     @app.post("/hooks", response_model=HookResult)
     async def hooks(request: Request) -> HookResult:
+        """Forge webhooks (GitHub, GitLab, Forgejo/Gitea), verified by the repo's shared secret
+        instead of a token: a push makes the daemon poll that repo now."""
         body = await request.body()
         hook = webhooks.parse(dict(request.headers), body)
         if hook is None:
@@ -472,4 +496,23 @@ def create_app(daemon: Daemon, *, tcp: bool) -> FastAPI:
         )
         return HookResult(action="ignored", repo=repo.url, reason=reason)
 
+    _document_scopes(app)
     return app
+
+
+def _document_scopes(app: FastAPI) -> None:
+    """Name each route's token scope in the OpenAPI document (``x-jigworks-scope``)."""
+    from fastapi.routing import APIRoute
+
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        deps = [*route.dependant.dependencies]
+        scopes = set()
+        while deps:
+            d = deps.pop()
+            if getattr(d.call, "scope", None):
+                scopes.add(d.call.scope)  # type: ignore[union-attr]
+            deps.extend(d.dependencies)
+        if scopes:
+            route.openapi_extra = {**(route.openapi_extra or {}), "x-jigworks-scope": min(scopes)}

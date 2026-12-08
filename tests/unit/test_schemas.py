@@ -23,3 +23,12 @@ def test_committed_openapi_is_fresh():
     assert (SCHEMA_DIR / "openapi.json").read_text() == openapi_document(), (
         "regenerate with: python -m jigworks.plan.schema"
     )
+
+
+def test_api_reference_is_fresh():
+    from jigworks.api.reference import api_reference
+
+    docs = Path(__file__).parents[2] / "docs" / "api.md"
+    assert docs.read_text() == api_reference(), (
+        "regenerate with: python -m jigworks.api.reference > docs/api.md"
+    )

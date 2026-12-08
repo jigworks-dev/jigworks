@@ -1662,6 +1662,7 @@
   "paths": {
     "/agents": {
       "get": {
+        "description": "Registered remote agents and their link health.",
         "operationId": "agents_agents_get",
         "responses": {
           "200": {
@@ -1677,7 +1678,8 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Agents"
+        "summary": "Agents",
+        "x-jigworks-scope": "read"
       }
     },
     "/agents/register": {
@@ -1718,7 +1720,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Register Agent"
+        "summary": "Register Agent",
+        "x-jigworks-scope": "agent"
       }
     },
     "/approvals": {
@@ -1759,11 +1762,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Approve"
+        "summary": "Approve",
+        "x-jigworks-scope": "lab"
       }
     },
     "/hooks": {
       "post": {
+        "description": "Forge webhooks (GitHub, GitLab, Forgejo/Gitea), verified by the repo's shared secret\ninstead of a token: a push makes the daemon poll that repo now.",
         "operationId": "hooks_hooks_post",
         "responses": {
           "200": {
@@ -1782,6 +1787,7 @@
     },
     "/jobs/{job_id}": {
       "get": {
+        "description": "A job and its diagnoses.",
         "operationId": "job_jobs__job_id__get",
         "parameters": [
           {
@@ -1818,11 +1824,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Job"
+        "summary": "Job",
+        "x-jigworks-scope": "read"
       }
     },
     "/jobs/{job_id}/attachments": {
       "get": {
+        "description": "The files of a job attempt.",
         "operationId": "job_attachments_jobs__job_id__attachments_get",
         "parameters": [
           {
@@ -1875,11 +1883,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Job Attachments"
+        "summary": "Job Attachments",
+        "x-jigworks-scope": "read"
       }
     },
     "/jobs/{job_id}/attachments/{name}": {
       "get": {
+        "description": "One file of a job attempt.",
         "operationId": "job_attachment_jobs__job_id__attachments__name__get",
         "parameters": [
           {
@@ -1937,11 +1947,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Job Attachment"
+        "summary": "Job Attachment",
+        "x-jigworks-scope": "read"
       }
     },
     "/jobs/{job_id}/record": {
       "get": {
+        "description": "A job's test record (the last attempt unless ``attempt`` is given).",
         "operationId": "job_record_jobs__job_id__record_get",
         "parameters": [
           {
@@ -1992,7 +2004,8 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Job Record"
+        "summary": "Job Record",
+        "x-jigworks-scope": "read"
       }
     },
     "/jobs/{job_id}/repro": {
@@ -2044,11 +2057,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Repro"
+        "summary": "Repro",
+        "x-jigworks-scope": "lab"
       }
     },
     "/leases": {
       "get": {
+        "description": "Active leases.",
         "operationId": "leases_leases_get",
         "responses": {
           "200": {
@@ -2067,7 +2082,8 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Leases"
+        "summary": "Leases",
+        "x-jigworks-scope": "read"
       },
       "post": {
         "description": "Lease a station to a person for interactive work (``jigworks lab lease``).",
@@ -2106,11 +2122,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Lease Start"
+        "summary": "Lease Start",
+        "x-jigworks-scope": "lab"
       }
     },
     "/leases/{lease_id}/end": {
       "post": {
+        "description": "End a lease: the station's teardown (and canary reflash) runs.",
         "operationId": "lease_end_leases__lease_id__end_post",
         "parameters": [
           {
@@ -2147,11 +2165,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Lease End"
+        "summary": "Lease End",
+        "x-jigworks-scope": "lab"
       }
     },
     "/leases/{lease_id}/heartbeat": {
       "post": {
+        "description": "Keep a lease alive; 410 once it has ended or was revoked.",
         "operationId": "lease_heartbeat_leases__lease_id__heartbeat_post",
         "parameters": [
           {
@@ -2188,11 +2208,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Lease Heartbeat"
+        "summary": "Lease Heartbeat",
+        "x-jigworks-scope": "lab"
       }
     },
     "/runs": {
       "get": {
+        "description": "Recent runs, newest first.",
         "operationId": "runs_runs_get",
         "parameters": [
           {
@@ -2250,9 +2272,11 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Runs"
+        "summary": "Runs",
+        "x-jigworks-scope": "read"
       },
       "post": {
+        "description": "Start a run: one of the daemon's repos at a ref or commit (or, locally, a plan directory).",
         "operationId": "submit_runs_post",
         "requestBody": {
           "content": {
@@ -2286,11 +2310,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Submit"
+        "summary": "Submit",
+        "x-jigworks-scope": "submit"
       }
     },
     "/runs/{run_id}": {
       "get": {
+        "description": "A run record: outcome, jobs, gates.",
         "operationId": "run_runs__run_id__get",
         "parameters": [
           {
@@ -2325,11 +2351,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Run"
+        "summary": "Run",
+        "x-jigworks-scope": "read"
       }
     },
     "/runs/{run_id}/events": {
       "get": {
+        "description": "A run's events after ``after``; waits up to ``wait`` seconds for new ones (long poll).",
         "operationId": "run_events_runs__run_id__events_get",
         "parameters": [
           {
@@ -2385,11 +2413,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Run Events"
+        "summary": "Run Events",
+        "x-jigworks-scope": "read"
       }
     },
     "/runs/{run_id}/jobs": {
       "get": {
+        "description": "A run's jobs, as indexed (status, station, attempts, timings).",
         "operationId": "run_jobs_runs__run_id__jobs_get",
         "parameters": [
           {
@@ -2429,11 +2459,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Run Jobs"
+        "summary": "Run Jobs",
+        "x-jigworks-scope": "read"
       }
     },
     "/runs/{run_id}/override": {
       "post": {
+        "description": "Publish a run the lab blocked as success, with who and why; refused if any failure\nis the code's or the test's.",
         "operationId": "override_runs__run_id__override_post",
         "parameters": [
           {
@@ -2480,11 +2512,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Override"
+        "summary": "Override",
+        "x-jigworks-scope": "lab"
       }
     },
     "/shutdown": {
       "post": {
+        "description": "Stop the daemon (running jobs finish their teardown).",
         "operationId": "shutdown_shutdown_post",
         "responses": {
           "202": {
@@ -2498,11 +2532,13 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Shutdown"
+        "summary": "Shutdown",
+        "x-jigworks-scope": "admin"
       }
     },
     "/stations": {
       "get": {
+        "description": "Stations with their state, health, owner and labels.",
         "operationId": "stations_stations_get",
         "responses": {
           "200": {
@@ -2520,7 +2556,8 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Stations"
+        "summary": "Stations",
+        "x-jigworks-scope": "read"
       }
     },
     "/stations/{station_id}/drain": {
@@ -2572,11 +2609,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Drain"
+        "summary": "Drain",
+        "x-jigworks-scope": "lab"
       }
     },
     "/stations/{station_id}/events": {
       "get": {
+        "description": "A station's recent events (state changes, canaries, quarantines). Use ``~`` for ``/`` in the id.",
         "operationId": "station_events_stations__station_id__events_get",
         "parameters": [
           {
@@ -2627,11 +2666,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Station Events"
+        "summary": "Station Events",
+        "x-jigworks-scope": "read"
       }
     },
     "/stations/{station_id}/requalify": {
       "post": {
+        "description": "Return a quarantined or suspect station to ready after repeated canary cycles pass.",
         "operationId": "requalify_stations__station_id__requalify_post",
         "parameters": [
           {
@@ -2668,11 +2709,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Requalify"
+        "summary": "Requalify",
+        "x-jigworks-scope": "lab"
       }
     },
     "/stations/{station_id}/undrain": {
       "post": {
+        "description": "Return a drained station to scheduling.",
         "operationId": "undrain_stations__station_id__undrain_post",
         "parameters": [
           {
@@ -2719,11 +2762,13 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Undrain"
+        "summary": "Undrain",
+        "x-jigworks-scope": "lab"
       }
     },
     "/status": {
       "get": {
+        "description": "The queue, running jobs, stations, active leases and agents.",
         "operationId": "status_status_get",
         "responses": {
           "200": {
@@ -2739,7 +2784,8 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Status"
+        "summary": "Status",
+        "x-jigworks-scope": "read"
       }
     }
   }

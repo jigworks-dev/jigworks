@@ -1,0 +1,158 @@
+# Operating Jigworks
+
+For whoever runs the daemon: where things live, the configuration, the API and its tokens,
+TLS, remote agents, backups and upgrades. Setting up a project is in [adopting](adopting.md),
+wiring a bench in the [bench guide](bench-guide.md).
+
+## What runs where
+
+* **The daemon** (`jigworks daemon`) on one machine, the coordinator: it polls repos, queues
+  runs, builds, runs host and QEMU tests, schedules hardware jobs on stations, writes results
+  and the report, and publishes statuses and chat messages. One per home directory.
+* **Stations** are local to the daemon (its inventory) or served by **agents**
+  (`jigworks agent`) on bench hosts elsewhere on the network ([remote agents](remote-agent.md)).
+* **Clients**: the CLI and `jigworks mcp` on the coordinator use its Unix socket; CI, other
+  machines and agents use the TCP API with a token.
+
+## The home directory
+
+`$JIGWORKS_HOME`, else `$XDG_DATA_HOME/jigworks`, else `~/.local/share/jigworks`. Every command
+takes `--home`.
+
+| Path | What |
+| --- | --- |
+| `config.yaml` | The daemon's configuration (below) |
+| `results/runs/<run>/` | Run and test records, attachments: **the source of truth** |
+| `results/stations/<station>/history.jsonl` | Each station's event history |
+| `index.db` | SQLite index of `results/` (or `$JIGWORKS_INDEX_URL`, PostgreSQL); rebuildable |
+| `artifacts/` | Build artifacts by content hash |
+| `work/` | Build directories (the last `build_cache_size` kept), lease and attempt scratch |
+| `report/` | The static report (`report.out` to put it elsewhere) |
+| `tokens.json` | API tokens, hashed (0600) |
+| `agents/` | Registered agents' stations and keys (0600) |
+| `triage.json`, `approvals.json` | Known-issue links; approved untrusted commits |
+| `daemon.sock` | The API's Unix socket (0600); a short path under `/tmp` for long homes |
+
+Station locks live in `$JIGWORKS_LOCK_DIR`, else `/tmp/jigworks-locks-<uid>`, so every Jigworks
+process of one user on a host (the daemon, `lab lease`, an agent) shares them.
+
+## `config.yaml`
+
+All keys are optional; [`schemas/config.schema.json`](../schemas/config.schema.json) is the full
+schema. Secrets can be `env:NAME` to read the environment.
+
+```yaml
+schema_version: "1"
+inventory: /srv/lab            # the lab inventory (file or directory); default: none
+repos:
+  - url: https://github.com/acme/fw.git
+    poll_interval: 60s
+    plan: jigworks.yaml
+    webhook_secret: env:FW_WEBHOOK_SECRET   # push webhooks poll now
+    pull_requests: true                     # PR heads too; forks wait for approval
+    forge: { token: env:GITHUB_TOKEN }      # statuses per gate and a PR comment
+workers: { host: 2, emulated: 2, build: 1 } # concurrent jobs of each kind
+health:
+  canary_idle: 30m             # canary before a lease on a station idle this long (null: never)
+  quarantine_threshold: 0.5    # health (EWMA of job outcomes) below which a station is quarantined
+  quarantine_min_jobs: 4
+  retry_budget: 2              # station-failure retries per job, on other stations
+  requalify_cycles: 3
+  reflash_after_job: true      # the canary goes back on after every job and lease
+report: { auto: true, url: https://bench.example.com/jigworks, history: 20 }
+api: { listen: 127.0.0.1:8780 }
+notify:
+  - { kind: slack, url: env:SLACK_WEBHOOK }  # also matrix, zulip, ntfy
+trust: { untrusted: wait }     # or build: fork PRs build and run host/QEMU tests before approval
+build_cache_size: 20
+```
+
+The daemon reads `config.yaml` at start; restart it after changes.
+
+## Running the daemon
+
+On Linux, a systemd user unit (in the [bench guide](bench-guide.md#run-the-daemon-as-a-service)),
+with secrets in an `EnvironmentFile` (mode 0600) rather than in `config.yaml`. On macOS, see
+[macOS](macos.md). `SIGTERM` stops it like Ctrl-C: running jobs finish their station teardown.
+
+Check on it with `jigworks status`, `jigworks lab list` and the report. A station that keeps
+failing is quarantined (and announced, if `notify` is set); `jigworks lab requalify <station>`
+returns it once fixed.
+
+## The API, tokens and TLS
+
+The Unix socket needs no token: anyone who can open it is the daemon's user. The TCP listener
+(`api.listen`) is off until you set it, and every request on it needs a token:
+
+```sh
+jigworks token create ci -s submit -s read     # the secret is printed once
+jigworks token list
+jigworks token revoke <id-or-name>
+```
+
+| Scope | For |
+| --- | --- |
+| `read` | Dashboards, `jigworks mcp` reading results |
+| `submit` | CI starting runs (only of repos in `config.yaml`) |
+| `lab` | Leases, drain, requalify, repro, overrides, approvals |
+| `agent` | A bench host's `jigworks agent` |
+| `admin` | Everything |
+
+The [API reference](api.md) lists every call and its scope.
+
+The listener speaks plain HTTP. Keep it on `127.0.0.1` behind a TLS reverse proxy when anything
+reaches it from another host. With Caddy:
+
+```
+bench.example.com {
+    handle_path /api/* {
+        reverse_proxy 127.0.0.1:8780 {
+            flush_interval -1          # run events are long polls
+        }
+    }
+    handle_path /jigworks/* {
+        root * /home/ci/.local/share/jigworks/report
+        file_server
+    }
+}
+```
+
+With nginx, the same with `proxy_pass http://127.0.0.1:8780/;`, `proxy_read_timeout 60s;`
+(event polls wait up to 30 s) and `proxy_buffering off;`. Clients then use
+`https://bench.example.com/api` as the daemon's URL (`jigworks mcp --url`, agents'
+`--coordinator`, CI's `POST /runs`).
+
+Forge webhooks go to `/hooks` (`/api/hooks` behind the proxy above) and need no token: the repo's
+`webhook_secret` verifies them.
+
+## Remote agents
+
+Each bench host runs `jigworks agent` with an `agent`-scope token; the coordinator reaches back
+to the agent's `--advertise` URL for flashing, consoles and meters, so the coordinator must be
+able to open connections to each agent. Setup, timing and failure handling are in
+[remote agents](remote-agent.md). Agents and the coordinator should run the same Jigworks
+version: upgrade them together.
+
+## Backups, disk and the index
+
+Back up `results/`, `config.yaml`, `tokens.json`, `agents/`, `triage.json` and `approvals.json`.
+`artifacts/`, `work/` and `report/` are caches. The index is derived: after restoring, or if it
+is ever lost or corrupt, rebuild it from `results/`:
+
+```sh
+jigworks report --rebuild-index
+```
+
+Results are kept until you remove them; a run's directory can be deleted (then rebuild the
+index). Builds keep the last `build_cache_size` build directories.
+
+## Upgrading
+
+```sh
+systemctl --user stop jigworks          # running jobs finish their teardown
+pip install -U "jigworks[hardware]"     # in the daemon's environment; then each agent's
+systemctl --user start jigworks
+```
+
+Read the [changelog](../CHANGELOG.md) first for anything that needs a change to `config.yaml`,
+plans or inventories. Records carry a `schema_version` (`1` so far).

@@ -26,6 +26,18 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   exits. See docs/mcp.md.
 * `DaemonClient` talks to a daemon over TCP with a token, as well as over its Unix socket.
 
+### Docs
+
+* An operator guide (`docs/operating.md`): the home directory, `config.yaml`, running the daemon,
+  tokens and scopes, a TLS reverse proxy (Caddy, nginx), agents, backups and upgrades.
+* An HTTP API reference (`docs/api.md`), generated from the OpenAPI document, which now names
+  each call's token scope (`x-jigworks-scope`) and describes every call.
+
+### Fixes
+
+* The fake gpio driver answers writes in order: a release could be echoed before its press on a
+  loaded machine.
+
 ## 0.5.0 (Phase 2a, M7)
 
 ### Test kit
