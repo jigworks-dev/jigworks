@@ -58,6 +58,13 @@ def _volts(v: str | float) -> float:
     return float(q.value)
 
 
+def _amps(v: str | float) -> float:
+    q = parse_quantity(v)
+    if q.unit.base not in ("", "A"):
+        raise DriverError(f"current {v!r}: expected amps like 3uA", code="bad_config")
+    return float(q.value)
+
+
 @dataclass
 class Series:
     """Evenly spaced current samples (A) from ``started_at`` (the meter host's monotonic clock)."""
@@ -366,6 +373,9 @@ class Ina219Meter(_Meter):
 
     ``average`` (1..128) averages that many conversions on the chip per reading: less noise,
     lower rate (12-bit conversions take 532 us each).
+
+    ``offset`` is subtracted from every reading: the chip's zero error, up to 100 uV across the
+    shunt (10 uA at 10 ohm). Measure it as the reading with the board unpowered.
     """
 
     name = "ina219"
@@ -391,11 +401,13 @@ class Ina219Meter(_Meter):
         address: int | str = 0x40,
         range: str = "40mV",
         average: int = 1,
+        offset: str | float = 0.0,
         actions: ActionLog | None = None,
         **_: object,
     ):
         super().__init__(actions)
         self.shunt = _ohms(shunt)
+        self.offset = _amps(offset)
         self.bus = int(bus)
         self.address = int(address, 0) if isinstance(address, str) else int(address)
         if range not in self.RANGES:
@@ -450,7 +462,7 @@ class Ina219Meter(_Meter):
         raw = (hi << 8) | lo
         if raw & 0x8000:
             raw -= 1 << 16
-        return raw * self.SHUNT_LSB_V / self.shunt
+        return raw * self.SHUNT_LSB_V / self.shunt - self.offset
 
     def _sample(self, hz: float, seconds: float, n: int) -> Series:
         bus = self._open()
@@ -492,6 +504,8 @@ class Ina219Meter(_Meter):
             f"ina219 at 0x{self.address:02x} on i2c-{self.bus}: {self.shunt:g} ohm shunt, "
             f"{self.resolution_a * 1e6:g} uA steps up to {self.full_scale_a * 1e3:g} mA"
         )
+        if self.offset:
+            what += f", less {self.offset * 1e6:g} uA offset"
         out = [(True, what)]
         if self.resolution_a > 10e-6:
             out.append(

@@ -210,6 +210,17 @@ def test_ina219_rate_and_settings():
             Ina219Meter(**bad)
         assert e.value.code == "bad_config"
     assert Ina219Meter(address="0x41").address == 0x41
+    with pytest.raises(DriverError, match="amps"):
+        Ina219Meter(offset="3mV")
+
+
+def test_ina219_subtracts_its_offset(i2c):
+    from jigworks.station.drivers.meter import Ina219Meter
+
+    i2c.raw = 5  # 50 uV: 5 uA at 10 ohm, 3 of it the chip's zero error
+    m = Ina219Meter(shunt=10, offset="3uA")
+    assert m.read("5ms") == pytest.approx(2e-6)
+    assert m.self_check()[0][1].endswith("up to 4 mA, less 3 uA offset")
 
 
 def test_ina219_self_check(i2c):

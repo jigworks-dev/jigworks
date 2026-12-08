@@ -132,19 +132,35 @@ host's I2C bus is the cheap alternative (`driver: ina219`), with two changes:
 * **Enable I2C on the host.** On Raspberry Pi OS: `sudo raspi-config nonint do_i2c 0`, then
   `ls /dev/i2c-1`. The user running Jigworks needs to be in the `i2c` group.
 
-Wiring an nRF52840 DK (check the DK user guide's current-measurement section for your board
-revision): cut the solder bridge that bypasses the nRF current-measurement header (SB9 on the
-nRF52840 DK) and put the INA219 in series across that header, `VIN+` on the supply side, `VIN-`
-on the nRF side. The INA219's `VCC`/`GND`/`SDA`/`SCL` go to the Pi's 3.3 V, GND, GPIO2 (pin 3)
-and GPIO3 (pin 5); the Pi's and the DK's grounds must be joined. With the bridge cut the nRF
-gets no power unless the header is bridged, by the meter or a jumper.
+Wiring an nRF52840 DK (check the DK user guide's "Current measurement" section for your
+board revision):
+
+1. **Cut SB40**, the solder bridge that shorts **P22** (the nRF `VDD` current-measurement
+   header; P23 is `VDDH`). Unplugged, score the thin track between its pads. Check from P22's
+   pins, not the pads: powered and with nothing on P22, the voltage across them should be
+   about 3 V (0 V means the track still conducts), and the nRF won't boot.
+2. **Find the supply side.** Measure each P22 pin to ground; the one at about 3 V goes to
+   `VIN+`, the other to `VIN-`. Backwards does no harm: the meter reads negative.
+3. **The chip side.** `VCC`, `GND`, `SDA`, `SCL` go to the Pi's pins 1 (3.3 V), 6, 3 (GPIO2)
+   and 5 (GPIO3). These modules print labels above and below alternate pins, so SDA and SCL
+   are easy to swap; if `i2cdetect -y 1` (from `i2c-tools`) shows nothing at `40`, try that
+   first. The DK and the module already share ground through the DK's USB cable.
+4. **Switches:** SW9 (nRF power source) on `VDD`, SW10 off, SW6 on `DEFAULT`. `nRF ONLY` gives
+   the lowest readings but switches off the on-board debugger, so nothing can flash the board
+   or read its console.
+
+With SB40 cut the nRF gets no power unless P22 is bridged, by the meter or a jumper.
+
+**Zero the meter.** The INA219's zero error is up to 100 µV across the shunt, 10 µA at 10 Ω:
+a lot against a sleep-current limit. Read the meter with the board's hub port off (it should
+read 0) and put that reading in `offset`, which is subtracted from every sample.
 
 ```yaml
     instruments:
-      - { id: ina-a, kind: meter, driver: ina219, wired_to: dut, shunt: 10 }
+      - { id: ina-a, kind: meter, driver: ina219, wired_to: dut, shunt: 10, offset: 3uA }
 ```
 
-`jigworks lab check` reads the chip back and reports its resolution and range.
+`jigworks lab check` reads the chip back and reports its resolution, range and offset.
 
 ## Run the daemon as a service
 

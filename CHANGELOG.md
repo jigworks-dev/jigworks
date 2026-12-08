@@ -31,7 +31,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   is `no_meter` (kind `test`), a meter error `meter_failed` (`station`).
 * `ina219` meter: a TI INA219 on the bench host's I2C bus (`smbus2`), with the shunt's value in
   the inventory. The bench guide explains swapping the module's 0.1 Ω shunt for 10 Ω (1 µA
-  steps) and wiring it to an nRF52840 DK's current-measurement header.
+  steps) and wiring it to an nRF52840 DK's current-measurement header (cut SB40, P22). An
+  `offset` setting subtracts the chip's zero error, about 3 µA at 10 Ω on the bench module.
 * The agent runs gpio and meter calls alongside board operations (power, flash, reset), as a
   local station does, so a monitor can read the meter while a phase uses the console; lease
   teardown waits for all of them.
