@@ -12,6 +12,7 @@ import signal
 import socket
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +75,13 @@ def execute(spec: AttemptSpec, store: ArtifactStore | None = None) -> TestRecord
 
             record = command.run(spec, record)
         elif runner == "jigworks":
-            record = _run_kit(spec, record, attachments)
+            from jigworks.runners import jigworks as kit
+
+            record = _run_on_node(kit.run, spec, record, attachments)
+        elif runner == "pytest":
+            from jigworks.runners import pytest_runner
+
+            record = _run_on_node(pytest_runner.run, spec, record, attachments)
         else:
             record.diagnoses.append(
                 DiagnosisRecord(
@@ -103,9 +110,13 @@ def _attachment_list(attempt_dir: Path) -> set[str]:
     return {str(p.relative_to(attempt_dir)) for p in root.rglob("*") if p.is_file()}
 
 
-def _run_kit(spec: AttemptSpec, record: TestRecord, attachments: Path) -> TestRecord:
-    from jigworks.runners import jigworks as kit
-
+def _run_on_node(
+    run: Callable[[AttemptSpec, Any, TestRecord], TestRecord],
+    spec: AttemptSpec,
+    record: TestRecord,
+    attachments: Path,
+) -> TestRecord:
+    """Open the attempt's node (a leased station, or QEMU) and run ``run`` against it."""
     handle = None
     qemu = None
     try:
@@ -132,7 +143,7 @@ def _run_kit(spec: AttemptSpec, record: TestRecord, attachments: Path) -> TestRe
                 f"provider {spec.provider!r} can't run the test kit yet", code="not_supported"
             )
         record.dut_id = handle.dut.dut_id
-        return kit.run(spec, handle, record)
+        return run(spec, handle, record)
     except DriverError as e:
         from jigworks.testkit.diagnosers import diagnose_exception
 

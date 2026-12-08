@@ -82,7 +82,7 @@ class TestContext:
     # attachments
     def attach(self, name: str, data: bytes | str | Path, mime: str | None = None) -> str:
         """Attach a file (path) or content (bytes/str) to the current phase."""
-        folder = self.attachments_dir / (self._phase or "test")
+        folder = self.attachments_dir / self._folder()
         folder.mkdir(parents=True, exist_ok=True)
         dest = folder / name
         if isinstance(data, Path):
@@ -95,6 +95,9 @@ class TestContext:
         rel = str(dest.relative_to(self.attachments_dir.parent))
         self._attachments.append(rel)
         return rel
+
+    def _folder(self) -> str:
+        return self._phase or "test"
 
     # internal: the runner sets these per phase
     def _begin_phase(self, name: str, declared: dict[str, Any]) -> None:

@@ -31,6 +31,15 @@ tests:
       emu: { provider: qemu, target: qemu_cortex_m3 }
       hw: { provider: lab, requires: { board: [nrf52840dk, esp32c3_devkitc] } }
 
+  - id: smoke-pytest   # the same checks, written in pytest (tests/hil/test_smoke.py)
+    build: app
+    runner: pytest
+    entry: tests/hil/test_smoke.py
+    timeout: 3m
+    variants:
+      emu: { provider: qemu, target: qemu_cortex_m3 }
+      hw: { provider: lab, requires: { board: [nrf52840dk, esp32c3_devkitc] } }
+
   - id: stability   # hardware only; not on push. The unplug drill cuts power during this one.
     build: app
     runner: jigworks

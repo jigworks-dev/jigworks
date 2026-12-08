@@ -2,6 +2,20 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased (Phase 2a, M8)
+
+### Runners
+
+* `runner: pytest`: tests written in pytest run against the attempt's node, leased for the whole
+  pytest session. Fixtures `jigworks` (the test kit's `t`), `dut` and `station`;
+  `jigworks.measure(name, value, unit, min=, max=)` records measurements the plan's `limits`
+  apply to. Each test is a phase of the record and a case under its file; asserts are
+  `failed`, driver errors diagnosed as in the test kit, fixture and collection errors (and no
+  tests collected) `broken`. `entry` is a file, a directory or a node id; `args` go to pytest;
+  pytest's output is attached as `pytest.log`.
+* zephyr-hil-demo: `smoke-pytest`, the smoke test in pytest (`tests/hil/test_smoke.py`), on QEMU
+  and on hardware.
+
 ## 0.5.0 (Phase 2a, M7)
 
 ### Test kit

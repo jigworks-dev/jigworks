@@ -111,6 +111,25 @@ def test_check_errors(tmp_path, patch, code):
     assert code in codes(lp), [str(d) for d in lp.diagnostics]
 
 
+def test_check_pytest_runner(tmp_path):
+    pt = "    runner: pytest\n    entry: tests/hil\n"
+    text = BASE.replace("    entry: tests/smoke.py:test\n", pt)
+    lp = load_plan(write_plan(tmp_path, text))
+    check_plan(lp)
+    assert codes(lp) == ["entry_missing"]
+    (tmp_path / "tests" / "hil").mkdir(parents=True)
+    lp = load_plan(write_plan(tmp_path, text.replace("tests/hil", "tests/hil::test_x")))
+    check_plan(lp)
+    assert codes(lp) == []  # a directory, file or node id; no ":name" needed
+    lp = load_plan(
+        write_plan(
+            tmp_path, BASE.replace("    entry: tests/smoke.py:test\n", "    runner: pytest\n")
+        )
+    )
+    check_plan(lp)
+    assert codes(lp) == ["schema"]
+
+
 def test_check_reports_line_numbers(tmp_path):
     lp = load_plan(write_plan(tmp_path, BASE.replace("build: app", "build: nope")))
     check_plan(lp)

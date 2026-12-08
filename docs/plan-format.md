@@ -44,15 +44,50 @@ One build job per target. Built-in measurements of phase `build`: `rom_bytes`, `
 | --- | --- |
 | `id` | Test id |
 | `build` | The build whose artifact the test uses (required for `runner: jigworks`) |
-| `runner` | `jigworks` (test kit), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`) |
-| `entry` | `path/to/file.py:name` for the test kit |
-| `args` | Twister arguments, or the command to run |
+| `runner` | `jigworks` (test kit), `pytest` (pytest tests, below), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`) |
+| `entry` | `path/to/file.py:name` for the test kit; a file, directory or node id (`file.py::test_x`) for pytest |
+| `args` | Twister or pytest arguments (`["-k", "not slow"]`), or the command to run |
 | `variants` | Map of name → variant (below); at least one |
 | `needs` | Tests that must pass first (each of their selected variants) |
 | `targets` | Narrow the targets this test runs on |
 | `timeout`, `retries` | Per attempt; `retries` re-runs `failed` attempts (pass after fail = flaky) |
 | `owner`, `severity` | Labels on the record (`blocker`, `critical`, `normal`, `minor`, `trivial`) |
 | `limits` | Measurement name → `min`, `max`, `marginal_min`, `marginal_max`, `equals`, `regex`. Overrides the test's own limits; units in the values (`15uA`, `2s`) must match the declared unit |
+
+### pytest tests
+
+With `runner: pytest`, the attempt runs pytest on `entry`, in its own process, with the node
+leased for the whole session. Tests take it through fixtures:
+
+| Fixture | What |
+| --- | --- |
+| `jigworks` | The test kit's `t`: `artifact`, `measure(name, value, unit, min=, max=)`, `attach(name, data)`, `meter`, `clock()`, `node(role)` |
+| `dut` | The device under test (`jigworks.dut`): `power`, `flash`, `console`, `gpio`, `meter` |
+| `station` | The station handle, for topologies with several nodes |
+
+```python
+import pytest
+
+@pytest.fixture(scope="module")
+def booted(dut, jigworks):
+    dut.power.cycle()
+    dut.flash(jigworks.artifact)
+    dut.console.expect("app ready", timeout="10s")
+    yield dut
+    dut.power.off()
+
+def test_crc(booted, jigworks):
+    booted.console.send("crc jigworks\r\n")
+    m = booted.console.expect(r"crc (0x[0-9A-F]{4})", timeout="3s")
+    assert m.group(1) == "0xFA57"
+```
+
+Each test becomes a phase of the record (`test_board.py::test_crc`), and a case under its
+file. The test kit's rules apply: an `assert` or `pytest.fail` is `failed` (the code), a driver
+error is diagnosed as the test kit does (a lost board is the station's: `broken`, retried), a
+fixture or collection error is the test's (`broken`), and nothing collected is `no_tests`. The
+plan's `limits` apply to `measure()` by name. pytest's output is attached as `pytest.log`; the
+project's own `conftest.py` and pytest configuration load as usual.
 
 ### Variants
 

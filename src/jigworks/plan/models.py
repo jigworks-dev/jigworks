@@ -155,8 +155,10 @@ class Test(StrictModel):
             raise ValueError("a test needs at least one variant")
         if self.runner == "jigworks" and not self.entry:
             raise ValueError("runner 'jigworks' needs 'entry' (path.py:name)")
-        if self.entry and ":" not in self.entry:
+        if self.runner == "jigworks" and self.entry and ":" not in self.entry:
             raise ValueError("entry must look like 'path/to/file.py:name'")
+        if self.runner == "pytest" and not self.entry:
+            raise ValueError("runner 'pytest' needs 'entry' (a file, directory or node id)")
         if self.runner == "command" and not self.args:
             raise ValueError("runner 'command' needs 'args' (the command to run)")
         return self

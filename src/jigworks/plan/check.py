@@ -13,7 +13,7 @@ from jigworks.station.inventory import Inventory
 
 # What this version can execute. Everything else in the v1 schema is accepted but reported.
 SUPPORTED_PROVIDERS = {"lab", "qemu", "native_sim"}
-SUPPORTED_RUNNERS = {"jigworks", "twister", "command"}
+SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
 TRIGGERED_EVENTS = {"push", "tag", "manual"}
 
 
@@ -132,6 +132,17 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                 i,
                 "runner",
             )
+        if t.runner == "pytest" and t.entry:
+            path = t.entry.partition("::")[0]
+            if not (lp.root / path).exists():
+                lp.diag(
+                    "error",
+                    "entry_missing",
+                    f"test {t.id!r}: pytest entry {path} not found",
+                    "tests",
+                    i,
+                    "entry",
+                )
         if t.share_lease:
             lp.diag(
                 "warning",
