@@ -218,6 +218,20 @@ not scheduled yet; M8 is next.
 **Then:** the gate review (`docs/decisions/`), with criterion results, both teams' month of
 use, and the inspiration review for Phase 2b.
 
+**Status (M8), 2026-12-08.** Done:
+
+* **pytest runner** (`runner: pytest`, not a plugin adopters install: the attempt runs pytest
+  with Jigworks's fixtures `jigworks`, `dut`, `station`). Each test is a phase and a case; the
+  test kit's limits and diagnosis rules apply. The demo's `smoke-pytest` passed on QEMU and on
+  an nRF52840 DK through the Pi's agent.
+* **`jigworks mcp`** (D22), twelve tools over the daemon's API, through the Unix socket or TCP
+  with a token, tested with the SDK's own client and over stdio against the bench daemon.
+* **Docs:** the operator guide (`docs/operating.md`), the API reference generated from OpenAPI
+  (`docs/api.md`, with each call's scope), `docs/mcp.md`.
+
+Waiting on the outside teams (deferred): the adopter guide's revision from their notes, and the
+gate review with their month of use.
+
 ---
 
 ## 4. Dependencies and parallel work
