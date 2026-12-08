@@ -1018,7 +1018,7 @@ Jigworks grows one thin slice at a time. Each phase starts only when the previou
 | Phase | Exit gate | Effort (approx.) |
 | --- | --- | --- |
 | 1 · POC | All five POC success criteria pass on the reference bench | \~7 person-weeks |
-| 2a · Team-ready | Two or more teams outside the author run it on their own labs for a month | \~4 person-months |
+| 2a · Team-ready | Phase 2a's criteria pass on the reference bench: a clean-environment install rehearsal and a 100-run soak across bench agents stand in for outside teams ([decision 0005](decisions/0005-phase2a-gate-without-outside-teams.md)) | \~4 person-months |
 | 2b · Linux and simulation | One Yocto project and one multi-node BLE or IP test suite run in CI on QEMU/bsim and real boards | \~4–5 person-months |
 | 3 · Multi-lab service | Two or more labs on one coordinator; untrusted PRs gated in production | \~6–9 person-months |
 | 4 · Ecosystem | Ongoing; driven by contributors and adopters | Ongoing |

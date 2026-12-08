@@ -8,9 +8,9 @@ closed in [decision 0003](decisions/0003-phase1-review.md).
 and keep using it: it reports to their forge, it is safe to point at pull requests, and an
 operator can run a lab of more than one host without reading the code.
 
-**Exit gate (spec):** two or more teams outside the author run it on their own labs for a month.
-The gate depends on people, not code, so the plan ships what a first outside team needs
-**early** (milestone 3) and builds the rest while that month runs.
+**Exit gate (spec, changed by [decision 0005](decisions/0005-phase2a-gate-without-outside-teams.md)):**
+criteria 1–7 and G below pass on the reference bench and in CI. The gate was "two or more teams
+outside the author run it on their own labs for a month"; it no longer waits on outside teams.
 
 ---
 
@@ -18,8 +18,8 @@ The gate depends on people, not code, so the plan ships what a first outside tea
 
 | # | Criterion | How it's checked |
 | --- | --- | --- |
-| G | Two or more outside teams run Jigworks on their own labs for a month | Their run counts and a short interview each, in the 2a review |
-| 1 | `pip install` to a passing HIL run in < 60 min by someone new (carried from Phase 1) | Timed, with someone from an adopting team, on their own board |
+| G | 100 consecutive hardware runs across both bench agents, no lab failure reported as `failed` (was: two outside teams for a month, decision 0005) | `tests/bench/soak.sh` from the coordinator; every non-passing job audited by hand |
+| 1 | `pip install` to a passing HIL run in < 60 min (carried from Phase 1) | Clean-environment rehearsal (decision 0005): a fresh user account, the package from PyPI, only the README and adopter guide, timed; gaps found are fixed in the docs |
 | 2 | Commit status on GitHub and one more forge: `passed`/`failed` final, `incomplete` pending, overrides published as success with who and why | Integration tests against recorded forge APIs; live on the reference repo |
 | 3 | An untrusted pull request never reaches hardware without a maintainer's approval for that commit | Integration test: fork PR → no lease issued until approval; a new push resets it |
 | 4 | Remote agent: a test run through `jigworks agent` gives a record equivalent to local mode, and the unplug drill passes through it | The local-vs-daemon equivalence test extended to remote; `power_drill.py` against a second bench host |
@@ -84,7 +84,7 @@ payloads; schedule firing with a fake clock.
 
 **Demo:** a GitHub webhook and a nightly schedule both start runs on the bench daemon.
 
-### M3 · Forge and chat adapters; first outside team (2 weeks)
+### M3 · Forge and chat adapters; first outside team (2 weeks; the team: see decision 0005)
 
 **Build**
 - Commit status per gate plus a summary (GitHub, GitLab, Forgejo); `incomplete` → pending.
@@ -163,7 +163,7 @@ agents (`tests/bench/`, run from the coordinator):
   with `agent_unreachable`, including a cable back in after ~10 s; the station returned to
   `ready` on its own both times.
 
-**M5 done** (0.4.0). M6's second outside team waits with the outside-team plans.
+**M5 done** (0.4.0). M6's second outside team was dropped with decision 0005.
 
 The bench work also fixed console timing (`console.matched_at`, serial stamping), agent station
 edits that never reached the coordinator, and canary-length CLI timeouts.
@@ -212,11 +212,11 @@ not scheduled yet; M8 is next.
 - pytest plugin: tests written in pytest get the station handle as a fixture, and their results
   become test records (spec risk: "test kit overlaps with pytest habits").
 - `jigworks mcp` (D22): run, status, record, lease and repro as MCP tools.
-- Docs: adopter guide finished from the outside teams' notes, operator guide (agents, tokens,
-  TLS proxy), the API reference from OpenAPI.
+- Docs: adopter guide, operator guide (agents, tokens, TLS proxy), the API reference from
+  OpenAPI.
 
-**Then:** the gate review (`docs/decisions/`), with criterion results, both teams' month of
-use, and the inspiration review for Phase 2b.
+**Then:** the gate review (`docs/decisions/`), with criterion results, the rehearsal and the
+soak (decision 0005), and the inspiration review for Phase 2b.
 
 **Status (M8), 2026-12-08.** Done:
 
@@ -229,8 +229,13 @@ use, and the inspiration review for Phase 2b.
 * **Docs:** the operator guide (`docs/operating.md`), the API reference generated from OpenAPI
   (`docs/api.md`, with each call's scope), `docs/mcp.md`.
 
-Waiting on the outside teams (deferred): the adopter guide's revision from their notes, and the
-gate review with their month of use.
+Also done after 0.6.0: measurement gates on a test's measurement (`test:` on a gate, e.g.
+idle current against the last run), and the release workflow refuses a tag whose commit
+didn't pass CI.
+
+Left for the gate (decision 0005): the clean-environment rehearsal (criterion 1, fixing the
+adopter guide from what it finds), the 100-run soak across both agents (G), and the gate
+review.
 
 ---
 
@@ -246,8 +251,8 @@ gate review with their month of use.
 
 | Risk | Mitigation |
 | --- | --- |
-| No outside teams by M3: the gate can't start its month | Recruit during M1–M2 (Zephyr Discord, the nRF and ESP communities, people who've asked for HIL CI); the adopter guide states what they get and what's asked of them |
-| Adopters' labs differ from the bench (other hubs, probes, boards) | `init` detection and `lab check` messages are the first thing to fix from their notes; budget a week of M8 for it |
+| No outside teams by M3: the gate can't start its month | Happened; decision 0005 replaced that part of the gate with a clean-environment rehearsal and a soak across agents |
+| Adopters' labs differ from the bench (other hubs, probes, boards) | `init` detection and `lab check` messages are the first thing to fix from adopters' notes; until there are adopters, only the rehearsal (a board family new to it, when available) checks this |
 | The remote agent turns timing-sensitive tests flaky | D20: timing runs on the agent (`wait_edge`, `sample`), not through round trips; criterion 4 compares records, including durations |
 | Forge API differences eat time | One adapter interface, GitHub first, recorded API fixtures; the second forge only to the depth adopters need |
 | Security of a TCP API on a lab network | Tokens with scopes, TLS through a reverse proxy, the API off by default (UDS only) |
@@ -257,7 +262,7 @@ gate review with their month of use.
 | What | Needed by |
 | --- | --- |
 | D12: publish to PyPI and make the repo public (or another way for outside teams to install) | M3 |
-| Candidate outside teams, or a go-ahead to look for them | M3 (start asking in M1) |
+| ~~Candidate outside teams~~ (not needed for the gate since decision 0005) | n/a |
 | A Nordic PPK2 for the bench | M7 |
 | Jumper wires on one nRF52840 DK (P0.03↔P0.04) for the `timing` test | M7 |
 | A second machine on the bench network for the daemon (any Linux box or the Mac) | M6 |

@@ -2,6 +2,28 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+### Gates
+
+* A measurement gate can name a test (`test: power`) and gate on that test's measurement
+  (`measurement: idle_current.idle_current`), per job against the baseline run's job for the
+  same variant and target: `rule: "delta_pct <= 10"` catches idle current creeping up while
+  it's still inside the test's limit. Values are shown in the measurement's unit, and the gate
+  notes when the baseline ran on another station.
+
+### Releases
+
+* The release workflow publishes nothing unless the `ci` workflow passed on the tagged commit
+  (it waits while CI is still running).
+
+### Plan
+
+* Phase 2a's exit gate no longer waits on outside teams
+  ([decision 0005](docs/decisions/0005-phase2a-gate-without-outside-teams.md)): a
+  clean-environment install rehearsal and a 100-run soak across both bench agents take their
+  place.
+
 ## 0.6.0 (Phase 2a, M8)
 
 ### Runners
