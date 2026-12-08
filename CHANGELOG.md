@@ -2,7 +2,7 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased (Phase 2a, M8)
+## 0.6.0 (Phase 2a, M8)
 
 ### Runners
 
