@@ -233,9 +233,21 @@ Also done after 0.6.0: measurement gates on a test's measurement (`test:` on a g
 idle current against the last run), and the release workflow refuses a tag whose commit
 didn't pass CI.
 
+**Soak across agents (criterion G), 2026-12-08: met.** 100 consecutive runs queued on the Mac
+coordinator, alternating the demo firmware's blinky (the Pi's two nRF52840 DKs, 24 and 26 runs)
+and the ticker (the Orange Pi's FRDM-MCXA153, 50 runs), in 22 minutes: 100/100 passed, no
+retries, nothing flaky or marginal. Toggle period 1.0012-1.0019 s, tick period 0.4970-0.4973 s.
+
+The first attempt failed 2 of 100, both lab timing reported as `failed` by the demo firmware's
+blink test: it timed console lines with `t.clock()` on the coordinator (0.4 s of network delay
+between agent and coordinator in one run), and its first toggle after a flash arrived late in a
+batch with the boot banner (the J-Link's serial port, in the other). The test now skips the
+first toggle and times three by `console.matched_at`; the README's and spec's examples that
+still used `t.clock()` for console timing were fixed too. Jigworks itself diagnosed both runs as
+the test defined them; the lesson is for test authors, and the README states it.
+
 Left for the gate (decision 0005): the clean-environment rehearsal (criterion 1, fixing the
-adopter guide from what it finds), the 100-run soak across both agents (G), and the gate
-review.
+adopter guide from what it finds) and the gate review.
 
 ---
 
