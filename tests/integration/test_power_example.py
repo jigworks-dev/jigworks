@@ -5,6 +5,7 @@ the current trace attached."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 import textwrap
@@ -91,7 +92,8 @@ def check(project: Path, home, inventory) -> None:
     run_rec, bad, gate = run(project, home, inventory, "600uA")
     assert bad.status == "failed" and gate.result == "failed" and run_rec.outcome == "failed"
     assert [(d.code, d.kind) for d in bad.diagnoses] == [("limit_exceeded", "code")]
-    assert "idle_current" in bad.diagnoses[0].message
+    # in the measurement's unit: "idle_current=612.3uA outside limits (plan)"
+    assert re.match(r"idle_current=\d+(\.\d+)?uA outside limits", bad.diagnoses[0].message)
     trace = [a for p in bad.phases for a in p.attachments if a.endswith("meter-1.csv")]
     assert trace, "the current trace is attached to the failing test"
 

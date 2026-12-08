@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from jigworks.records.models import DiagnosisRecord, MeasurementRecord
-from jigworks.testkit.measurement import Measurement, Validator, evaluate, to_si
+from jigworks.testkit.measurement import Measurement, Validator, evaluate, shown, to_si
 from jigworks.util.timefmt import parse_duration
 
 JOIN_GRACE_S = 2.0  # a sampling call still running when the phase ends
@@ -112,7 +112,7 @@ class MonitorRun:
                 ok_all &= ok
                 marg |= mg
             if not ok_all and first_bad is None:
-                first_bad = f"{m.name}={v}{rec.unit} at {ts:.3f}s outside limits"
+                first_bad = f"{m.name}={shown(v, m.unit)} at {ts:.3f}s outside limits"
             marginal_any |= ok_all and marg
         rec.outcome = "fail" if first_bad else "pass"
         rec.is_marginal = first_bad is None and marginal_any

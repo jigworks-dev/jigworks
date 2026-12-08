@@ -209,6 +209,13 @@ def to_si(value: Any, unit: Unit) -> Any:
     return value
 
 
+def shown(value: Any, unit: Unit) -> str:
+    """A stored (SI) value in its measurement's unit, for messages: ``774.5uA``."""
+    if isinstance(value, int | float) and not isinstance(value, bool) and unit.base:
+        return f"{unit.from_base(value):.4g}{unit.name}"
+    return f"{value}{unit.base}"
+
+
 def evaluate(
     m: Measurement, value: Any, validators: list[Validator], source: str
 ) -> MeasurementRecord:

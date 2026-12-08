@@ -15,6 +15,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   phase, naming when. The measurement records `samples` and a `summary` (min, max, mean, p99);
   the series is attached as CSV. A sampling error stops the monitor and is diagnosed (driver
   errors are the station's, others the test's).
+* Out-of-limits messages show the value in the measurement's unit (`idle_current=774.5uA`), not
+  in SI base units (`0.0007744819990184624`).
 
 ### Drivers
 

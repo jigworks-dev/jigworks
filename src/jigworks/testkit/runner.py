@@ -27,6 +27,7 @@ from jigworks.testkit.measurement import (
     Measurement,
     ValidatorError,
     evaluate,
+    shown,
     to_si,
     validators_from_limit,
 )
@@ -256,14 +257,14 @@ def _record_measurements(
         if mrec.outcome == "unset" and not allow_unset:
             failure = failure or f"measurement {name!r} was not set"
         elif mrec.outcome == "fail":
-            shown = mrec.value
-            failure = failure or f"{name}={shown} outside limits"
+            value_shown = shown(mrec.value, m.unit)
+            failure = failure or f"{name}={value_shown} outside limits"
             # A code diagnosis keeps the status failed, and names what was out of limits.
             outcome.diagnoses.append(
                 DiagnosisRecord(
                     code="limit_exceeded",
                     kind="code",
-                    message=f"{name}={shown}{mrec.unit} outside limits ({mrec.limit_source})",
+                    message=f"{name}={value_shown} outside limits ({mrec.limit_source})",
                     phase=p.name,
                 )
             )
