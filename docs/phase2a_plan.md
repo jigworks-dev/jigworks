@@ -198,6 +198,11 @@ five runs), above what the nRF52840 itself draws: the on-board debugger leaks in
 example's limit is 30 µA, marginal above 22 µA; a lab that needs tighter limits uses `nRF ONLY` mode and a
 probe that doesn't need the on-board debugger, or a PPK2 in source mode.
 
+**Bench result (gpio response), 2026-12-08.** The demo's `response` test on the other DK, with
+the Pi's GPIO wired to button 1 (open-drain) and LED 1: 40 edges (20 presses and their
+releases) driven from the Pi, LED 1 following each one in 63 µs median, 100 µs at most, timed on
+the Pi through the agent. That is well inside the 1 ms marginal line.
+
 ### M8 · pytest runner, MCP, docs, the gate (2 weeks)
 
 **Build**

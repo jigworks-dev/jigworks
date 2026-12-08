@@ -187,6 +187,15 @@ The DK's USB cable already joins the grounds. On the station's device:
 The user running Jigworks needs to be in the `gpio` group. `gpioinfo` (from `gpiod`) shows the
 lines as `jigworks` while a job holds them.
 
+The DK's headers also carry **P1.11** and **P1.13**, which are easy to mistake for P0.11 and P0.13.
+Wires on those (or one row off on the Pi) fail as `no both edge on led`. To check the wiring,
+run `button_echo on` on the board's console, then read both Pi lines with the Pi's pull-down:
+`gpioget -b pull-down -c gpiochip0 17 27` (libgpiod 2). Both read `active` when the wiring is
+right: the nRF's pull-up holds the button line high, and it drives the LED line high while LED 1
+is off. If a line reads `inactive`, it isn't on that pin. If the wires are swapped, swap the two
+`line:` numbers rather than the wires. On an nRF52840 DK and a Pi 4 the test measures about
+60 µs, press to LED.
+
 ## Run the daemon as a service
 
 A user unit keeps the daemon running across logouts and reboots. Save as
