@@ -605,3 +605,30 @@ def test_a_line_ending_on_its_own_does_not_make_a_console_talkative():
         c.expect(r"tick \d+", timeout=0.3)
     assert e.value.silent
     c.close()
+
+
+def test_fake_board_reads_never_see_a_half_written_state(tmp_path):
+    """``read()`` takes no lock; a writer mustn't expose a truncated file to it (an empty
+    state made a CI run fail with KeyError: 'powered')."""
+    import threading
+
+    from jigworks.station.drivers.fake import FakeBoard
+
+    board = FakeBoard("torn", tmp_path)
+    board.reset(powered=False, log=["x" * 2000])
+    stop = threading.Event()
+
+    def writer():
+        i = 0
+        while not stop.is_set():
+            board.update(powered=bool(i % 2))
+            i += 1
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        empty = sum(1 for _ in range(3000) if "powered" not in board.read())
+    finally:
+        stop.set()
+        t.join()
+    assert empty == 0

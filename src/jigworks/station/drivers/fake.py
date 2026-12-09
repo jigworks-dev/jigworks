@@ -66,6 +66,13 @@ class FakeBoard:
             finally:
                 fcntl.flock(lf, fcntl.LOCK_UN)
 
+    def _write(self, state: dict[str, Any]) -> None:
+        """Replace the state file atomically: ``read()`` takes no lock, and a file truncated
+        mid-write read as ``{}`` (a board with no state, the CI failure this fixed)."""
+        tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps(state))
+        os.replace(tmp, self.path)
+
     def read(self) -> dict[str, Any]:
         try:
             return json.loads(self.path.read_text())
@@ -76,12 +83,12 @@ class FakeBoard:
         with self._locked():
             state = self.read()
             state.update(changes)
-            self.path.write_text(json.dumps(state))
+            self._write(state)
             return state
 
     def reset(self, **initial: Any) -> None:
         with self._locked():
-            self.path.write_text(json.dumps(initial))
+            self._write(initial)
 
     def call(self, what: str) -> dict[str, Any]:
         """Count a driver call, apply ``unplug_after_calls``; return the state."""
@@ -92,14 +99,14 @@ class FakeBoard:
             limit = state.get("unplug_after_calls")
             if limit is not None and state["calls"] > int(limit):
                 state["plugged"] = False
-            self.path.write_text(json.dumps(state))
+            self._write(state)
             return state
 
     def boot(self) -> None:
         with self._locked():
             state = self.read()
             state["boot_count"] = state.get("boot_count", 0) + 1
-            self.path.write_text(json.dumps(state))
+            self._write(state)
 
 
 def _plugged(state: dict[str, Any]) -> bool:
