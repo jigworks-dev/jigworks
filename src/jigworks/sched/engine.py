@@ -44,7 +44,14 @@ from jigworks.records.writer import ResultsTree
 from jigworks.runners.spec import AttemptSpec, NodeImage
 from jigworks.sched.executor import run_attempt
 from jigworks.sched.health import HealthKeeper
-from jigworks.sched.matcher import Candidate, choose, could_match
+from jigworks.sched.matcher import (
+    Candidate,
+    assign,
+    assignable,
+    choose,
+    could_match,
+    role_candidates,
+)
 from jigworks.sched.stations import StationBook
 from jigworks.station.inventory import Inventory
 from jigworks.util.env import run_env
@@ -113,6 +120,8 @@ class JobState:
     boot_failures: list[tuple[str, float]] = field(default_factory=list)  # (station, when)
     confirming: bool = False
     slots: int = 1  # worker slots held while running (a simulated job: one per node)
+    # A multi-node topology on the lab: role -> (station, device's inventory role), leased together.
+    lab_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     @property
     def done(self) -> bool:
@@ -367,7 +376,15 @@ class Engine:
                         progressed = True
                         continue
                     kind = "build" if js.job.kind == "build" else (js.job.variant_kind or "host")
-                    if kind == "hardware":
+                    if kind == "hardware" and (roles := self._lab_roles(p, js)):
+                        picked = self._pick_stations(p, js, roles)
+                        if picked is None:
+                            continue
+                        js.lab_nodes = {
+                            r: (c.station.qualified_id, c.device.role) for r, c in picked.items()
+                        }
+                        js.station_id = next(iter(js.lab_nodes.values()))[0]
+                    elif kind == "hardware":
                         cand = self._pick_station(p, js)
                         if cand is None:
                             continue
@@ -542,6 +559,86 @@ class Engine:
                 reason="station canaries did not finish before the job timeout",
             )
 
+    def _lab_roles(self, p: PreparedRun, js: JobState) -> list[str] | None:
+        """The roles of a multi-node topology this lab job needs a station each for."""
+        if js.job.kind != "test" or js.job.provider != "lab":
+            return None
+        test = p.plan.test_by_id(js.job.test_id or "")
+        if test is None:
+            return None
+        topo = p.plan.topology_for(test)[1]
+        return topo.roles if len(topo.nodes) > 1 else None
+
+    def _pick_stations(
+        self, p: PreparedRun, js: JobState, roles: list[str]
+    ) -> dict[str, Candidate] | None:
+        """One station per role, acquired together or not at all (M4)."""
+        assert self.inventory is not None
+        by_role = role_candidates(self.inventory, js.job.requires, js.job.target, roles)
+        if not assignable(by_role):
+            short = [r for r, c in by_role.items() if not c]
+            why = (
+                f"no station matches role(s) {', '.join(short)}"
+                if short
+                else f"not enough distinct stations for roles {', '.join(roles)}"
+            )
+            self._finish(
+                p,
+                js,
+                "broken",
+                reason="unschedulable",
+                diagnosis=DiagnosisRecord(
+                    code="unschedulable",
+                    kind="station",
+                    message=f"{why} (requires {js.job.requires}, target {js.job.target})",
+                ),
+            )
+            return None
+        every = sorted({c.station.qualified_id for cs in by_role.values() for c in cs})
+        self.stations.want(
+            js.job_id, every, PRIORITY_VALUE.get(p.request.priority, 50), js.queued_at
+        )
+        alive = ("ready", "leased", "resetting", *self.recoverable_states)
+
+        def rank(c: Candidate) -> tuple[bool, float, float, str]:
+            sid = c.station.qualified_id
+            fresh = sid not in js.excluded_stations and self.stations.state(sid) in alive
+            return (not fresh, self.stations.health(sid), self.stations.last_used(sid), sid)
+
+        # Stations free now, best first; one each, by matching (a role's best may be the only
+        # station another role can use).
+        free = {
+            r: sorted((c for c in cs if self.stations.available(c.station.qualified_id)), key=rank)
+            for r, cs in by_role.items()
+        }
+        plan = assign(free)
+        picked: dict[str, Candidate] = {}
+        for role, c in (plan or {}).items():
+            # Held, not leased, until every role has one: a partial grab goes back as it was.
+            if not self.stations.acquire(c.station.qualified_id, js.job_id, lease=False):
+                break
+            picked[role] = c
+        if plan is None or len(picked) < len(roles):
+            for got in picked.values():  # all or nothing
+                self.stations.release(got.station.qualified_id)
+            self.stations.want(
+                js.job_id, every, PRIORITY_VALUE.get(p.request.priority, 50), js.queued_at
+            )
+            if any(self._unrecoverable(js, by_role[r]) for r in roles):
+                self._finish(p, js, "broken", reason="no_healthy_station")
+                return None
+            now = time.monotonic()
+            if js.waiting_since is None:
+                js.waiting_since = now
+            elif js.attempts and now - js.waiting_since > js.job.timeout_s:
+                self._finish(p, js, "broken", reason="no healthy stations before the job timeout")
+            return None
+        self.stations.unwant(js.job_id)  # it holds what it needs; don't hold others back
+        for c in picked.values():
+            self.stations.mark_leased(c.station.qualified_id, js.job_id)
+        js.waiting_since = None
+        return {r: picked[r] for r in roles}
+
     def _unrecoverable(self, js: JobState, cands: list[Candidate]) -> bool:
         """True when no matching station is ready, leased or resetting (so none will free up)."""
         waiting = ("ready", "leased", "resetting", *self.recoverable_states)
@@ -680,6 +777,7 @@ class Engine:
             nodes=nodes,
             medium=medium,
             station_id=js.station_id,
+            stations=dict(js.lab_nodes),
             inventory=list(self.inventory.sources) if self.inventory else [],
             timeout_s=js.job.timeout_s,
             env=dict(p.plan.defaults.env),
@@ -699,31 +797,37 @@ class Engine:
         if js.station_id and not js.job.target:
             js.summary.target = spec.target
         self.listener("job_started", {"job": js.job.key, "attempt": n, "station": js.station_id})
-        station = self.inventory.get(js.station_id) if (js.station_id and self.inventory) else None
-        if (
-            station is not None
-            and self.health is not None
-            and self.health.needs_canary(station.qualified_id)
-        ):
-            self.listener("canary", {"station": station.qualified_id, "why": "idle"})
-            res = self.health.pre_lease_canary(station.qualified_id)
-            if not res.ok:
-                # The station failed its canary before the job touched it: not the job's attempt.
-                self.stations.release(station.qualified_id)
-                with self._cv:
-                    js.excluded_stations.add(station.qualified_id)
-                    self._requeue(
-                        p, js, f"station {station.qualified_id} failed its canary: {res.message}"
-                    )
-                return
+        if js.lab_nodes and self.inventory is not None:
+            leased = [self.inventory.get(sid) for sid, _ in js.lab_nodes.values()]
+        elif js.station_id and self.inventory is not None:
+            leased = [self.inventory.get(js.station_id)]
+        else:
+            leased = []
+        for station in leased:
+            if self.health is not None and self.health.needs_canary(station.qualified_id):
+                self.listener("canary", {"station": station.qualified_id, "why": "idle"})
+                res = self.health.pre_lease_canary(station.qualified_id)
+                if not res.ok:
+                    # The station failed its canary before the job touched it: not the job's
+                    # attempt. (Every station of a multi-station lease goes back.)
+                    for st in leased:
+                        self.stations.release(st.qualified_id)
+                    with self._cv:
+                        js.excluded_stations.add(station.qualified_id)
+                        self._requeue(
+                            p,
+                            js,
+                            f"station {station.qualified_id} failed its canary: {res.message}",
+                        )
+                    return
         env = {"JIGWORKS_ARTIFACTS": str(self.home.artifacts)}
         heartbeat: Callable[[], bool] | None = None
         lease_id = None
         index = self.index
-        if station is not None and index is not None:
+        if leased and index is not None:
             lease_id = index.grant_lease(
                 js.job_id,
-                [station.qualified_id],
+                [st.qualified_id for st in leased],
                 owner=f"run {p.run.run_id}",
                 ttl_s=js.job.timeout_s + 120,
             )
@@ -737,7 +841,7 @@ class Engine:
             result = run_attempt(
                 spec,
                 self.results,
-                station=station,
+                station=leased if len(leased) > 1 else (leased[0] if leased else None),
                 env=env,
                 base_env=self.env(p),
                 heartbeat=heartbeat,
@@ -747,9 +851,12 @@ class Engine:
             if lease_id is not None and index is not None:
                 index.end_lease(lease_id)
         record = result.record
-        if station is not None:
+        for station in leased:
             sid = station.qualified_id
-            state = self.stations.report_job(sid, record, result.teardown_ok)
+            # A station diagnosis on a multi-station attempt counts against every station in
+            # it: the record doesn't say which board misbehaved.
+            ok = result.teardown.get(sid, result.teardown_ok)
+            state = self.stations.report_job(sid, record, ok)
             if (
                 state == "ready"
                 and station.canary is not None
@@ -790,6 +897,8 @@ class Engine:
             js.broken_retries_left -= 1
             if js.station_id:
                 js.excluded_stations.add(js.station_id)
+            for sid, _ in js.lab_nodes.values():
+                js.excluded_stations.add(sid)
             self._requeue(
                 p,
                 js,
@@ -812,6 +921,7 @@ class Engine:
         js.summary.status = "queued"
         js.summary.attempts = len(js.attempts)
         js.station_id = None
+        js.lab_nodes = {}
         js.not_before = time.monotonic() + 0.1
         self._save_run(p)
         self.listener("job_retry", {"job": js.job.key, "why": why})

@@ -163,9 +163,31 @@ image is `t.node(role).image` (`t.artifact` is the first node's). A one-node top
 station's device whatever the device's role in the inventory, and the record notes the topology
 in its `environment`.
 
-What runs today: one-node topologies on every provider; multi-node topologies, with or without
-an `ip`/`ethernet` medium, on `native_sim`. `jigworks check` rejects what doesn't run yet:
-`medium.services`, BabbleSim with `ble` (M4), several leased stations at once for `lab` (M4).
+What runs today: one-node topologies on every provider; multi-node topologies on `native_sim`
+(with or without an `ip`/`ethernet` medium) and on `lab`. `jigworks check` rejects what doesn't
+run yet: `medium.services` and BabbleSim with `ble` (M4).
+
+### Several stations at once
+
+A multi-node topology on `lab` leases one station per role, all together or not at all, so a
+job never holds one board while it waits for another. `requires` as a list gives each role its
+selector (a role it leaves out takes any device of the target); a map applies to every role:
+
+```yaml
+variants:
+  hw:
+    provider: lab
+    requires:
+      - { role: central, board: nrf52840dk }
+      - { role: peripheral, board: nrf52840dk, rev: ">=B" }
+```
+
+Each node is the matching device of its station, flashed with its role's image
+(`t.node("central").image`) and logged as `console-<role>.log`; the record's `environment`
+lists the stations by role. A role no device matches stops the run at `jigworks check`
+(`lab_no_target`); roles that can't each have a station of their own are `unschedulable`. The
+canary, teardown and health accounting run per station; a station diagnosis on such an attempt
+counts against all of its stations, since the record doesn't say which board misbehaved.
 
 ### native_sim nodes
 

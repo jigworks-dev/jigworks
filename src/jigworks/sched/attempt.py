@@ -59,6 +59,9 @@ def base_record(spec: AttemptSpec) -> TestRecord:
             "host": socket.gethostname(),
             **({"topology": spec.topology} if spec.topology != "dut" else {}),
             **({"medium": spec.medium} if spec.medium else {}),
+            **(
+                {"stations": {r: s for r, (s, _) in spec.stations.items()}} if spec.stations else {}
+            ),
         },
     )
 
@@ -126,7 +129,16 @@ def _run_on_node(
     qemu = None
     sim = None
     try:
-        if spec.provider == "lab":
+        if spec.provider == "lab" and spec.stations:
+            from jigworks.station.handle import open_stations
+
+            inv = Inventory.load_many([Path(p) for p in spec.inventory])
+            picked = {}
+            for role, (sid, dev_role) in spec.stations.items():
+                st = inv.get(sid)
+                picked[role] = (st, next(d for d in st.devices if d.role == dev_role))
+            handle = open_stations(picked, attachments=attachments)
+        elif spec.provider == "lab":
             from jigworks.station.handle import open_station
 
             if not spec.station_id:

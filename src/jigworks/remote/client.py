@@ -621,6 +621,7 @@ def open_remote_station(
     roles: dict[str, Device] | None = None,
     open_consoles: bool = True,
     holder: str = "coordinator",
+    log_names: dict[str, str] | None = None,
 ) -> StationHandle:
     assert station.agent is not None
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
@@ -629,7 +630,8 @@ def open_remote_station(
         lease = _Lease(client, station, holder)
     nodes: dict[str, Any] = {}
     for role, device in (roles or {d.role: d for d in station.devices}).items():
-        log = attachments / f"console-{role}.log" if attachments else None
+        log_role = (log_names or {}).get(role, role)
+        log = attachments / f"console-{log_role}.log" if attachments else None
         nodes[role] = RemoteNode(lease, role, device, station.device_labels(device), actions, log)
     for inst in station.instruments:
         if inst.kind == "meter" and meter_role(station, inst) in nodes:

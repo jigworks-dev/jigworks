@@ -280,18 +280,61 @@ class StationHandle:
             n.close()
 
 
+class MultiStationHandle(StationHandle):
+    """One node per topology role, each a device on its own leased station (M4)."""
+
+    def __init__(self, parts: dict[str, tuple[StationHandle, str]], actions: ActionLog):
+        nodes = {role: h.nodes[dev_role] for role, (h, dev_role) in parts.items()}
+        super().__init__(
+            id=" + ".join(h.id for h, _ in parts.values()), nodes=nodes, actions=actions
+        )
+        self.parts = [h for h, _ in parts.values()]
+
+    def close(self) -> None:
+        for h in self.parts:
+            h.close()
+
+
+def open_stations(
+    stations: dict[str, tuple[Station, Device]],
+    attachments: Path | None = None,
+) -> StationHandle:
+    """Open each role's device on its station and address them by role."""
+    actions = ActionLog(path=attachments / "driver-actions.log" if attachments else None)
+    parts: dict[str, tuple[StationHandle, str]] = {}
+    try:
+        for role, (station, device) in stations.items():
+            h = open_station(
+                station,
+                attachments=attachments,
+                actions=actions,
+                roles={device.role: device},
+                log_names={device.role: role},
+            )
+            parts[role] = (h, device.role)
+    except BaseException:
+        for h, _ in parts.values():
+            h.close()
+        raise
+    return MultiStationHandle(parts, actions)
+
+
 def open_station(
     station: Station,
     attachments: Path | None = None,
     actions: ActionLog | None = None,
     roles: dict[str, Device] | None = None,
     open_consoles: bool = True,
+    log_names: dict[str, str] | None = None,
 ) -> StationHandle:
-    """Build a handle with drivers for every device on ``station`` (or the chosen ``roles``)."""
+    """Build a handle with drivers for every device on ``station`` (or the chosen ``roles``).
+    ``log_names`` names a device's console log after another role (a topology's)."""
     if station.agent is not None:  # served by `jigworks agent` on another host (D20)
         from jigworks.remote.client import open_remote_station
 
-        return open_remote_station(station, attachments, actions, roles, open_consoles)
+        return open_remote_station(
+            station, attachments, actions, roles, open_consoles, log_names=log_names
+        )
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
     nodes: dict[str, Node] = {}
     meters = {
@@ -300,7 +343,8 @@ def open_station(
         if inst.kind == "meter"
     }
     for role, device in (roles or {d.role: d for d in station.devices}).items():
-        log = attachments / f"console-{role}.log" if attachments else None
+        log_role = (log_names or {}).get(role, role)
+        log = attachments / f"console-{log_role}.log" if attachments else None
         nodes[role] = Node(
             role=role,
             target=device.target,

@@ -146,6 +146,13 @@ multi-station leases (M4).
 - Measurement series (the OpenHTF candidate from decision 0006), if throughput or RSSI over
   time needs it.
 
+**Status (Dec 9, 2026): in progress.** Multi-node `requires` on the lab is in: one station per
+role by bipartite matching over the free stations (healthiest first), held unleased until every
+role has one, then leased together; per-station canary, teardown and health; consoles and the
+record's stations by role. Tested on the fake lab, locally and through a loopback agent,
+including contention with single-station jobs. Next: the `bsim` provider (BabbleSim needs its
+west modules on the Linux host).
+
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 
 - `system: yocto` through kas on the Linux host: image artifacts (`.wic`, manifest, SBOM),

@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from jigworks.records.models import DiagnosisRecord, TestRecord
@@ -34,6 +34,7 @@ class AttemptResult:
     record: TestRecord
     teardown_ok: bool = True
     teardown_message: str = ""
+    teardown: dict[str, bool] = field(default_factory=dict)  # station -> its teardown worked
 
 
 def station_teardown(station: Station, attachments: Path | None) -> tuple[bool, str]:
@@ -70,7 +71,7 @@ def run_attempt(
     spec: AttemptSpec,
     results: ResultsTree,
     *,
-    station: Station | None = None,
+    station: Station | list[Station] | None = None,
     env: dict[str, str] | None = None,
     base_env: dict[str, str] | None = None,
     heartbeat: Callable[[], bool] | None = None,
@@ -182,14 +183,21 @@ def run_attempt(
             record.status = "failed"
 
     result = AttemptResult(record)
-    if station is not None:
-        ok, msg = station_teardown(station, attempt_dir / "attachments")
-        result.teardown_ok, result.teardown_message = ok, msg
+    stations = [] if station is None else station if isinstance(station, list) else [station]
+    for st in stations:
+        ok, msg = station_teardown(st, attempt_dir / "attachments")
+        if len(stations) > 1:
+            msg = f"{st.qualified_id}: {msg}"
+        result.teardown[st.qualified_id] = ok
         if not ok:
+            result.teardown_ok = False
+            result.teardown_message = "; ".join(filter(None, [result.teardown_message, msg]))
             record.diagnoses.append(
                 DiagnosisRecord(code="teardown_failed", kind="station", message=msg)
             )
             record.status = "broken"
+        elif result.teardown_ok and not result.teardown_message:
+            result.teardown_message = msg
     record.attachments = sorted(
         {
             *record.attachments,

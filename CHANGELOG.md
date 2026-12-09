@@ -33,6 +33,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   helper once with `sudo jigworks netns install` (an AppArmor profile for that one file, D30);
   `jigworks netns check` tries it. Impairments follow the TAP a frame was sent from, so they
   hold whatever MAC or address the firmware uses; each node gets its own seed.
+* Multi-node topologies on the lab: one station per role, each matching its role's `requires`
+  entry, leased together or not at all (a partial grab goes back untouched); stations may be on
+  different agents. Canary, teardown and health run per station.
 * Scheduled events (`cron`) are documented as running in the daemon (they have since 0.2.0),
   and `jigworks check` no longer warns that `pr` events aren't triggered: the poller
   runs them when the repo has `pull_requests: true`.

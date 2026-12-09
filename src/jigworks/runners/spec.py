@@ -39,6 +39,8 @@ class AttemptSpec(BaseModel):
     nodes: dict[str, NodeImage] = Field(default_factory=dict)  # role -> image, in plan order
     medium: dict[str, Any] | None = None  # the topology's medium, impairments as the variant sets
     station_id: str | None = None
+    # A multi-node topology on the lab: role -> (station, the device's inventory role).
+    stations: dict[str, tuple[str, str]] = Field(default_factory=dict)
     inventory: list[str] = Field(default_factory=list)  # inventory sources
     timeout_s: float = 600
     env: dict[str, str] = Field(default_factory=dict)

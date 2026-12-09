@@ -154,6 +154,14 @@ class StationBook:
                 self._set(sid, "lease", owner, f"leased to {owner}")
             return True
 
+    def mark_leased(self, sid: str, owner: str) -> None:
+        """Lease a station held with ``acquire(lease=False)`` (a multi-station job, once it
+        holds every station it needs)."""
+        with self._lock:
+            i = self.info[sid]
+            if i.owner == owner and i.state == "ready":
+                self._set(sid, "lease", owner, f"leased to {owner}")
+
     def release(self, sid: str) -> None:
         with self._lock:
             i = self.info[sid]

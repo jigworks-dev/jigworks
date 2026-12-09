@@ -225,9 +225,10 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
 
 
 # What runs today: one-node topologies on any provider; several nodes on native_sim (each its
-# own process), with an ip/ethernet medium (a bridged TAP per node, station/network.py).
+# own process), with an ip/ethernet medium (a bridged TAP per node, station/network.py); several
+# nodes on the lab, a station each.
 # BabbleSim and ble arrive in M4.
-MULTI_NODE_PROVIDERS = {"native_sim"}
+MULTI_NODE_PROVIDERS = {"native_sim", "lab"}  # lab: one station per role, leased together
 RUNNABLE_MEDIA: dict[str, set[str]] = {"ip": {"native_sim"}, "ethernet": {"native_sim"}}
 
 
