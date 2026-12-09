@@ -127,10 +127,12 @@ node and checked cleanup; checked on the Linux host with two nodes of Zephyr's s
 The `ip` medium is in: a bridged TAP per node in a user and network namespace, impairments as
 `tc netem` per link, `t.network`, and `jigworks netns install` (the AppArmor profile, D30
 amended), which CI installs and exercises on GitHub's Ubuntu runner. On the Linux host (helper
-installed Dec 9): Zephyr's echo server and client on native_sim boot on their own TAPs, the host
-pings an IPv4 node, and the client's IPv6 TCP connection reaches the server. Open: the samples'
-full echo exchange (the reply doesn't come back), host-to-node IPv6 neighbour discovery, and the
-samples' IPv4 sockets failing inside Zephyr (errno 93) on native_sim/native/64. Next after that:
+installed Dec 9): two Zephyr native_sim nodes (the net shell) ping each other through it and
+the host reaches both; with `delay: 50ms, loss: 20%` on their link, 5 of 20 pings come back
+at 152 ms on average, against 20 of 20 at 38 ms clean. Found on the way: nodes need distinct
+seeds (a random MAC from the same seed collides), impairments must follow the sending TAP
+rather than an assumed MAC, and POSIX-API apps on native_sim need picolibc (with the host's C
+library their sockets are the host's). Next:
 multi-station leases (M4).
 
 ### M4 · BabbleSim and multi-node BLE (3 weeks)

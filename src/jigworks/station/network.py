@@ -7,9 +7,10 @@ Each attempt gets its own network, inside a user and network namespace held by t
 * a TAP per node (``jw-0``, ``jw-1``, ...) on the bridge; each node's ``zephyr.exe`` attaches to
   its TAP (``-eth-if``) with a MAC and an IPv4 address Jigworks assigns (``192.0.2.1``, ``.2``...,
   in the topology's role order);
-* impairments as ``tc netem`` on the TAPs: a frame to node X leaves X's TAP, so the conditions
-  of link X-Y apply there to frames whose source is Y's MAC. Each direction gets them once: a
-  ``delay`` of 80ms is 160ms round trip.
+* impairments as ``tc netem`` on the TAPs: every frame a node sends is marked on its TAP's
+  ingress with the node's number; a frame to node X leaves X's TAP, where the conditions of link
+  X-Y apply to frames marked as Y's. That holds whatever MAC or address the firmware picks.
+  Each direction gets them once: a ``delay`` of 80ms is 160ms round trip.
 
 Nothing touches the host's interfaces, and the namespace goes away with its last process. The
 node processes run in the namespace through ``nsenter``; tests run commands there too
@@ -65,6 +66,7 @@ class NetNode:
     tap: str
     mac: str
     address: str
+    mark: int  # the fwmark its frames carry across the bridge
 
     def node_args(self, options: frozenset[str]) -> list[str]:
         """native_sim options that attach the node to its TAP with its MAC and address."""
@@ -168,16 +170,22 @@ class SimNetwork:
         self.run(["ip", "-6", "addr", "add", f"{HOST_ADDRESS6}/64", "dev", BRIDGE, "nodad"])
         self.run(["ip", "link", "set", BRIDGE, "up"])
         for i, role in enumerate(roles):
-            n = NetNode(role, f"jw-{i}", f"02:4a:57:00:00:{i + 1:02x}", f"{SUBNET}.{i + 1}")
+            n = NetNode(
+                role, f"jw-{i}", f"02:4a:57:00:00:{i + 1:02x}", f"{SUBNET}.{i + 1}", mark=i + 1
+            )
             self.run(["ip", "tuntap", "add", "dev", n.tap, "mode", "tap"])
             self.run(["ip", "link", "set", n.tap, "master", BRIDGE])
             self.run(["ip", "link", "set", n.tap, "up"])
             self.nodes[role] = n
         conditions = link_conditions(roles, impairments)
+        if not any(conditions.values()):
+            return
+        for n in self.nodes.values():
+            for cmd in mark_commands(n.tap, n.mark):
+                self.run(["tc", *cmd])
         for dst, n in self.nodes.items():
-            for cmd in tc_commands(
-                n.tap, {self.nodes[src].mac: c for src, c in conditions[dst].items()}
-            ):
+            by_mark = {self.nodes[src].mark: c for src, c in conditions[dst].items()}
+            for cmd in tc_commands(n.tap, by_mark):
                 self.run(["tc", *cmd])
 
     # ------------------------------------------------------------------ for tests
@@ -277,20 +285,29 @@ def netem_args(c: dict[str, Any]) -> list[str]:
     return args
 
 
-def tc_commands(dev: str, by_src_mac: dict[str, dict[str, Any]]) -> list[list[str]]:
-    """tc commands for one TAP: frames from each source MAC get that link's conditions; the
-    rest (other nodes, the host side) pass untouched."""
-    if not by_src_mac:
+def mark_commands(dev: str, mark: int) -> list[list[str]]:
+    """Mark every frame the node on ``dev`` sends (the TAP's ingress) with its number."""
+    return [
+        ["qdisc", "add", "dev", dev, "ingress"],
+        ["filter", "add", "dev", dev, "parent", "ffff:", "protocol", "all", "prio", "1",
+         "matchall", "action", "skbedit", "mark", str(mark)],
+    ]  # fmt: skip
+
+
+def tc_commands(dev: str, by_src_mark: dict[int, dict[str, Any]]) -> list[list[str]]:
+    """tc commands for one TAP's egress: frames from each source node (by mark) get that link's
+    conditions; the rest (other nodes, the host side) pass untouched."""
+    if not by_src_mark:
         return []
     cmds = [
         ["qdisc", "add", "dev", dev, "root", "handle", "1:", "htb", "default", "1"],
         ["class", "add", "dev", dev, "parent", "1:", "classid", "1:1", "htb", "rate", "10gbit"],
     ]
-    for k, (mac, c) in enumerate(sorted(by_src_mac.items()), start=10):
+    for k, (mark, c) in enumerate(sorted(by_src_mark.items()), start=10):
         cmds += [
             ["class", "add", "dev", dev, "parent", "1:", "classid", f"1:{k}", "htb", "rate", "10gbit"],
             ["qdisc", "add", "dev", dev, "parent", f"1:{k}", "handle", f"{k}:", "netem", *netem_args(c)],
-            ["filter", "add", "dev", dev, "parent", "1:", "protocol", "all", "prio", "1", "u32",
-             "match", "ether", "src", mac, "flowid", f"1:{k}"],
+            ["filter", "add", "dev", dev, "parent", "1:", "protocol", "all", "prio", "1",
+             "handle", str(mark), "fw", "flowid", f"1:{k}"],
         ]  # fmt: skip
     return cmds

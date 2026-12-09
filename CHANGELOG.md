@@ -31,7 +31,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   variant's impairments as `tc netem` per link. `t.network` gives node addresses and runs
   commands on the network. It runs in a user and network namespace: on Ubuntu, install the
   helper once with `sudo jigworks netns install` (an AppArmor profile for that one file, D30);
-  `jigworks netns check` tries it.
+  `jigworks netns check` tries it. Impairments follow the TAP a frame was sent from, so they
+  hold whatever MAC or address the firmware uses; each node gets its own seed.
 * Scheduled events (`cron`) are documented as running in the daemon (they have since 0.2.0),
   and `jigworks check` no longer warns that `pr` events aren't triggered: the poller
   runs them when the repo has `pull_requests: true`.

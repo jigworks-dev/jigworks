@@ -10,6 +10,7 @@ from jigworks.station.network import (
     NetNode,
     NetworkError,
     link_conditions,
+    mark_commands,
     netem_args,
     split_link,
     tc_commands,
@@ -54,15 +55,17 @@ def test_netem_args():
     assert netem_args({"delay": "1s", "reorder": "25%"}) == ["delay", "1000ms", "reorder", "25%"]
 
 
-def test_tc_filters_by_source_mac():
-    cmds = tc_commands("jw-1", {"02:4a:57:00:00:01": {"delay": "80ms"}})
+def test_tc_filters_by_the_senders_mark():
+    # the sender's TAP marks what it sends, whatever MAC the firmware chose
+    assert mark_commands("jw-0", 1)[1][-4:] == ["action", "skbedit", "mark", "1"]
+    cmds = tc_commands("jw-1", {1: {"delay": "80ms"}})
     assert cmds[0][:5] == ["qdisc", "add", "dev", "jw-1", "root"]
     assert cmds[3][-3:] == ["netem", "delay", "80ms"]
-    assert cmds[4][-5:] == ["ether", "src", "02:4a:57:00:00:01", "flowid", "1:10"]
+    assert cmds[4][-5:] == ["handle", "1", "fw", "flowid", "1:10"]
 
 
 def test_node_args_follow_what_the_build_accepts():
-    n = NetNode("client", "jw-0", "02:4a:57:00:00:01", "192.0.2.1")
+    n = NetNode("client", "jw-0", "02:4a:57:00:00:01", "192.0.2.1", mark=1)
     full = frozenset({"-eth-if", "-mac-addr", "-ipv4-addr", "-ipv4-nm"})
     assert n.node_args(full) == [
         "-eth-if=jw-0",

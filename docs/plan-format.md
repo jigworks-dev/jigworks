@@ -186,7 +186,17 @@ order) through native_sim's options (`-eth-if`, `-mac-addr`, `-ipv4-addr`), so t
 need `CONFIG_ETH_NATIVE_TAP` and networking but no addresses of their own (a build with
 `CONFIG_ETH_NATIVE_TAP_RANDOM_MAC` draws its MAC from its seed instead). The host side is
 also `2001:db8::254/64`, the prefix Zephyr's network samples configure for IPv6. Impairments apply
-in each direction (a `delay` of 80ms is 160ms round trip). In a test, `t.network` has
+in each direction (a `delay` of 80ms is 160ms round trip). A node's impairments follow the TAP it sends from, not
+its MAC or address, so they apply whatever the firmware configures.
+
+On `native_sim`, an app that uses Zephyr's POSIX API (`CONFIG_POSIX_API`, as Zephyr's socket
+samples do) needs an embedded C library: picolibc, which comes with the toolchain or the west
+module. Without one, Zephyr falls back to the host's C library, the app's `socket()` calls reach
+the host instead of Zephyr's network stack (failing with errno 93, or blocking the whole
+simulation in a host `accept()`), and the node never answers on the network. Apps that use
+Zephyr's own APIs (`zsock_*`, the net shell) are unaffected.
+
+In a test, `t.network` has
 `address(role)`, `host_address` (`192.0.2.254`), `host_address6` and `run(argv)`, which runs a command on the
 network (`ping`, `nc`, a test server):
 
