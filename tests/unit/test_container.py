@@ -1,0 +1,64 @@
+"""The container engine's command line (decision 0008), against a fake engine."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+
+import pytest
+
+from jigworks.plan.models import ContainerRuntime
+from jigworks.station.container import LABEL, ContainerEngine, RuntimeUnavailable
+from tests.helpers.fake_engine import calls, install
+
+IMAGE = "ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:" + "b" * 64
+
+
+def test_picks_an_engine_on_path():
+    found = {"podman": "/usr/bin/podman"}
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which=found.get)
+    assert (eng.name, eng.cli) == ("podman", "/usr/bin/podman")
+    with pytest.raises(RuntimeUnavailable, match="docker not found"):
+        ContainerEngine(ContainerRuntime(image=IMAGE, engine="docker"), which=found.get)
+
+
+def test_run_mounts_paths_where_they_are_and_names_env_without_values(tmp_path):
+    exe = install(tmp_path / "bin")
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+    work = tmp_path / "work"
+    work.mkdir()
+    argv = eng.run_argv(
+        [sys.executable, "-c", "import os; print(os.getcwd(), os.environ['SECRET_X'])"],
+        cwd=work,
+        env=["SECRET_X"],
+        mounts=[work, work / "."],
+        labels={"attempt": "j_1-1"},
+    )
+    assert "s3cret" not in " ".join(argv)
+    assert argv.count("-v") == 1 and f"{work.resolve()}:{work.resolve()}" in argv
+    assert f"{LABEL}.attempt=j_1-1" in argv and argv[argv.index(IMAGE) - 1] == str(work.resolve())
+    out = subprocess.run(
+        argv, capture_output=True, text=True, env={"SECRET_X": "s3cret", "PATH": "/usr/bin:/bin"}
+    )
+    assert out.stdout.split() == [str(work.resolve()), "s3cret"], out.stderr
+
+
+def test_an_attempt_container_runs_execs_and_is_found_by_label(tmp_path):
+    exe = install(tmp_path / "bin")
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+    eng.start("jw-a1", labels={"owner": "123", "attempt": "a1"}, caps=["NET_ADMIN"])
+    assert eng.labelled(owner="123") == ["jw-a1"] and eng.labelled(owner="999") == []
+    out = subprocess.run(
+        eng.exec_argv("jw-a1", ["echo", "inside"], interactive=False),
+        capture_output=True,
+        text=True,
+    )
+    assert out.stdout.strip() == "inside", out.stderr
+    assert eng.remove("jw-a1") and not eng.remove("jw-a1")
+    assert eng.labelled(owner="123") == []
+    started = next(c for c in calls(exe) if c[:2] == ["run", "-d"])
+    assert started[started.index("--cap-add") : started.index("--cap-add") + 2] == [
+        "--cap-add",
+        "NET_ADMIN",
+    ]
+    assert started[-2:] == [IMAGE, "infinity"]

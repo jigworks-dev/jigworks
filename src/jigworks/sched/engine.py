@@ -235,13 +235,21 @@ class Engine:
         linux_only = sorted(
             f"{j.test_id}:{j.variant}"
             for j in graph.jobs
-            if j.kind == "test" and check.host_cannot_run(j.provider, j.runner)
+            if j.kind == "test" and check.host_cannot_run(j.provider, j.runner, j.runtime)
         )
         if linux_only:
             raise RunError(
-                f"{', '.join(linux_only)}: native_sim and bsim run on a Linux host only, not "
-                f"{check.HOST_PLATFORM}; run them on a Linux coordinator, or leave those "
-                "variants out (--variant)"
+                f"{', '.join(linux_only)}: native_sim and bsim need a Linux runtime, and this "
+                f"host is {check.HOST_PLATFORM}; give them a container runtime (runtime: "
+                "{ image: ... }), run them on a Linux coordinator, or leave those variants out "
+                "(--variant)"
+            )
+        # M4b in progress: the runtime is modelled and checked; jobs don't run in one yet.
+        in_container = sorted(j.key for j in graph.jobs if j.runtime is not None)
+        if in_container:
+            raise RunError(
+                f"{', '.join(in_container)}: container runtimes are not executed yet "
+                "(decision 0008, M4b)"
             )
         if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
             raise RunError(

@@ -85,6 +85,22 @@
           "default": null,
           "title": "Machine"
         },
+        "runtime": {
+          "anyOf": [
+            {
+              "const": "host",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ContainerRuntime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Runtime"
+        },
         "snippets": {
           "items": {
             "type": "string"
@@ -121,6 +137,37 @@
       "title": "Build",
       "type": "object"
     },
+    "ContainerRuntime": {
+      "additionalProperties": false,
+      "description": "A container runtime (decision 0008): the job's processes run in this image, pinned by\ndigest, through Docker or Podman (the first on PATH when ``engine`` isn't set).",
+      "properties": {
+        "engine": {
+          "anyOf": [
+            {
+              "enum": [
+                "docker",
+                "podman"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Engine"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "title": "ContainerRuntime",
+      "type": "object"
+    },
     "Defaults": {
       "additionalProperties": false,
       "properties": {
@@ -142,6 +189,19 @@
           ],
           "default": null,
           "title": "Manifest"
+        },
+        "runtime": {
+          "anyOf": [
+            {
+              "const": "host",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ContainerRuntime"
+            }
+          ],
+          "default": "host",
+          "title": "Runtime"
         },
         "timeout": {
           "anyOf": [
@@ -956,6 +1016,22 @@
           ],
           "default": null,
           "title": "Requires"
+        },
+        "runtime": {
+          "anyOf": [
+            {
+              "const": "host",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ContainerRuntime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Runtime"
         },
         "seed": {
           "anyOf": [

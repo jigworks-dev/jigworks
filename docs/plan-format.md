@@ -21,6 +21,14 @@ YAML 1.2, safe loader. Anchors and aliases are rejected. Unquoted `yes`, `no`, `
 | `defaults` | `toolchain`, `manifest`, `timeout` (default `10m`), `env` |
 | `builds`, `topologies`, `tests`, `gates`, `events` | Below |
 
+`runtime` is where builds and simulated tests run ([decision 0008](decisions/0008-runtimes.md)):
+`host` (the default), or a container image pinned by digest, `{ image:
+ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:..., engine: docker }` (`engine`:
+`docker` or `podman`, default the first on `PATH`). A build or a variant can set its own. A
+`native_sim` or `bsim` test runs in its builds' runtime (`runtime_mismatch` otherwise), and a
+container is a Linux runtime, so it satisfies their Linux-only rule. Not executed yet (M4b):
+a run refuses a job with a container runtime.
+
 `toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
 `sdk_version`, or the run fails. `esp-idf@v6.1` (a release) or `esp-idf@v6.1.1` (a patch) must
 match the ESP-IDF in `$IDF_PATH` (default `~/esp/esp-idf`). `image@sha256:...` is recorded

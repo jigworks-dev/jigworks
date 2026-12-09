@@ -2,6 +2,15 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+### Runtimes (decision 0008, M4b in progress)
+
+* `runtime:` under `defaults`, on a build or a variant: `host`, or a container image pinned by
+  digest (`runtime_unpinned` otherwise) run by Docker or Podman. A `native_sim` or `bsim` test
+  runs in its builds' runtime (`runtime_mismatch`), and a container counts as Linux for them.
+  Checked and compiled into the job graph; runs refuse container jobs until they execute.
+
 ## 0.8.0 (Phase 2b, M2–M4)
 
 ### Report

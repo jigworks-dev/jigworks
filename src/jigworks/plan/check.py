@@ -7,7 +7,7 @@ from collections import defaultdict
 
 from jigworks.plan.compile import CompileError, compile_plan, parse_selection, variant_targets
 from jigworks.plan.loader import LoadedPlan
-from jigworks.plan.models import BUILTIN_EVENTS, Build, Plan, Topology
+from jigworks.plan.models import BUILTIN_EVENTS, Build, ContainerRuntime, Plan, Topology
 from jigworks.plan.selectors import SelectorError, board_name, parse_requires, revision_scheme
 from jigworks.records.gate_rules import RuleError, parse_rule
 from jigworks.station.inventory import Inventory
@@ -21,13 +21,63 @@ LINUX_ONLY_PROVIDERS = {"native_sim", "bsim"}
 HOST_PLATFORM = sys.platform
 
 
-def host_cannot_run(provider: str | None, runner: str | None) -> bool:
-    """Whether this host can't run a ``runner: jigworks`` test on this provider."""
+def host_cannot_run(
+    provider: str | None, runner: str | None, runtime: ContainerRuntime | None = None
+) -> bool:
+    """Whether this host can't run a ``runner: jigworks`` test on this provider: it needs a
+    Linux runtime, which a container always is (decision 0008)."""
     return (
         runner == "jigworks"
         and provider in LINUX_ONLY_PROVIDERS
+        and runtime is None
         and not HOST_PLATFORM.startswith("linux")
     )
+
+
+def _check_runtimes(lp: LoadedPlan, plan: Plan) -> None:
+    """Runtime images are pinned by digest, and a Linux-only simulator runs in its builds'
+    runtime: the binary runs where it was built (its OS and architecture)."""
+    places: list[tuple[ContainerRuntime | str | None, tuple[str | int, ...]]] = [
+        (plan.defaults.runtime, ("defaults", "runtime"))
+    ]
+    places += [(b.runtime, ("builds", i, "runtime")) for i, b in enumerate(plan.builds)]
+    places += [
+        (v.runtime, ("tests", i, "variants", name, "runtime"))
+        for i, t in enumerate(plan.tests)
+        for name, v in t.variants.items()
+    ]
+    for rt, loc in places:
+        if isinstance(rt, ContainerRuntime) and not (rt.digest or "").startswith("sha256:"):
+            lp.diag(
+                "error",
+                "runtime_unpinned",
+                f"runtime image {rt.image!r} is not pinned: name it by digest "
+                "(image:tag@sha256:...), so a run can be replayed",
+                *loc,
+            )
+    for i, t in enumerate(plan.tests):
+        for name, v in t.variants.items():
+            if t.runner != "jigworks" or v.provider not in LINUX_ONLY_PROVIDERS:
+                continue
+            here = plan.variant_runtime(v)
+            for bid in plan.test_builds(t):
+                b = plan.build_by_id(bid)
+                if b is not None and plan.build_runtime(b) != here:
+                    lp.diag(
+                        "error",
+                        "runtime_mismatch",
+                        f"{t.id}:{name}: build {bid!r} runs in "
+                        f"{_runtime_name(plan.build_runtime(b))} but the test in "
+                        f"{_runtime_name(here)}; a {v.provider} binary runs where it was built",
+                        "tests",
+                        i,
+                        "variants",
+                        name,
+                    )
+
+
+def _runtime_name(rt: ContainerRuntime | None) -> str:
+    return f"the container {rt.image}" if rt else "the host"
 
 
 SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
@@ -40,6 +90,7 @@ def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
         return
     _check_references(lp, plan)
     _check_supported(lp, plan)
+    _check_runtimes(lp, plan)
     _check_topologies(lp, plan)
     _check_selectors(lp, plan)
     _check_events(lp, plan)
@@ -223,12 +274,13 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
             )
         for vname, v in t.variants.items():
             loc = ("tests", i, "variants", vname)
-            if host_cannot_run(v.provider, t.runner):
+            if host_cannot_run(v.provider, t.runner, plan.variant_runtime(v)):
                 lp.diag(
                     "warning",
                     "linux_only",
-                    f"{t.id}:{vname}: {v.provider} runs on a Linux host only; this one "
-                    f"({HOST_PLATFORM}) can't run it (a Linux coordinator can)",
+                    f"{t.id}:{vname}: {v.provider} needs a Linux runtime; this host "
+                    f"({HOST_PLATFORM}) can't run it on the host (a container runtime or a "
+                    "Linux coordinator can)",
                     *loc,
                 )
             if v.provider not in SUPPORTED_PROVIDERS:

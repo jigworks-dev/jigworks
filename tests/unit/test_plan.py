@@ -325,3 +325,68 @@ def test_check_test_measurement_gates(tmp_path):
         )
     )
     assert not lp.ok
+
+
+RUNTIME_PLAN = """\
+schema_version: "1"
+name: demo
+defaults:
+  runtime: {defaults}
+builds:
+  - id: sim
+    targets: [native_sim, qemu_cortex_m3]
+    command: "true"
+    {build_runtime}
+tests:
+  - id: pair
+    build: sim
+    entry: tests/pair.py:test
+    variants:
+      sim: {{ provider: native_sim{variant_runtime} }}
+      emu: {{ provider: qemu, target: qemu_cortex_m3 }}
+"""
+PINNED = "ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:" + "a" * 64
+
+
+def _runtime_plan(tmp_path, defaults="host", build_runtime="", variant_runtime=""):
+    return load_plan(
+        write_plan(
+            tmp_path,
+            RUNTIME_PLAN.format(
+                defaults=defaults, build_runtime=build_runtime, variant_runtime=variant_runtime
+            ),
+        )
+    )
+
+
+def test_runtime_defaults_and_overrides(tmp_path):
+    """Decision 0008: a job runs in its build's or variant's runtime, else the default's."""
+    lp = _runtime_plan(tmp_path, defaults=f"{{ image: {PINNED!r} }}")
+    check_plan(lp)
+    assert "runtime_unpinned" not in codes(lp) and "runtime_mismatch" not in codes(lp)
+    assert lp.plan is not None
+    graph = compile_plan(lp.plan, "manual", None, Filters())
+    images = {j.key: j.runtime.image if j.runtime else None for j in graph.jobs}
+    assert set(images.values()) == {PINNED}, images
+
+
+def test_runtime_images_are_pinned(tmp_path):
+    lp = _runtime_plan(tmp_path, defaults="{ image: ghcr.io/embeddedcontainers/zephyr:posix }")
+    check_plan(lp)
+    assert "runtime_unpinned" in codes(lp)
+
+
+def test_a_simulator_runs_in_its_builds_runtime(tmp_path):
+    """A native_sim binary runs where it was built; a qemu test may run elsewhere (QEMU runs a
+    firmware image, not a host binary)."""
+    lp = _runtime_plan(tmp_path, build_runtime=f"runtime: {{ image: {PINNED!r} }}")
+    check_plan(lp)
+    mismatched = [d for d in lp.diagnostics if d.code == "runtime_mismatch"]
+    assert len(mismatched) == 1 and "pair:sim" in str(mismatched[0]), mismatched
+    lp = _runtime_plan(
+        tmp_path,
+        build_runtime=f"runtime: {{ image: {PINNED!r} }}",
+        variant_runtime=f", runtime: {{ image: {PINNED!r} }}",
+    )
+    check_plan(lp)
+    assert "runtime_mismatch" not in codes(lp)

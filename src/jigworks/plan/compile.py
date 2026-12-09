@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from jigworks.plan.models import PROVIDER_KIND, Plan, Test, Variant, VariantKind
+from jigworks.plan.models import PROVIDER_KIND, ContainerRuntime, Plan, Test, Variant, VariantKind
 from jigworks.plan.selectors import parse_requires, target_matches
 from jigworks.station.inventory import Inventory
 from jigworks.util.timefmt import parse_duration
@@ -41,6 +41,7 @@ class Job(BaseModel):
     needs: list[str] = Field(default_factory=list)  # subset of depends_on that came from `needs`
     timeout_s: float
     retries: int = 0
+    runtime: ContainerRuntime | None = None  # None: the host (decision 0008)
 
 
 class JobGraph(BaseModel):
@@ -204,7 +205,12 @@ def compile_plan(
         for target in _narrow(b.targets, event_targets):
             key = job_key("build", b.id, target)
             jobs[key] = Job(
-                key=key, kind="build", build_id=b.id, target=target, timeout_s=default_timeout
+                key=key,
+                kind="build",
+                build_id=b.id,
+                target=target,
+                timeout_s=default_timeout,
+                runtime=plan.build_runtime(b),
             )
 
     selection = {} if filters.builds_only else parse_selection(plan, ev.run)
@@ -259,6 +265,7 @@ def compile_plan(
                     depends_on=deps,
                     timeout_s=timeout,
                     retries=test.retries,
+                    runtime=plan.variant_runtime(variant),
                 )
                 tests_jobs.setdefault(test_id, []).append(key)
 

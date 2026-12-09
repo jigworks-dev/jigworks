@@ -60,11 +60,28 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=False)
 
 
+class ContainerRuntime(StrictModel):
+    """A container runtime (decision 0008): the job's processes run in this image, pinned by
+    digest, through Docker or Podman (the first on PATH when ``engine`` isn't set)."""
+
+    image: str
+    engine: Literal["docker", "podman"] | None = None
+
+    @property
+    def digest(self) -> str | None:
+        return self.image.partition("@")[2] or None
+
+
+# Where a job's processes run: on the host (the default) or in a container.
+RuntimeSpec = Literal["host"] | ContainerRuntime
+
+
 class Defaults(StrictModel):
     toolchain: str | None = None
     manifest: str | None = None
     timeout: Duration = "10m"
     env: dict[str, str] = Field(default_factory=dict)
+    runtime: RuntimeSpec = "host"
 
 
 class Build(StrictModel):
@@ -81,6 +98,7 @@ class Build(StrictModel):
     kas: str | None = None
     machine: str | None = None
     image: str | None = None
+    runtime: RuntimeSpec | None = None  # default: defaults.runtime
 
     @model_validator(mode="after")
     def _targets_required(self) -> Build:
@@ -185,6 +203,7 @@ class Variant(StrictModel):
     machine: str | None = None
     # Overrides the topology medium's impairments (e.g. a lossy nightly variant).
     impairments: list[Impairment] | None = None
+    runtime: RuntimeSpec | None = None  # default: defaults.runtime
 
     @property
     def kind(self) -> VariantKind:
@@ -292,6 +311,16 @@ class Plan(StrictModel):
                     raise ValueError(f"duplicate {kind} id {item.id!r}")
                 seen.add(item.id)
         return self
+
+    def build_runtime(self, build: Build) -> ContainerRuntime | None:
+        """The build's container runtime, or None for the host."""
+        rt = build.runtime if build.runtime is not None else self.defaults.runtime
+        return rt if isinstance(rt, ContainerRuntime) else None
+
+    def variant_runtime(self, variant: Variant) -> ContainerRuntime | None:
+        """The variant's container runtime, or None for the host."""
+        rt = variant.runtime if variant.runtime is not None else self.defaults.runtime
+        return rt if isinstance(rt, ContainerRuntime) else None
 
     def build_by_id(self, build_id: str) -> Build | None:
         return next((b for b in self.builds if b.id == build_id), None)

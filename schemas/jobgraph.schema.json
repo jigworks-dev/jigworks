@@ -1,5 +1,36 @@
 {
   "$defs": {
+    "ContainerRuntime": {
+      "additionalProperties": false,
+      "description": "A container runtime (decision 0008): the job's processes run in this image, pinned by\ndigest, through Docker or Podman (the first on PATH when ``engine`` isn't set).",
+      "properties": {
+        "engine": {
+          "anyOf": [
+            {
+              "enum": [
+                "docker",
+                "podman"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Engine"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "title": "ContainerRuntime",
+      "type": "object"
+    },
     "Job": {
       "properties": {
         "build_id": {
@@ -72,6 +103,17 @@
           ],
           "default": null,
           "title": "Runner"
+        },
+        "runtime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContainerRuntime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "target": {
           "anyOf": [

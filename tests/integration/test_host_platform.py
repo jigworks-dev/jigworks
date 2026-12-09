@@ -65,9 +65,31 @@ def test_linux_only_simulators_are_refused_elsewhere(tmp_path, home, monkeypatch
         return
     # only the test Jigworks runs on native_sim itself; a command is the plan's own business
     assert [d.severity for d in warned] == ["warning"] and "pair:sim" in str(warned[0])
-    with pytest.raises(RunError, match=r"pair:sim: native_sim and bsim run on a Linux host"):
+    with pytest.raises(RunError, match=r"pair:sim: native_sim and bsim need a Linux runtime"):
         engine.prepare(RunRequest(plan_root=root))
     engine.prepare(RunRequest(plan_root=root, filters=Filters(tests=["unit"])))
+
+
+IMAGE = "ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:" + "0" * 64
+
+
+def test_a_container_runtime_satisfies_linux_only_simulators(tmp_path, home, monkeypatch):
+    """Decision 0008: a container is a Linux runtime, so check doesn't warn on a Mac. Runs are
+    refused until M4b executes containers."""
+    monkeypatch.setattr(check, "HOST_PLATFORM", "darwin")
+    root = _sim_project(tmp_path / "proj")
+    plan = root / "jigworks.yaml"
+    plan.write_text(
+        plan.read_text().replace(
+            "name: demo\n", f"name: demo\ndefaults:\n  runtime: {{ image: {IMAGE!r} }}\n"
+        )
+    )
+    lp = load_plan(root)
+    check_plan(lp)
+    assert not [d for d in lp.diagnostics if d.severity == "error"], lp.diagnostics
+    assert not [d for d in lp.diagnostics if d.code == "linux_only"]
+    with pytest.raises(RunError, match="container runtimes are not executed yet"):
+        Engine(home).prepare(RunRequest(plan_root=root))
 
 
 # A QEMU the attempt's ledger has to end: it survives its console closing (EOF) and the hangup

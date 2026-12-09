@@ -1,0 +1,108 @@
+"""A fake ``docker``: runs what a container would run on the host itself, so tests of
+container runtimes need no engine. ``run``/``exec`` honour ``-w`` and ``-e NAME`` (the value
+from the client's environment, as the real engine takes it); ``run -d ... sleep infinity``
+starts a "container" (a sleeping process) that ``rm -f`` kills and ``ps --filter label=``
+lists. Every call is appended to ``calls.jsonl`` beside the script."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+SCRIPT = r"""#!{py}
+import json, os, signal, subprocess, sys
+from pathlib import Path
+STATE = Path({state!r})
+STATE.mkdir(parents=True, exist_ok=True)
+args = sys.argv[1:]
+with (STATE / "calls.jsonl").open("a") as f:
+    f.write(json.dumps(args) + "\n")
+cmd, rest = args[0], args[1:]
+
+def parse(rest, takes_image):
+    opts = {{"labels": {{}}, "env": [], "cwd": None, "name": None, "detach": False}}
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--rm", "-i", "--init"):
+            pass
+        elif a == "-d":
+            opts["detach"] = True
+        elif a in ("-v", "--cap-add", "--device", "--user", "--entrypoint", "--name", "--label",
+                   "-e", "-w"):
+            v = rest[i + 1]
+            i += 1
+            if a == "--name": opts["name"] = v
+            elif a == "--label": k, _, val = v.partition("="); opts["labels"][k] = val
+            elif a == "-e": opts["env"].append(v)
+            elif a == "-w": opts["cwd"] = v
+            elif a == "--entrypoint": opts["entrypoint"] = v
+        else:
+            break
+        i += 1
+    return opts, rest[i:]
+
+def child_env(opts):
+    env = dict(os.environ)
+    for e in opts["env"]:
+        if "=" in e:
+            k, _, v = e.partition("="); env[k] = v
+    return env
+
+if cmd == "run":
+    opts, tail = parse(rest, True)
+    image, argv = tail[0], tail[1:]
+    if opts.get("entrypoint"):
+        argv = [opts["entrypoint"], *argv]
+    if opts["detach"]:
+        p = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        (STATE / f"{{opts['name']}}.json").write_text(
+            json.dumps({{"pid": p.pid, "labels": opts["labels"], "image": image}}))
+        print(opts["name"])
+        sys.exit(0)
+    if opts["cwd"]:
+        os.chdir(opts["cwd"])
+    os.execvpe(argv[0], argv, child_env(opts))
+elif cmd == "exec":
+    opts, tail = parse(rest, False)
+    name, argv = tail[0], tail[1:]
+    if not (STATE / f"{{name}}.json").exists():
+        print(f"Error: No such container: {{name}}", file=sys.stderr); sys.exit(1)
+    if opts["cwd"]:
+        os.chdir(opts["cwd"])
+    os.execvpe(argv[0], argv, child_env(opts))
+elif cmd == "rm":
+    name = rest[-1]
+    f = STATE / f"{{name}}.json"
+    if not f.exists():
+        print(f"Error: No such container: {{name}}", file=sys.stderr); sys.exit(1)
+    try:
+        os.killpg(json.loads(f.read_text())["pid"], signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    f.unlink()
+elif cmd == "ps":
+    want = dict(a.removeprefix("label=").split("=", 1) for a in rest if a.startswith("label="))
+    for f in sorted(STATE.glob("*.json")):
+        labels = json.loads(f.read_text())["labels"]
+        if all(labels.get(k) == v for k, v in want.items()):
+            print(f.stem)
+else:
+    print(f"fake engine: {{cmd}} not supported", file=sys.stderr); sys.exit(2)
+"""
+
+
+def install(bin_dir: Path, name: str = "docker") -> Path:
+    """Write the fake engine as ``bin_dir/name``; its state (and call log) is beside it."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    exe = bin_dir / name
+    exe.write_text(SCRIPT.format(py=sys.executable, state=str(bin_dir / f"{name}-state")))
+    exe.chmod(0o755)
+    return exe
+
+
+def calls(exe: Path) -> list[list[str]]:
+    log = exe.parent / f"{exe.name}-state" / "calls.jsonl"
+    return [json.loads(ln) for ln in log.read_text().splitlines()] if log.exists() else []
