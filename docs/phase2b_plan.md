@@ -89,14 +89,24 @@ build tool's summary instead of the compiler's error. Both fixed.
   (criterion 3 of Phase 2a), and the report's per-test history and station timeline (the Allure
   candidates from decision 0006) if they fit.
 
-**Status (Dec 9, 2026): the coordinator has moved; the fork PR and the nightly's first runs are
-open.** The Linux host is a Lenovo laptop (i7-1165G7, 8 threads, 32 GB, 240 GB NVMe, Ubuntu
+**Status (Dec 9, 2026): the coordinator has moved and the fork PR passed; the nightly's first
+runs are open.** The Linux host is a Lenovo laptop (i7-1165G7, 8 threads, 32 GB, 240 GB NVMe, Ubuntu
 26.04) on the bench network and the tailnet: below D29's 300 GB, enough for now, revisit for
 Yocto in M5. It runs jigworks 0.7.0 from PyPI as a systemd user service (lingering on) with a
 Zephyr 4.2 workspace, Zephyr SDK 0.17.2 and ESP-IDF v6.1.1, and polls `jigworks-demo-fw` and
 `jigworks-demo-esp-idf` every 5 minutes. The Pi 4's agent registers with it instead of the Mac.
 Both demo repos have a `nightly` event at 2:00 (every test). The first manual runs passed:
 the Zephyr demo on an nRF52840 DK, and the ESP-IDF smoke and Unity tests on the two C3s.
+
+Phase 2a's criterion 3, live
+([jigworks-demo-fw#2](https://github.com/jigworks-dev/jigworks-demo-fw/pull/2)): a second
+account with read access opened a PR from its fork. The coordinator marked it untrusted,
+skipped both jobs (nothing built, no lease), set the commit status to pending with the approve
+command and posted the PR comment. A maintainer's `/jigworks approve 46787c151d` was picked up
+within a minute; the build and the hardware test ran and the statuses went green. The fork then
+pushed a second commit and approved it itself: the new commit waited for approval again, and
+the author's own approval was ignored (no write access). The Pi agent runs as a systemd user
+service; the Pi's old rehearsal daemon is disabled.
 
 ### M3 · Topologies, native_sim and IP fixtures (3 weeks)
 
