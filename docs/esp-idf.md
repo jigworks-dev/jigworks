@@ -98,7 +98,7 @@ def flash(t):
 
 @phase
 def checksum(t):
-    unity.run(t, "[checksum]", timeout="30s")   # "*" for all, '"name"' for one
+    unity.run(t, "[checksum]", timeout="30s")  # "*" for all, '"name"' for one
 
 
 test = test("unit", phases=[flash, checksum])
