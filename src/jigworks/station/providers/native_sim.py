@@ -2,8 +2,9 @@
 
 A node behaves like the QEMU provider's: ``flash(image)`` picks the build's ``zephyr.exe``,
 ``power.on()`` starts it in its own process group with its UART on a PTY
-(``-uart_stdinout``), and ``console`` reads and writes that PTY. Every node gets the
-attempt's seed (``-seed``, when the app has the entropy driver that takes it), so a run with the same images and seed replays the same way when
+(``-uart_stdinout``), and ``console`` reads and writes that PTY. Node ``i`` (in role
+order) gets the attempt's seed plus ``i`` (``-seed``, when the app has the entropy driver that
+takes it): distinct per node, and the same again when the attempt is rerun with its seed, so a run with the same images and seed replays the same way when
 nothing outside the simulation (host networking) is involved.
 
 The lifecycle (spec: Simulated topology lifecycle): a working directory per attempt; nodes
@@ -152,8 +153,11 @@ def open_native_sim(
             raise
     instances: dict[str, NativeSimInstance] = {}
     nodes: dict[str, Node] = {}
-    for role in roles:
-        inst = NativeSimInstance(role, target, workdir / role, actions, seed)
+    for i, role in enumerate(roles):
+        # Each node its own seed: nodes drawing the same "random" values (a random MAC, with
+        # CONFIG_ETH_NATIVE_TAP_RANDOM_MAC) would collide on the network.
+        node_seed = None if seed is None else seed + i
+        inst = NativeSimInstance(role, target, workdir / role, actions, node_seed)
         log = attachments / f"console-{role}.log" if attachments else None
         console = NativeSimConsole(inst, log, actions)
         console.open()

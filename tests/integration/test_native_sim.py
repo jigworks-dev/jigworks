@@ -50,12 +50,12 @@ from jigworks import phase, test
 
 @phase(kind="setup")
 def start(t):
-    for role in ("client", "server"):
+    for i, role in enumerate(("client", "server")):
         node = t.node(role)
         node.flash(node.image)
         node.power.on()
         node.console.expect(r"\\*\\*\\* Booting Zephyr", timeout="5s")
-        node.console.expect(rf"{role} ready seed={t.seed}", timeout="5s")
+        node.console.expect(rf"{role} ready seed={t.seed + i}", timeout="5s")
 
 
 @phase

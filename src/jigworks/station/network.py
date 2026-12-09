@@ -36,6 +36,7 @@ APPARMOR_PROFILE = Path("/etc/apparmor.d/jigworks-netns")
 SUBNET = "192.0.2"
 PREFIX = 24
 HOST_ADDRESS = f"{SUBNET}.254"
+HOST_ADDRESS6 = "2001:db8::254"  # the prefix Zephyr's samples configure (2001:db8::1, ::2...)
 BRIDGE = "jw0"
 READY_TIMEOUT_S = 10.0
 
@@ -164,6 +165,7 @@ class SimNetwork:
         """The bridge, a TAP per role, and the impairments."""
         self.run(["ip", "link", "add", BRIDGE, "type", "bridge", "forward_delay", "0"])
         self.run(["ip", "addr", "add", f"{HOST_ADDRESS}/{PREFIX}", "dev", BRIDGE])
+        self.run(["ip", "-6", "addr", "add", f"{HOST_ADDRESS6}/64", "dev", BRIDGE, "nodad"])
         self.run(["ip", "link", "set", BRIDGE, "up"])
         for i, role in enumerate(roles):
             n = NetNode(role, f"jw-{i}", f"02:4a:57:00:00:{i + 1:02x}", f"{SUBNET}.{i + 1}")
@@ -201,8 +203,13 @@ class TestNetwork:
 
     @property
     def host_address(self) -> str:
-        """The address commands run with :meth:`run` have on the network."""
+        """The IPv4 address commands run with :meth:`run` have on the network."""
         return self._net.host_address
+
+    @property
+    def host_address6(self) -> str:
+        """Their IPv6 address (``2001:db8::254``)."""
+        return HOST_ADDRESS6
 
     def run(self, argv: list[str], timeout: float = 30) -> subprocess.CompletedProcess[str]:
         """Run a command on the network (``ping``, ``nc``...); returns its result, unchecked."""

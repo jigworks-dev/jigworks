@@ -171,8 +171,10 @@ an `ip`/`ethernet` medium, on `native_sim`. `jigworks check` rejects what doesn'
 
 Each node of a `native_sim` test is its build's `zephyr.exe`, started when the test powers it
 on (`t.node(role).power.on()`, after `flash(t.node(role).image)`), with its UART on the node's
-console (`-uart_stdinout`) and logged as `console-<role>.log`. Every node gets the attempt's
-seed (`-seed`, when the app has native_sim's entropy driver), recorded as the record's `seed`;
+console (`-uart_stdinout`) and logged as `console-<role>.log`. Node `i` (in role order) gets
+the attempt's seed plus `i` (`-seed`, when the app has native_sim's entropy driver), so nodes
+draw different random values (a random MAC, for one) and the same ones on a rerun; the
+attempt's seed is the record's `seed`;
 a variant's `seed` fixes it, and `jigworks repro` reruns with the original one. A test's nodes
 take one `host` worker slot each (up to the pool's size). Teardown stops every node and checks
 none is left: a node that outlives it is `sim_cleanup_failed` and the attempt `broken`.
@@ -181,9 +183,11 @@ With an `ip` or `ethernet` medium, each attempt gets a network of its own (Linux
 [operating.md](operating.md#simulated-networks)): a bridge and a TAP per node. Jigworks gives
 each node its TAP, a MAC and an IPv4 address in `192.0.2.0/24` (`.1`, `.2`, ... in role
 order) through native_sim's options (`-eth-if`, `-mac-addr`, `-ipv4-addr`), so the builds
-need `CONFIG_ETH_NATIVE_TAP` and networking but no addresses of their own. Impairments apply
+need `CONFIG_ETH_NATIVE_TAP` and networking but no addresses of their own (a build with
+`CONFIG_ETH_NATIVE_TAP_RANDOM_MAC` draws its MAC from its seed instead). The host side is
+also `2001:db8::254/64`, the prefix Zephyr's network samples configure for IPv6. Impairments apply
 in each direction (a `delay` of 80ms is 160ms round trip). In a test, `t.network` has
-`address(role)`, `host_address` (`192.0.2.254`) and `run(argv)`, which runs a command on the
+`address(role)`, `host_address` (`192.0.2.254`), `host_address6` and `run(argv)`, which runs a command on the
 network (`ping`, `nc`, a test server):
 
 ```python
