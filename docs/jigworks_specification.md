@@ -4,7 +4,7 @@ Dec 1, 2026 · @Jonathan Beri
 
 ## Summary
 
-**Jigworks** is an open-source, purpose-built CI/CD system for embedded software, starting with Zephyr RTOS and embedded Linux built with Yocto. It is built from first principles as one small, consistent system that takes the best ideas from three established projects without depending on any of them:
+**Jigworks** is an open-source, purpose-built CI/CD system for embedded software, starting with Zephyr RTOS, ESP-IDF ([decision 0007](decisions/0007-esp-idf.md)) and embedded Linux built with Yocto. It is built from first principles as one small, consistent system that takes the best ideas from three established projects without depending on any of them:
 
 - **Jumpstarter** for how hardware is reached, shared and leased.
 - **OpenHTF** for how a hardware test is structured, measured and recorded.
@@ -1020,11 +1020,11 @@ Jigworks grows one thin slice at a time. Each phase starts only when the previou
 | --- | --- | --- |
 | 1 · POC | All five POC success criteria pass on the reference bench | \~7 person-weeks |
 | 2a · Team-ready | Phase 2a's criteria pass on the reference bench: a clean-environment install rehearsal and a 100-run soak across bench agents stand in for outside teams ([decision 0005](decisions/0005-phase2a-gate-without-outside-teams.md)) | \~4 person-months |
-| 2b · Linux and simulation | One Yocto project and one multi-node BLE or IP test suite run in CI on QEMU/bsim and real boards | \~4–5 person-months |
+| 2b · ESP-IDF, Linux and simulation | One ESP-IDF project, one Yocto project and one multi-node BLE or IP test suite run in CI on QEMU/bsim and real boards ([plan](phase2b_plan.md)) | \~4–5 person-months |
 | 3 · Multi-lab service | Two or more labs on one coordinator; untrusted PRs gated in production | \~6–9 person-months |
 | 4 · Ecosystem | Ongoing; driven by contributors and adopters | Ongoing |
 
-**Phase 2a** is everything outside teams need to adopt Jigworks on their own Zephyr labs: the remote station agent, `gpio` and `meter` drivers (so power and timing gates work on hardware), `repro`, `drain` and interactive leases, the pytest runner, webhooks, schedules and the API, forge and chat adapters, trust levels and approval, driver guardrails, and the MCP server. **Phase 2b** broadens what can be tested: Yocto through kas, storage and shell drivers, the test kit on `native_sim`, BabbleSim, multi-node topologies and simulated network fixtures. 2b may start in parallel once 2a's remote agent is stable, but the 2a gate doesn't wait on it. **Phase 3** adds, besides multi-lab coordination: the PostgreSQL backend, auth and roles, test sandboxing, IP mixed topologies, Renode and physical network fixtures.
+**Phase 2a** is everything outside teams need to adopt Jigworks on their own Zephyr labs: the remote station agent, `gpio` and `meter` drivers (so power and timing gates work on hardware), `repro`, `drain` and interactive leases, the pytest runner, webhooks, schedules and the API, forge and chat adapters, trust levels and approval, driver guardrails, and the MCP server. **Phase 2b** broadens what can be tested: ESP-IDF projects first (decision 0007), then Yocto through kas, storage and shell drivers, the test kit on `native_sim`, BabbleSim, multi-node topologies and simulated network fixtures. 2b may start in parallel once 2a's remote agent is stable, but the 2a gate doesn't wait on it. **Phase 3** adds, besides multi-lab coordination: the PostgreSQL backend, auth and roles, test sandboxing, IP mixed topologies, Renode and physical network fixtures.
 
 ### Public labs
 

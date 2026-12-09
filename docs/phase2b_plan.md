@@ -1,0 +1,161 @@
+# Jigworks: Phase 2b plan (ESP-IDF, Linux and simulation)
+
+**Status: sketch (Dec 2026).** Scope, decisions and milestone order, to agree before M1 starts.
+Each milestone gets its detail when it starts, as in the [Phase 2a plan](phase2a_plan.md).
+
+Companion to the [specification](jigworks_specification.md) and the
+[Phase 2a review](decisions/0006-phase2a-review.md), whose borrow candidates and open items feed
+this plan. [Decision 0007](decisions/0007-esp-idf.md) adds ESP-IDF to the project's scope, ahead
+of Yocto.
+
+**The claim to prove:** the model Phase 1 and 2a built for Zephyr (plans, stations, records,
+gates) holds for a second MCU framework, for embedded Linux, and for tests spanning several
+nodes, simulated and real, without a second vocabulary.
+
+**Exit gate (spec, plus ESP-IDF):** one ESP-IDF project, one Yocto project and one multi-node
+BLE or IP test suite run in CI, each in simulation or emulation where one exists and on real
+boards. Like Phase 2a's (decision 0005), the gate is checked on the reference bench and in CI.
+
+---
+
+## 1. Success criteria
+
+| # | Criterion | How it's checked |
+| --- | --- | --- |
+| 1 | An ESP-IDF project builds, is size-gated and passes a hardware test on ESP32-C3, through a bench agent | The ESP-IDF example in CI (build, sizes) and on the bench; a 20-run soak |
+| 2 | A Yocto image (kas) passes ptest and oeqa on QEMU and on a real board written through an SD mux | The Yocto example on the Linux host and the bench |
+| 3 | A two-node BLE test passes on BabbleSim and on two nRF52840 DKs; a two-node IP test passes on native_sim with impairments | The multi-node examples in CI (simulated) and on the bench |
+| 4 | A simulated run replays: same artifacts and seed give the same record (outcomes, measurements, console) | CI: run twice, compare |
+| 5 | Simulation teardown always cleans up: no FIFO, shared memory, TAP device, namespace or process left after pass, fail, timeout or kill | CI: 100 runs mixing those endings, then a scan of the host |
+| 6 | Linux lab failures are `broken` with a station diagnosis, never `failed`: image write, bootloader timeout, kernel panic, login timeout, SSH unreachable | Fakes for each; bench drills (pull the SD mux mid-write, power mid-boot) |
+| 7 | Lease reuse: consecutive jobs on one Linux station skip reprovisioning when allowed, and the station still ends in teardown | Integration tests; provisioning count on the bench |
+| 8 | Nothing regresses for Zephyr: the Phase 2a soak (criterion G) still passes, and v1 plan, inventory and record fixtures still load | The soak at the gate; the compatibility fixtures in CI |
+
+---
+
+## 2. Decisions to make (proposed defaults)
+
+Numbered on from Phase 2a's D12–D23.
+
+| # | Question | Proposed default | Needed by |
+| --- | --- | --- | --- |
+| D24 | The build-system seam | A small `BuildSystem` protocol: command, artifact layout, provenance, toolchain check, size measurements, flash layout. `zephyr` moves behind it unchanged; `esp-idf` and `yocto` implement it; `command:` stays the escape hatch. Designed in M1 with Yocto's needs written down (multi-file images, layer provenance, builds of hours), so ESP-IDF doesn't fix a two-MCU shape. | M1 |
+| D25 | ESP-IDF targets vs stations | An ESP-IDF build's `targets` are chips (`esp32c3`, `IDF_TARGET`). Stations already carry the chip in the esptool flash settings; devices gain a `chip` label (filled in by `init`), and an ESP-IDF job matches a device by chip and the variant's `requires`. Zephyr matching is unchanged. | M1 |
+| D26 | ESP-IDF version pin | `toolchain: "esp-idf@v5.x.y"`, checked against the ESP-IDF in `$IDF_PATH` before building (as `zephyr-sdk@` is today) and recorded in provenance with the project's `dependencies.lock` (component manager). | M1 |
+| D27 | Flashing ESP-IDF images | From the `flasher_args.json` the build writes: several images at their offsets with the chip's flash settings. The esptool driver learns multi-image layouts; the bench host never needs ESP-IDF installed (the agent receives the images by hash). | M1 |
+| D28 | ESP-IDF tests | The test kit and the pytest runner as they are, plus a small Unity helper (start the test menu, run cases, turn Unity output into checks), so ESP-IDF's Unity test apps run without pytest-embedded. pytest-embedded itself isn't loaded (its `dut` fixture collides with ours); a test written for it needs porting, and the docs say how. | M1 |
+| D29 | A Linux host for builds and simulation | One x86_64 Linux machine (≥ 8 cores, 32 GB, ≥ 300 GB disk) becomes the reference coordinator, as a systemd service with a nightly schedule. Yocto, BabbleSim and native_sim need Linux; this also closes Phase 2a's "coordinator as a service" item. The Mac stays a development machine. | M2 |
+| D30 | Simulated networks without root | Each topology runs in its own user and network namespace (`unshare`), where Jigworks can create TAP devices, a bridge and `tc netem` rules unprivileged; teardown is the namespace going away. Hosts without unprivileged user namespaces get a documented error. | M3 |
+| D31 | BabbleSim | Zephyr's `nrf52_bsim` and the BabbleSim components from the west manifest, built on the Linux host. Worker slots per provider (CPU, memory) as the spec describes; all nodes of a medium on one worker. | M4 |
+| D32 | Yocto board and SD mux | A Raspberry Pi 4 as the Linux DUT (well supported by `meta-raspberrypi`) and an SDWire (USB SD mux, `sd-mux-ctrl`) as the `storage` driver's first hardware. The bench Pi stays the bench host. | M6 |
+| D33 | Lease reuse | `share_lease: true` on a test lets the scheduler keep a Linux station leased across consecutive jobs of one run that need the same image; the known-good image and teardown run when the run's last such job ends or on any failure. Not offered for MCU stations (flashing takes seconds). | M6 |
+
+---
+
+## 3. Milestones
+
+About 20 weeks for one engineer: the spec's 4–5 person-months for Linux and simulation, plus
+ESP-IDF. Order: what needs no new hardware first, then what needs the Linux host, then what
+needs the Linux board and SD mux.
+
+### M1 · Build-system seam and ESP-IDF (3 weeks)
+
+- D24's protocol, with Zephyr moved behind it and no change to its plans, records or behavior.
+- `system: esp-idf`: `idf.py build` per chip; artifacts (bootloader, partition table, app,
+  `flasher_args.json`, ELF, map); provenance (ESP-IDF version and commit, `sdkconfig`,
+  `dependencies.lock`); ROM and RAM from `idf.py size`, so size gates work unchanged.
+- Multi-image flashing in the esptool driver (D27); chip matching (D25).
+- `jigworks init` for an ESP-IDF project; an example (`examples/esp-idf-demo`) with a smoke
+  test and a Unity test app (D28).
+- Bench: the example on the Pi's ESP32-C3s through the agent; a 20-run soak (criterion 1),
+  which also covers Phase 2a's "ESP32 stations in a soak".
+
+**Release 0.7.0** after M1: ESP-IDF support is useful before the rest of the phase.
+
+### M2 · The Linux host (1 week)
+
+- D29: the coordinator on the Linux host as a systemd service, the bench agents re-pointed at
+  it, a nightly schedule running the examples' hardware tests.
+- Phase 2a carry-overs that need only this: a live fork PR from a second GitHub account
+  (criterion 3 of Phase 2a), and the report's per-test history and station timeline (the Allure
+  candidates from decision 0006) if they fit.
+
+### M3 · Topologies, native_sim and IP fixtures (3 weeks)
+
+- `topologies:` in the plan (the spec's syntax), roles in tests, the implicit one-node `dut`
+  topology so every existing plan keeps working.
+- The test kit on `native_sim` (today Twister only), worker slots, the simulated lifecycle
+  (allocate, media first, nodes, health, phases, teardown with verified cleanup).
+- `ip` fixtures in a namespace (D30): TAP, bridge, `netem` impairments, helper services; a
+  variant overriding `impairments`.
+- Example: a two-node IP test (a client and a server on native_sim), clean and lossy variants.
+
+### M4 · BabbleSim and multi-node BLE (3 weeks)
+
+- The `bsim` provider (D31): PHY first, nodes, seed and simulated length recorded, FIFO
+  cleanup verified (criterion 5).
+- Multi-node `requires` on the lab provider: one station per role, leased together or not at
+  all.
+- Example: BLE connect and throughput between a central and a peripheral, on bsim and on the two
+  nRF52840 DKs (criterion 3); replay from the seed (criterion 4).
+- Measurement series (the OpenHTF candidate from decision 0006), if throughput or RSSI over
+  time needs it.
+
+### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
+
+- `system: yocto` through kas on the Linux host: image artifacts (`.wic`, manifest, SBOM),
+  layer revisions and the kas lock in provenance, sstate and download caches shared between
+  runs.
+- The `qemu` provider for Yocto `qemu*` machines; boot verification (bootloader, kernel, login
+  or systemd target, each with a timeout).
+- `ptest` and `oeqa` (`testimage`) runners, their results as cases in the test record.
+- Example: a small image with a few ptest packages, passing on `qemuarm64` (criterion 2, QEMU
+  half).
+
+### M6 · Linux stations (3 weeks)
+
+- `storage` driver (SDWire) and `shell` driver (SSH: commands, file transfer); a boot
+  strategy state machine (off → bootloader → shell) checked by the canary.
+- Diagnosers: `image_write_failed`, `bootloader_timeout`, `kernel_panic`, `login_timeout`,
+  `ssh_unreachable`, all station kind (criterion 6).
+- Known-good image on teardown; lease reuse (D33, criterion 7).
+- Bench: the Yocto example on the Pi 4 DUT (criterion 2, hardware half); drills.
+
+### M7 · Gate (2 weeks)
+
+- Each criterion run and recorded; the Zephyr soak again (criterion 8).
+- Docs for each new piece on the site: ESP-IDF guide, topologies, simulation, Yocto and Linux
+  stations.
+- The gate review with the inspiration review for Phase 3.
+
+---
+
+## 4. Dependencies and parallel work
+
+- M1 needs nothing new: the Mac builds ESP-IDF, and the bench already has ESP32-C3s.
+- M2 needs the Linux host; M3–M6 need M2.
+- M3 before M4: topologies and the simulated lifecycle come first, BabbleSim builds on them.
+- M5 needs only the Linux host; M6 needs the Pi 4 DUT and the SDWire. M5 can run alongside
+  M3–M4 if hardware is late.
+
+## 5. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| The build-system seam is shaped by ESP-IDF alone and breaks for Yocto | D24 is written with Yocto's needs listed; M5 is the test, and the seam may change then without a format change (the seam is internal) |
+| ESP-IDF users expect pytest-embedded | D28's Unity helper and a porting note; revisit at the gate if users ask |
+| Yocto builds are slow and large | Shared sstate and download caches on the Linux host; the example image kept small; CI runs only the QEMU half nightly, not per push |
+| Simulation leaves host state behind and the next run hangs | Namespaces (D30) and verified teardown; criterion 5 is a 100-run test, not a single check |
+| BabbleSim and native_sim are Linux-only | Topology and simulation tests skip on macOS with a clear reason; the Linux CI jobs cover them |
+| Multi-node hardware tests hold several stations at once | Leased together or not at all; the matcher waits instead of holding a partial set |
+
+## 6. Needs from the maintainer
+
+| What | Needed by |
+| --- | --- |
+| Accept decision 0007 (ESP-IDF in scope, before Yocto) and D24–D33's defaults, or change them | M1 |
+| The ESP-IDF version to support first (a v5.x release, or v6 if out) | M1 |
+| An x86_64 Linux machine for the coordinator, builds and simulation (D29) | M2 |
+| A second GitHub account for the live fork-PR test | M2 |
+| A Raspberry Pi 4 with an SD card as the Linux DUT, and an SDWire (D32) | M6 |
+| Optional: a PPK2 (Phase 2a carry-over), a second ESP32 family board (S3 or C6) | any time |

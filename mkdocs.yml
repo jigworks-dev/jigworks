@@ -47,8 +47,10 @@ nav:
           - decisions/0004-console-went-silent.md
           - decisions/0005-phase2a-gate-without-outside-teams.md
           - decisions/0006-phase2a-review.md
+          - decisions/0007-esp-idf.md
       - Phase 1 plan: implementation_plan.md
       - Phase 2a plan: phase2a_plan.md
+      - Phase 2b plan: phase2b_plan.md
   - Contributing: developing.md
   - Changelog: changelog.md
 
