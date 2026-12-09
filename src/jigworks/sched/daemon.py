@@ -117,7 +117,7 @@ def request_to_json(req: RunRequest, **extra: Any) -> dict[str, Any]:
         "ref": req.ref,
         "commit": req.commit,
         "requested_by": req.requested_by,
-        # No trust fields: clients never choose a run's trust; the daemon sets it (D17).
+        # No seed (repro sets it inside the daemon) and no trust fields: clients never choose a run's trust; the daemon sets it (D17).
         **extra,
     }
 
@@ -139,6 +139,7 @@ def request_from_json(d: dict[str, Any], plan_root: Path) -> RunRequest:
         author=d.get("author"),
         approval=d.get("approval"),
         baseline_run=d.get("baseline_run"),
+        seed=d.get("seed"),
     )
 
 
@@ -510,11 +511,18 @@ class Daemon:
         self, job_id: str, *, by: str, station: str | None = None, any_station: bool = False
     ) -> dict[str, Any]:
         """Rebuild a job's commit and rerun it (``jigworks repro``)."""
-        from jigworks.sched.repro import find_job, request_body
+        from jigworks.sched.repro import find_job, job_seed, request_body
 
         tree = ResultsTree(self.home.results)
         run, job = find_job(tree, job_id)
-        body = request_body(run, job, by=by, station=station, any_station=any_station)
+        body = request_body(
+            run,
+            job,
+            by=by,
+            station=station,
+            any_station=any_station,
+            seed=job_seed(tree, run.run_id, job_id),
+        )
         rid = self.submit(body)
         log.info("repro of %s (run %s) -> run %s", job_id, run.run_id, rid)
         return {"run_id": rid, "original_run": run.run_id, "job_id": job_id}

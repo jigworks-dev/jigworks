@@ -278,8 +278,8 @@ class QemuConsole(Console):
 
     def _write(self, data: bytes) -> None:
         if self._fd is None:
-            raise DriverError("QEMU is not running", code="not_supported")
-        if not self._primed:
+            raise DriverError(f"{self.name} node is not running", code="not_supported")
+        if self.PRIME and not self._primed:
             os.write(self._fd, self.PRIME)
             time.sleep(self.PRIME_SETTLE_S)
             self._primed = True

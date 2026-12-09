@@ -121,8 +121,10 @@ service; the Pi's old rehearsal daemon is disabled.
 **Status (Dec 9, 2026): in progress.** Topologies in the plan format are in: `topologies:`
 with nodes, builds, a medium and impairments, the implicit `dut` topology, roles in tests
 (`t.node(role)` with each node's own image), and `jigworks check` rules for all of it. One-node
-topologies run on every provider; multi-node topologies and media wait for native_sim in the
-test kit and the `ip` fixtures (next), and for multi-station leases (M4).
+topologies run on every provider. native_sim runs in the test kit: a node per role, each its
+build's `zephyr.exe` on a console, with a recorded seed that `repro` reuses, a worker slot per
+node and checked cleanup; checked on the Linux host with two nodes of Zephyr's shell sample.
+Next: the `ip` medium (the `jigworks-netns` helper), then multi-station leases (M4).
 
 ### M4 · BabbleSim and multi-node BLE (3 weeks)
 

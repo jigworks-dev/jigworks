@@ -21,6 +21,11 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   existing plans are unchanged. One-node topologies run on every provider now; `jigworks check`
   validates multi-node topologies and media (roles, builds, shared targets, impairment links,
   per-role `requires`) and says which providers don't run them yet.
+* `native_sim` runs test-kit and pytest tests: each topology node is its build's `zephyr.exe`
+  on a console, so a two-node test runs as two processes addressed by role. The attempt's seed
+  goes to every node and is recorded; `jigworks repro` reruns a simulated job with it. Nodes
+  take one worker slot each; teardown checks none survives (`sim_cleanup_failed`). Zephyr
+  builds keep `zephyr/zephyr.exe`.
 * Scheduled events (`cron`) are documented as running in the daemon (they have since 0.2.0),
   and `jigworks check` no longer warns that `pr` events aren't triggered: the poller
   runs them when the repo has `pull_requests: true`.

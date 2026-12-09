@@ -213,13 +213,6 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                     f"{t.id}:{vname}: provider {v.provider!r} is not supported yet",
                     *loc,
                 )
-            if v.provider == "native_sim" and t.runner not in ("twister", "command"):
-                lp.diag(
-                    "error",
-                    "unsupported",
-                    f"{t.id}:{vname}: native_sim supports only the twister and command runners for now",
-                    *loc,
-                )
             if t.runner == "twister" and v.provider != "native_sim":
                 lp.diag(
                     "error",
@@ -231,8 +224,9 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                 lp.diag("error", "no_target", f"{t.id}:{vname}: set 'target' on this variant", *loc)
 
 
-# What runs today: a topology with one node and no medium, on any provider. Multi-node
-# topologies and media arrive with the providers that realize them (Phase 2b M3-M4).
+# What runs today: one-node topologies on any provider; several nodes on native_sim (each its
+# own process). Media arrive with the fixtures that realize them (Phase 2b M3-M4).
+MULTI_NODE_PROVIDERS = {"native_sim"}
 RUNNABLE_MEDIA: dict[str, set[str]] = {}
 
 
@@ -326,12 +320,21 @@ def _check_topologies(lp: LoadedPlan, plan: Plan) -> None:
         for vname, v in t.variants.items():
             loc = ("tests", i, "variants", vname)
             medium = topo.medium.kind if topo.medium else None
-            if len(topo.nodes) > 1:
+            if len(topo.nodes) > 1 and v.provider not in MULTI_NODE_PROVIDERS:
                 lp.diag(
                     "error",
                     "unsupported",
                     f"{t.id}:{vname}: topology {tname!r} has {len(topo.nodes)} nodes; multi-node "
-                    f"topologies don't run on {v.provider!r} yet",
+                    f"topologies don't run on {v.provider!r} yet "
+                    f"({', '.join(sorted(MULTI_NODE_PROVIDERS))} only)",
+                    *loc,
+                )
+            if len(topo.nodes) > 1 and t.runner not in ("jigworks", "pytest"):
+                lp.diag(
+                    "error",
+                    "topology_runner",
+                    f"{t.id}:{vname}: only the jigworks and pytest runners address a topology's "
+                    "nodes",
                     *loc,
                 )
             if medium and v.provider not in RUNNABLE_MEDIA.get(medium, set()):

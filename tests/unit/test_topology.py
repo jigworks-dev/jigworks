@@ -85,13 +85,16 @@ def test_the_implicit_topology_is_one_dut_node_with_the_tests_build(tmp_path):
     assert (name, topo.roles, topo.nodes[0].build) == ("dut", ["dut"], "client")
 
 
-def test_a_multi_node_test_needs_every_nodes_build_and_is_not_runnable_yet(tmp_path):
+def test_a_multi_node_test_needs_every_nodes_build(tmp_path):
     lp = _load(tmp_path, PLAN + PAIR_TEST)
     plan = lp.plan
     assert plan.test_builds(plan.test_by_id("echo")) == ["client", "server"]
+    # two nodes run on native_sim; the ip medium doesn't yet
     messages = [m for c, m in _errors(lp) if c == "unsupported"]
-    assert any("2 nodes" in m for m in messages), messages
-    assert any("medium 'ip'" in m for m in messages), messages
+    assert len(messages) == 1 and "medium 'ip'" in messages[0], messages
+    # ...and not on qemu
+    lp = _load(tmp_path, PLAN + PAIR_TEST.replace("provider: native_sim", "provider: qemu"))
+    assert any("2 nodes" in m for c, m in _errors(lp) if c == "unsupported"), _errors(lp)
     # compiling (bypassing check) depends on both builds, on the targets they share
     g = compile_plan(plan, "manual")
     job = g.job("test:echo:sim:native_sim")

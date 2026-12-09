@@ -88,11 +88,19 @@ def _offline(
 ) -> Any:
     from jigworks.cli.common import resolve_inventory
     from jigworks.plan.compile import Filters
+    from jigworks.records.writer import ResultsTree
     from jigworks.sched.daemon import WriterBusy, WriterLock
     from jigworks.sched.engine import Engine, RunError, RunRequest
-    from jigworks.sched.repro import ReproError, checkout_for, request_body
+    from jigworks.sched.repro import ReproError, checkout_for, job_seed, request_body
 
-    body = request_body(original, job, by=by, station=station, any_station=any_station)
+    body = request_body(
+        original,
+        job,
+        by=by,
+        station=station,
+        any_station=any_station,
+        seed=job_seed(ResultsTree(h.results), original.run_id, job.job_id),
+    )
     try:
         writer = WriterLock(h).acquire("jigworks repro")
     except WriterBusy as e:
@@ -118,6 +126,7 @@ def _offline(
             pr=body["pr"],
             author=body["author"],
             approval=body["approval"],
+            seed=body["seed"],
         )
         try:
             return engine.execute(engine.prepare(req))

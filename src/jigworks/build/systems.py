@@ -69,6 +69,7 @@ class Zephyr:
         "zephyr/zephyr.elf",
         "zephyr/zephyr.hex",
         "zephyr/zephyr.bin",
+        "zephyr/zephyr.exe",  # native_sim
     )
 
     def command(self, build: Build, target: str, build_dir: Path, source: Path) -> list[str]:

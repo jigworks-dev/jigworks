@@ -90,6 +90,7 @@ class RunRequest:
     author: str | None = None
     approval: dict[str, str] | None = None
     baseline_run: str | None = None  # PR runs: the base branch's latest run
+    seed: int | None = None  # repro: the simulation seed the original attempt ran with
 
 
 @dataclass
@@ -111,6 +112,7 @@ class JobState:
     waiting_since: float | None = None
     boot_failures: list[tuple[str, float]] = field(default_factory=list)  # (station, when)
     confirming: bool = False
+    slots: int = 1  # worker slots held while running (a simulated job: one per node)
 
     @property
     def done(self) -> bool:
@@ -370,10 +372,11 @@ class Engine:
                         if cand is None:
                             continue
                         js.station_id = cand.station.qualified_id
-                    elif in_use[kind] >= slots[kind]:
-                        continue
                     else:
-                        in_use[kind] += 1
+                        js.slots = min(self._sim_nodes(p, js), slots[kind])
+                        if in_use[kind] + js.slots > slots[kind]:
+                            continue
+                        in_use[kind] += js.slots
                     js.status = "running"
                     js.summary.status = "running"
                     if js.station_id:
@@ -394,6 +397,15 @@ class Engine:
             t.join(timeout=5)
         self._complete(p)
         return run
+
+    def _sim_nodes(self, p: PreparedRun, js: JobState) -> int:
+        """Simulated nodes this job starts: each takes a worker slot (spec: worker slots)."""
+        if js.job.kind != "test" or js.job.provider not in ("native_sim", "bsim"):
+            return 1
+        test = p.plan.test_by_id(js.job.test_id or "")
+        if test is None or test.runner in ("twister", "command"):
+            return 1
+        return len(p.plan.topology_for(test)[1].nodes)
 
     def _hold_untrusted(self, p: PreparedRun) -> None:
         """Untrusted runs (D17): hardware jobs wait for approval; in ``trust.untrusted: wait``
@@ -561,7 +573,7 @@ class Engine:
         finally:
             with self._cv:
                 if kind in in_use:
-                    in_use[kind] -= 1
+                    in_use[kind] -= js.slots
             done(js)
 
     # builds ------------------------------------------------------------------------------------
@@ -671,7 +683,7 @@ class Engine:
             inventory=list(self.inventory.sources) if self.inventory else [],
             timeout_s=js.job.timeout_s,
             env=dict(p.plan.defaults.env),
-            seed=variant.seed,
+            seed=_first(p.request.seed, variant.seed, _sim_seed(variant.provider)),
             environment={
                 "toolchain": p.plan.defaults.toolchain or "",
                 "lab": js.station_id.split("/")[0]
@@ -964,6 +976,19 @@ class Engine:
                 )
             except Exception as e:
                 self.listener("error", {"error": f"report: {e}"})
+
+
+def _first(*values: int | None) -> int | None:
+    return next((v for v in values if v is not None), None)
+
+
+def _sim_seed(provider: str) -> int | None:
+    """A fresh seed for a simulated attempt without one, recorded so it can be replayed."""
+    if provider not in ("native_sim", "bsim"):
+        return None
+    import secrets
+
+    return secrets.randbelow(2**31 - 1) + 1
 
 
 def _partial(f: Filters) -> bool:

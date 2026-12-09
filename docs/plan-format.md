@@ -107,7 +107,7 @@ project's own `conftest.py` and pytest configuration load as usual.
 
 | Key | Meaning |
 | --- | --- |
-| `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (host; twister and command runners) |
+| `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (a Zephyr `native_sim` build run as a process on the host; every runner) |
 | `target` | For `qemu`/`native_sim`, the target to run. For `lab`, narrows the expansion |
 | `requires` | `lab` only: a selector (below), or a list with one selector per topology role (`- { role: client, board: nrf52840dk }`) |
 | `impairments` | Replaces the topology medium's impairments for this variant (a clean `sim` and a lossy `sim-lossy`, picked by different events) |
@@ -163,10 +163,20 @@ image is `t.node(role).image` (`t.artifact` is the first node's). A one-node top
 station's device whatever the device's role in the inventory, and the record notes the topology
 in its `environment`.
 
-What runs today: one-node topologies, without a medium, on every provider. Multi-node
-topologies and media are checked but rejected by `jigworks check` until their providers land:
-`native_sim` with `ip` (Phase 2b M3), BabbleSim with `ble` (M4), several leased stations at once
-for `lab` (M4).
+What runs today: one-node topologies on every provider, and multi-node topologies on
+`native_sim`, without a medium. Media are checked but rejected by `jigworks check` until their
+fixtures land: `ip` for `native_sim` (Phase 2b M3), BabbleSim with `ble` (M4); so are several
+leased stations at once for `lab` (M4).
+
+### native_sim nodes
+
+Each node of a `native_sim` test is its build's `zephyr.exe`, started when the test powers it
+on (`t.node(role).power.on()`, after `flash(t.node(role).image)`), with its UART on the node's
+console (`-uart_stdinout`) and logged as `console-<role>.log`. Every node gets the attempt's
+seed (`-seed`, when the app has native_sim's entropy driver), recorded as the record's `seed`;
+a variant's `seed` fixes it, and `jigworks repro` reruns with the original one. A test's nodes
+take one `host` worker slot each (up to the pool's size). Teardown stops every node and checks
+none is left: a node that outlives it is `sim_cleanup_failed` and the attempt `broken`.
 
 ## `gates[]`
 

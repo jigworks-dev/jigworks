@@ -37,8 +37,10 @@ def request_body(
     by: str,
     station: str | None = None,
     any_station: bool = False,
+    seed: int | None = None,
 ) -> dict[str, Any]:
-    """A submit body (daemon-internal: it carries the original run's trust) for the rerun."""
+    """A submit body (daemon-internal: it carries the original run's trust) for the rerun.
+    ``seed``: the original attempt's simulation seed, so a simulated failure replays."""
     if not run.repo or not run.commit:
         raise ReproError(f"run {run.run_id} has no repo and commit to rebuild from")
     if run.trust == "untrusted" and job.variant_kind == "hardware":
@@ -70,7 +72,17 @@ def request_body(
         "author": run.author,
         "approval": run.approval,
         "project": run.project,
+        "seed": seed,
     }
+
+
+def job_seed(tree: ResultsTree, run_id: str, job_id: str) -> int | None:
+    """The seed the job's last attempt ran with (simulated providers), if any."""
+    records = sorted(
+        (tree.job_dir(run_id, job_id) / "attempts").glob("*/record.json"),
+        key=lambda p: int(p.parent.name),
+    )
+    return tree.read_record(records[-1]).seed if records else None
 
 
 def read_provenance(tree: ResultsTree, run_id: str) -> Provenance | None:

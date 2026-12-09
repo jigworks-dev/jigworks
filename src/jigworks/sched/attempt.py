@@ -124,6 +124,7 @@ def _run_on_node(
     """Open the attempt's node (a leased station, or QEMU) and run ``run`` against it."""
     handle = None
     qemu = None
+    sim = None
     try:
         if spec.provider == "lab":
             from jigworks.station.handle import open_station
@@ -143,12 +144,23 @@ def _run_on_node(
                 spec.qemu_command,
                 qemu_bin=os.environ.get("JIGWORKS_QEMU_BIN"),
             )
+        elif spec.provider == "native_sim":
+            from jigworks.station.providers.native_sim import open_native_sim
+
+            handle, sim = open_native_sim(
+                list(spec.nodes) or ["dut"],
+                spec.target or "native_sim",
+                Path(spec.work_dir or spec.attempt_dir) / "sim",
+                attachments,
+                spec.seed,
+            )
         else:
             raise DriverError(
                 f"provider {spec.provider!r} can't run the test kit yet", code="not_supported"
             )
         handle.bind_roles(list(spec.nodes) or ["dut"])
-        record.dut_id = handle.dut.dut_id
+        # several nodes: the record's device is the first node's (each node's console is attached)
+        record.dut_id = (handle.nodes.get("dut") or next(iter(handle.nodes.values()))).dut_id
         return run(spec, handle, record)
     except DriverError as e:
         from jigworks.testkit.diagnosers import diagnose_exception
@@ -160,6 +172,18 @@ def _run_on_node(
     finally:
         if handle is not None:
             handle.close()
+        if sim is not None:
+            sim.stop()
+            left = sim.verify_stopped()
+            if left:
+                record.diagnoses.append(
+                    DiagnosisRecord(
+                        code="sim_cleanup_failed",
+                        kind="station",
+                        message=f"native_sim nodes still running after teardown: {', '.join(left)}",
+                    )
+                )
+                record.status = "broken"
         if qemu is not None:
             qemu.stop()
             if not qemu.verify_stopped():
