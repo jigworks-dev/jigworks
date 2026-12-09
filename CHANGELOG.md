@@ -2,7 +2,7 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased
+## 0.8.0 (Phase 2b, M2–M4)
 
 ### Report
 
@@ -12,7 +12,7 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * A **Timeline** page: which station ran what, when, one bar per attempt, in sessions split at
   30-minute gaps, with how busy each station and the builds were.
 
-### Plan
+### Topologies
 
 * `topologies:` (Phase 2b M3): the nodes a test needs, by role, each with its build, and the
   medium between them with its impairments; a variant can override the impairments. Tests
@@ -21,6 +21,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   existing plans are unchanged. One-node topologies run on every provider now; `jigworks check`
   validates multi-node topologies and media (roles, builds, shared targets, impairment links,
   per-role `requires`) and says which providers don't run them yet.
+* Multi-node topologies on the lab: one station per role, each matching its role's `requires`
+  entry, leased together or not at all (a partial grab goes back untouched); stations may be on
+  different agents. Canary, teardown and health run per station.
+
+### Simulation
+
 * `native_sim` runs test-kit and pytest tests: each topology node is its build's `zephyr.exe`
   on a console, so a two-node test runs as two processes addressed by role. The attempt's seed
   goes to every node and is recorded; `jigworks repro` reruns a simulated job with it. Nodes
@@ -41,28 +47,28 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   test Jigworks would start them for, naming it, before building anything; `jigworks check`
   warns (the plan may still run on a Linux coordinator). A `command` or `twister` test on a
   `native_sim` variant only runs its command and is unaffected.
-* Rebuilding the same source gives the same artifact: a build runs in a stable directory for
-  its plan, build and target (compilers write that path into the binary), so a seeded
-  simulation replays exactly across runs. A concurrent build of the same thing uses its own.
-* A flash that fails on a protected nRF chip (AP-Protect, as new nRF5340s ship) says how to
-  unlock it (`nrfutil device recover`) instead of only an exit code; other flash failures name
-  the tool and its last line of output.
+* A `ble` medium runs on the lab too (the air between the boards), so one topology runs on
+  BabbleSim and on a station per role; `examples/ble-link` does both (heart-rate
+  notifications and GATT write throughput).
 * Nothing a simulated attempt starts outlives it, however it ends: simulators, BabbleSim's PHY,
   QEMU and the network helper are written to a ledger as they start, which the executor sweeps
   when the attempt ends (a killed test process never runs its own teardown) and the next engine
   sweeps after a crash; what had to be killed is noted on the record (`orphans_killed`).
 * `jigworks repro` compares a simulated job's record too (artifact, seed, outcome,
   measurements, consoles); `--exact` requires them to match.
+* Rebuilding the same source gives the same artifact: a build runs in a stable directory for
+  its plan, build and target (compilers write that path into the binary), so a seeded
+  simulation replays exactly across runs. A concurrent build of the same thing uses its own.
 * `examples/ip-ping`: two native_sim nodes on a simulated network, clean and impaired.
-* A `ble` medium runs on the lab too (the air between the boards), so one topology runs on
-  BabbleSim and on a station per role; `examples/ble-link` does both (heart-rate
-  notifications and GATT write throughput).
+
+### Fixes
+
+* A flash that fails on a protected nRF chip (AP-Protect, as new nRF5340s ship) says how to
+  unlock it (`nrfutil device recover`) instead of only an exit code; other flash failures name
+  the tool and its last line of output.
 * Stopping a simulated node that had just exited no longer breaks the attempt on macOS
   (`killpg` answers EPERM there); an attempt's runner error now leaves its traceback in
   `runner.log`.
-* Multi-node topologies on the lab: one station per role, each matching its role's `requires`
-  entry, leased together or not at all (a partial grab goes back untouched); stations may be on
-  different agents. Canary, teardown and health run per station.
 * Scheduled events (`cron`) are documented as running in the daemon (they have since 0.2.0),
   and `jigworks check` no longer warns that `pr` events aren't triggered: the poller
   runs them when the repo has `pull_requests: true`.
