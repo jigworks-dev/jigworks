@@ -6,7 +6,8 @@ Each milestone gets its detail when it starts, as in the [Phase 2a plan](phase2a
 Companion to the [specification](jigworks_specification.md) and the
 [Phase 2a review](decisions/0006-phase2a-review.md), whose borrow candidates and open items feed
 this plan. [Decision 0007](decisions/0007-esp-idf.md) adds ESP-IDF to the project's scope, ahead
-of Yocto.
+of Yocto. [Decision 0008](decisions/0008-runtimes.md) adds runtimes (where builds and simulators
+run: the host, or a container) as milestone M4b, before Yocto.
 
 **The claim to prove:** the model Phase 1 and 2a built for Zephyr (plans, stations, records,
 gates) holds for a second MCU framework, for embedded Linux, and for tests spanning several
@@ -49,6 +50,7 @@ Numbered on from Phase 2a's D12–D23.
 | D31 | BabbleSim | Zephyr's `nrf52_bsim` and the BabbleSim components from the west manifest, built on the Linux host. Worker slots per provider (CPU, memory) as the spec describes; all nodes of a medium on one worker. | M4 |
 | D32 | Yocto board and SD mux | A Raspberry Pi 4 as the Linux DUT (well supported by `meta-raspberrypi`) and an SDWire (USB SD mux, `sd-mux-ctrl`) as the `storage` driver's first hardware. The bench Pi stays the bench host. | M6 |
 | D33 | Lease reuse | `share_lease: true` on a test lets the scheduler keep a Linux station leased across consecutive jobs of one run that need the same image; the known-good image and teardown run when the run's last such job ends or on any failure. Not offered for MCU stations (flashing takes seconds). | M6 |
+| D34 | Runtimes | Where a job's processes run, independent of the provider: `host` (default) or `container` (an image pinned by digest, run by Docker or Podman). A build and the simulated tests of its artifact share a runtime; paths are the same inside and out; one container per simulated attempt; containers are labelled and swept like the ledger's processes. `native_sim` and `bsim` need a Linux runtime, which a container gives on a Mac. Refines D29: the reference platform stays Linux. [Decision 0008](decisions/0008-runtimes.md) | M4b |
 
 ---
 
@@ -167,6 +169,25 @@ the boards, console lines reached the host in pairs (3 ms apart, every 2 s: the 
 the test measures the rate over eight intervals. Its `throughput` test (Zephyr's GATT write
 samples, both directions at once) measured 312 kbit/s each way on BabbleSim and 289/282 kbit/s
 on the DKs.
+
+### M4b · Runtimes (2 weeks)
+
+[Decision 0008](decisions/0008-runtimes.md), D34. A build or a simulated test runs on the host
+or in a container from a pinned image, so a Mac runs the simulated examples in Zephyr's CI
+image.
+
+- The runtime model: `runtime:` under `defaults`, on a build or a variant; `jigworks check`
+  refuses a tag (a digest is required) and a simulated variant whose runtime differs from its
+  build's; the image digest in the record's provenance; the engine seam (`spawn`, `exec`,
+  `stop`, labels) for Docker and Podman, and a fake engine CLI for tests.
+- Builds in a container runtime, with paths identical inside and out.
+- Simulated attempts in one container each: native_sim, its `ip` medium (`NET_ADMIN`,
+  `/dev/net/tun`), then BabbleSim.
+- Containers in the child ledger and the engine's startup sweep.
+
+**Done when:** on the Mac with Docker Desktop (arm64), `examples/ble-link` and
+`examples/ip-ping` pass in Zephyr's CI image and replay exactly, and a killed attempt leaves no
+container.
 
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 
