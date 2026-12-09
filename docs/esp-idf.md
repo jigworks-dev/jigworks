@@ -3,7 +3,8 @@
 Jigworks builds, flashes and tests ESP-IDF projects the way it does Zephyr apps: the same plan,
 stations, records, diagnoses and gates. This page covers what's different. A complete example,
 with a smoke test and a Unity test app, is in
-[examples/esp-idf-demo](https://github.com/jigworks-dev/jigworks/tree/main/examples/esp-idf-demo).
+[examples/esp-idf-demo](https://github.com/jigworks-dev/jigworks/tree/main/examples/esp-idf-demo), and as a standalone repo to clone:
+[jigworks-demo-esp-idf](https://github.com/jigworks-dev/jigworks-demo-esp-idf).
 
 Supported: ESP-IDF v6.1 (tested with 6.1.1), on the machine that builds. Bench hosts don't need
 ESP-IDF: they get the images and flash them with esptool (`pip install "jigworks[esptool]"`).
