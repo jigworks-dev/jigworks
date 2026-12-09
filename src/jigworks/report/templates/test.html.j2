@@ -3,10 +3,27 @@
 <h1>{{ key.label }}</h1>
 <div class="card">
   <div>History (oldest → newest): {{ strip(history, '../') }}</div>
+  {% set sm = th.summary %}
+  <div class="counts" style="margin-top:8px">
+    <div><b>{{ sm.pass_rate or '–' }}</b><span class="muted">passed ({{ sm.passed }}/{{ sm.passed + sm.failed }} decided)</span></div>
+    <div><b>{{ sm.first_try }}</b><span class="muted">passed first try</span></div>
+    <div><b>{{ sm.retried }}</b><span class="muted">retried</span></div>
+    <div><b>{{ sm.broken }}</b><span class="muted">broken (lab)</span></div>
+    <div><b>{{ sm.median or '–' }}</b><span class="muted">median pass{% if sm.fastest %} ({{ sm.fastest }}–{{ sm.slowest }}){% endif %}</span></div>
+  </div>
+  <div class="muted">Last {{ sm.runs }} runs{% if sm.other %}; {{ sm.other }} not decided (skipped, waiting or running){% endif %}.</div>
+  {% if sm.stations %}<div>{% for st in sm.stations %}<span class="tag"><a href="../stations/{{ slug(st.id) }}.html">{{ st.id }}</a>: {{ st.attempts }} attempts, {{ st.passed }} passed{% if st.failed %}, {{ st.failed }} failed{% endif %}{% if st.broken %}, {{ st.broken }} broken{% endif %}{% if st.median %}, median {{ st.median }}{% endif %}</span>{% endfor %}</div>{% endif %}
   {% if flaky %}<div><span class="tag">flaky</span> <span class="muted">{{ flaky }}</span></div>{% endif %}
   {% if labels %}<div>{% for k, v in labels.items() %}<span class="tag">{{ k }}: {{ v }}</span>{% endfor %}</div>{% endif %}
 </div>
-{% for c in charts %}<h2>{{ c.title }}</h2><div class="card">{{ line_chart(c) }}</div>{% endfor %}
+{% if charts %}<div class="grid2" style="margin-top:12px; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr))">{% for c in charts %}<div class="card"><div class="muted">{{ c.title }}</div>{{ line_chart(c) }}</div>{% endfor %}</div>{% endif %}
+{% if th.rows %}<h2>History</h2>
+<div class="card"><table><tr><th>Run</th><th>Started</th><th>Commit</th><th>Event</th><th>Station</th><th class="num">Attempts</th><th class="num">Duration</th>{% for c in th.columns %}<th class="num">{{ c }}</th>{% endfor %}<th>Diagnoses</th><th>Result</th></tr>
+{% for r in th.rows %}<tr><td class="mono"><a href="../runs/{{ r.run_id }}.html">{{ r.run_id[-8:] }}</a></td><td class="muted">{{ r.started }}</td><td class="mono">{{ r.commit }}</td><td>{{ r.event }}</td>
+<td>{% for t in r.tries %}{% if t.station %}<div style="white-space:nowrap">{% if r.tries|length > 1 %}<span class="muted">#{{ t.n }}</span> {% endif %}{{ t.station }}{% if r.tries|length > 1 %} <span class="st st-{{ t.status }}"></span>{% endif %}</div>{% endif %}{% endfor %}</td>
+<td class="num">{{ r.attempts }}</td><td class="num">{{ r.duration }}</td>{% for v in r.vals %}<td class="num">{{ v }}</td>{% endfor %}
+<td class="mono">{{ r.codes | join(', ') }}</td><td>{{ status(r.status) }}{% if r.flaky %} <span class="tag">flaky</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% endif %}
 {% if latest %}
 <h2>Latest attempt · run <a href="../runs/{{ latest.run_id }}.html" class="mono">{{ latest.run_id }}</a> · attempt {{ latest.attempt }} · {{ status(latest.status) }}</h2>
 <div class="card">

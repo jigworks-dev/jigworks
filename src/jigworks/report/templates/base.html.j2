@@ -55,6 +55,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .chart .tip strong { display: block; font-size: 13px; }
 details summary { cursor: pointer; color: var(--text-secondary); }
 pre { white-space: pre-wrap; word-break: break-word; margin: 4px 0; }
+.timeline svg { display: block; width: 100%; height: auto; }
+.timeline .b-passed { fill: var(--good); } .timeline .b-failed { fill: var(--critical); }
+.timeline .b-broken, .timeline .b-incomplete, .timeline .b-unknown { fill: var(--warning); }
+.timeline .b-skipped, .timeline .b-running, .timeline .b-queued, .timeline .b-error { fill: var(--neutral); }
+.timeline a:hover rect { stroke: var(--text-primary); stroke-width: 1; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
 </style>
 </head>
@@ -65,6 +70,7 @@ pre { white-space: pre-wrap; word-break: break-word; margin: 4px 0; }
     <a href="{{ root }}index.html">Runs</a>
     <a href="{{ root }}tests.html">Tests</a>
     <a href="{{ root }}stations.html">Stations</a>
+    <a href="{{ root }}timeline.html">Timeline</a>
     <a href="{{ root }}trends.html">Size trends</a>
   </nav>
   <span class="muted">generated {{ generated }}</span>

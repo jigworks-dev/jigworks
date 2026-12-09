@@ -2,6 +2,27 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+### Report
+
+* Test pages show the history across runs: the pass rate, first-try passes, retries and lab
+  results, each station's share and median duration, a duration chart, and a table with one row
+  per run (the station of every attempt, diagnoses, measurement values, result).
+* A **Timeline** page: which station ran what, when, one bar per attempt, in sessions split at
+  30-minute gaps, with how busy each station and the builds were.
+
+### Plan
+
+* Scheduled events (`cron`) are documented as running in the daemon (they have since 0.2.0),
+  and `jigworks check` no longer warns that `pr` events aren't triggered: the poller
+  runs them when the repo has `pull_requests: true`.
+
+### Docs
+
+* The bench guide's service unit pins the Zephyr SDK (`ZEPHYR_SDK_INSTALL_DIR`) and ESP-IDF
+  (`IDF_PATH`); the operator guide describes the report's pages.
+
 ## 0.7.0 (Phase 2b, M1)
 
 ### ESP-IDF

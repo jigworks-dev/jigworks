@@ -1,0 +1,20 @@
+{% extends "base.html.j2" %}
+{% block body %}
+<h1>Timeline</h1>
+<p class="muted">Which station ran what, when: one bar per attempt, colored by its result (hover for details, click for the run). Activity is split into sessions wherever nothing ran for 30 minutes; the newest sessions come first. A lane's percentage is how much of the session it was busy.</p>
+{% for s in sessions %}
+<h2>{{ s.start }} → {{ s.end }} <span class="muted">· {{ s.span }} · {{ s.runs }} runs · {{ s.attempts }} attempts{% for k, v in s.statuses.items() %} · {{ v }} {{ k }}{% endfor %}</span></h2>
+<div class="card timeline">
+  <svg viewBox="0 0 {{ s.w }} {{ s.h }}" role="img" aria-label="Timeline {{ s.start }} to {{ s.end }}">
+    {% for t in s.ticks %}<line x1="{{ t.x }}" x2="{{ t.x }}" y1="{{ s.top - 6 }}" y2="{{ s.h - 18 }}" stroke="var(--grid)" stroke-width="1"/>
+    <text x="{{ t.x }}" y="{{ s.top - 10 }}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">{{ t.label }}</text>{% endfor %}
+    {% for l in s.lanes %}
+    <line x1="0" x2="{{ s.w - s.right }}" y1="{{ l.y + l.h + 3 }}" y2="{{ l.y + l.h + 3 }}" stroke="var(--border)" stroke-width="1"/>
+    {% if l.station %}<a href="stations/{{ slug(l.name) }}.html">{% endif %}<text x="0" y="{{ l.y + 13 }}" font-size="12" fill="{{ 'var(--link)' if l.station else 'var(--text-primary)' }}">{{ l.name }}</text>{% if l.station %}</a>{% endif %}
+    <text x="{{ s.left - 8 }}" y="{{ l.y + 13 }}" text-anchor="end" font-size="11" fill="var(--text-secondary)">{{ l.busy }}</text>
+    {% endfor %}
+    {% for b in s.bars %}<a href="runs/{{ b.run_id }}.html"><rect class="b-{{ b.status }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"><title>{{ b.title }}</title></rect></a>{% endfor %}
+  </svg>
+</div>
+{% else %}<div class="card muted">No attempts recorded yet.</div>{% endfor %}
+{% endblock %}

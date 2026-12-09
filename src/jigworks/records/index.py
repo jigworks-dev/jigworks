@@ -616,6 +616,46 @@ class Index:
                 dict(r._mapping) for r in c.execute(select(case_t).where(case_t.c.job_id == job_id))
             ]
 
+    def attempts_of(self, job_ids: list[str]) -> list[dict[str, Any]]:
+        """Every attempt of these jobs, with its diagnosis codes (``codes``)."""
+        if not job_ids:
+            return []
+        with self.engine.connect() as c:
+            rows = [
+                dict(r._mapping)
+                for r in c.execute(select(attempt_t).where(attempt_t.c.job_id.in_(job_ids)))
+            ]
+            codes: dict[tuple[str, int], list[str]] = {}
+            for r in c.execute(
+                select(diagnosis_t.c.job_id, diagnosis_t.c.attempt, diagnosis_t.c.code).where(
+                    diagnosis_t.c.job_id.in_(job_ids)
+                )
+            ):
+                codes.setdefault((r.job_id, r.attempt), []).append(r.code)
+        for r in rows:
+            r["codes"] = sorted(set(codes.get((r["job_id"], r["n"]), [])))
+        return sorted(rows, key=lambda r: (r["job_id"], r["n"]))
+
+    def measurements_of(self, job_ids: list[str]) -> list[dict[str, Any]]:
+        """Every measurement of these jobs' attempts."""
+        if not job_ids:
+            return []
+        q = select(measurement_t).where(measurement_t.c.job_id.in_(job_ids))
+        with self.engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(q)]
+
+    def recent_attempts(self, limit: int = 2000) -> list[dict[str, Any]]:
+        """The newest attempts (by run), with their job's kind, for the timeline."""
+        q = (
+            select(attempt_t, job_t.c.kind, job_t.c.variant_kind, job_t.c.build_id)
+            .select_from(attempt_t.outerjoin(job_t, job_t.c.id == attempt_t.c.job_id))
+            .where(attempt_t.c.started_at.is_not(None))
+            .order_by(attempt_t.c.run_id.desc(), attempt_t.c.job_id, attempt_t.c.n)
+            .limit(limit)
+        )
+        with self.engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(q)]
+
     # ------------------------------------------------------------------ stations
     def station_states(self) -> dict[str, dict[str, Any]]:
         with self.engine.connect() as c:

@@ -1,4 +1,5 @@
-"""Static HTML report: runs, tests (history, measurements, attachments), stations, size trends.
+"""Static HTML report: runs, tests (history, measurements, attachments), stations, a timeline,
+size trends.
 
 Reads only the records and the index, never workers or stations.
 """
@@ -18,6 +19,7 @@ from jigworks.home import Config, Home
 from jigworks.records.index import Index
 from jigworks.records.models import MeasurementRecord, RunRecord, TestRecord
 from jigworks.records.writer import ResultsTree
+from jigworks.report.history import history_rows, timeline
 from jigworks.report.summary import (
     TriageStore,
     fmt_bytes,
@@ -154,6 +156,12 @@ def line_chart(
     }
 
 
+def _fmt_number(value: float, unit: str, display_unit: str | None) -> str:
+    return fmt_value(
+        MeasurementRecord(name="", value=value, unit=unit, display_unit=display_unit or unit)
+    )
+
+
 def _bytes_fmt_for(rows: list[dict[str, Any]], key: str) -> Any:
     """Exact bytes when the series moves by less than a few KiB, so axis labels stay distinct."""
     vals = [r[key] for r in rows if r.get(key) is not None]
@@ -180,7 +188,7 @@ class ReportBuilder:
         self.env = Environment(
             loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html", "j2"])
         )
-        self.env.globals.update(fmt=fmt_value, bounds=fmt_bounds, generated=iso())
+        self.env.globals.update(fmt=fmt_value, bounds=fmt_bounds, slug=slug, generated=iso())
         self.depth = config.report.history
         self.triage = TriageStore(home.triage)
         self.links = self.triage.load()
@@ -247,6 +255,7 @@ class ReportBuilder:
         for run in runs:
             self.build_run(run, test_pages)
         self.build_stations()
+        self.build_timeline()
         self.build_trends()
         return self.out / "index.html"
 
@@ -357,9 +366,26 @@ class ReportBuilder:
                 if latest
                 else []
             )
+            th = history_rows(self.index, hist, _fmt_number)
+            if len(th["rows"]) >= 2:
+                charts.insert(
+                    0,
+                    line_chart(
+                        "Duration (final attempt)",
+                        "duration",
+                        [
+                            {"run_id": r["run_id"], "commit": r["commit"], "ms": r["duration_ms"]}
+                            for r in reversed(th["rows"])
+                            if r["status"] == "passed"
+                        ],
+                        "ms",
+                        lambda v: f"{v / 1000:.4g} s",
+                    ),
+                )
             self.write(
                 page,
                 "test.html.j2",
+                th=th,
                 title=label,
                 key={"label": label},
                 history=hist,
@@ -403,6 +429,11 @@ class ReportBuilder:
             rows.append(info)
             self.write(page, "station.html.j2", title=f"Station {sid}", s=info, events=events)
         self.write("stations.html", "stations.html.j2", title="Stations", stations=rows)
+
+    def build_timeline(self) -> None:
+        self.write(
+            "timeline.html", "timeline.html.j2", title="Timeline", sessions=timeline(self.index)
+        )
 
     def build_trends(self) -> None:
         trends = []

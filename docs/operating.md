@@ -133,6 +133,24 @@ able to open connections to each agent. Setup, timing and failure handling are i
 [remote agents](remote-agent.md). Agents and the coordinator should run the same Jigworks
 version: upgrade them together.
 
+## The report
+
+`report.auto` regenerates the static report in `<home>/report` after every run (or run
+`jigworks report`). Its pages:
+
+* **Runs**: each run's jobs, gates, failure categories, size deltas and traces.
+* **Tests**: one page per test, variant and target over the last `report.history` runs: the pass
+  rate, first-try passes, retries and lab (`broken`) results, each station's share and median
+  duration, charts of duration and of each measurement, and a table with one row per run (when,
+  commit, event, the station of every attempt, diagnoses, measurement values, result). The table
+  replaces scripting over `run.json` files to audit a soak.
+* **Stations**: state, health and events per station.
+* **Timeline**: which station ran what, when, one bar per attempt colored by its result, with
+  lanes for builds and host or emulated jobs. Activity splits into sessions at gaps of 30 minutes
+  (a soak, a nightly), and each lane shows how busy it was: stations that sit idle while the
+  builds lane is full mean the builds are the bottleneck.
+* **Size trends**: ROM and RAM per build target.
+
 ## Backups, disk and the index
 
 Back up `results/`, `config.yaml`, `tokens.json`, `agents/`, `triage.json` and `approvals.json`.

@@ -23,7 +23,7 @@ def report(
     home: HomeOpt = None,
     json_out: JsonOpt = False,
 ) -> None:
-    """Generate the static report: runs, tests, stations, size trends."""
+    """Generate the static report: runs, tests, stations, timeline, size trends."""
     from jigworks.records.index import Index
     from jigworks.report.generate import generate
 
