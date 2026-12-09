@@ -21,7 +21,10 @@ def test_set_then_wait_edge_measures_the_board():
     g = fake()
     t0 = g.set("button", 1)
     t1 = g.wait_edge("led", "rising", timeout="1s")
-    assert 0.015 < t1 - t0 < 0.1
+    returned = time.monotonic()
+    # the edge's own time: at least the 20 ms echo after the set, and no later than the call
+    # returned (how late the echo thread wakes is up to the runner; macOS CI ~100 ms)
+    assert 0.015 < t1 - t0 <= returned - t0 < 1.0
     assert g.get("led") == 1 and g.get("button") == 1
 
 
