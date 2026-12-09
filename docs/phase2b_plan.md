@@ -124,7 +124,14 @@ with nodes, builds, a medium and impairments, the implicit `dut` topology, roles
 topologies run on every provider. native_sim runs in the test kit: a node per role, each its
 build's `zephyr.exe` on a console, with a recorded seed that `repro` reuses, a worker slot per
 node and checked cleanup; checked on the Linux host with two nodes of Zephyr's shell sample.
-Next: the `ip` medium (the `jigworks-netns` helper), then multi-station leases (M4).
+The `ip` medium is in: a bridged TAP per node in a user and network namespace, impairments as
+`tc netem` per link, `t.network`, and `jigworks netns install` (the AppArmor profile, D30
+amended), which CI installs and exercises on GitHub's Ubuntu runner. On the Linux host (helper
+installed Dec 9): Zephyr's echo server and client on native_sim boot on their own TAPs, the host
+pings an IPv4 node, and the client's IPv6 TCP connection reaches the server. Open: the samples'
+full echo exchange (the reply doesn't come back), host-to-node IPv6 neighbour discovery, and the
+samples' IPv4 sockets failing inside Zephyr (errno 93) on native_sim/native/64. Next after that:
+multi-station leases (M4).
 
 ### M4 · BabbleSim and multi-node BLE (3 weeks)
 
