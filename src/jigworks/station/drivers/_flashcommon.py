@@ -23,6 +23,20 @@ GONE_PATTERNS = [
 ]
 
 
+# Output that means the chip refuses the debugger (a new nRF5340, or one locked by firmware):
+# nothing flashes until it's unlocked, which erases it. Nordic's tools say "recover".
+LOCKED_PATTERNS = [
+    r"AP-?Protect",
+    r"readback protection",
+    r"NotAvailableBecauseProtection",
+    r"access port is (currently )?closed",
+]
+UNLOCK_HINT = (
+    "the chip is protected (AP-Protect): unlock it once with `nrfutil device recover"
+    "{serial}`, which erases it"
+)
+
+
 class ToolFlash:
     name = "tool"
 
@@ -40,8 +54,19 @@ class ToolFlash:
                     raise DeviceGone(
                         f"{self.name} {action}: probe or board not found", detail=out[-2000:]
                     )
+                tool = argv[0].rsplit("/", 1)[-1] if argv else self.name
+                if any(re.search(p, out, re.IGNORECASE) for p in LOCKED_PATTERNS):
+                    serial = getattr(self, "serial", None)
+                    hint = UNLOCK_HINT.format(serial=f" --serial-number {serial}" if serial else "")
+                    raise DriverError(
+                        f"{self.name} {action} failed ({tool}): {hint}",
+                        code=code,
+                        detail=out[-2000:],
+                    )
+                last = next((ln.strip() for ln in reversed(out.splitlines()) if ln.strip()), "")
                 raise DriverError(
-                    f"{self.name} {action} failed (exit {res.returncode})",
+                    f"{self.name} {action} failed ({tool}, exit {res.returncode})"
+                    + (f": {last[:200]}" if last else ""),
                     code=code,
                     detail=out[-2000:],
                 )

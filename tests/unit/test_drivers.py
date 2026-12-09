@@ -184,6 +184,25 @@ def test_flash_failure_classification(tmp_path):
     assert e.value.code == "flash_failed" and not isinstance(e.value, DeviceGone)
 
 
+def test_a_protected_chip_says_how_to_unlock_it(tmp_path):
+    """A new nRF5340 refuses the debugger (AP-Protect): the error names the fix, not just an
+    exit code; any other failure names the tool and its last line."""
+    image = FlashImage.from_file(tmp_path / "c.hex")
+    locked = (
+        "Error: One or more program tasks failed:\n * 960162213: Failed to attach to target: The "
+        "Application core access port is currently closed. AP-Protect might be enabled "
+        "(NotAvailableBecauseProtection)\n"
+    )
+    with pytest.raises(DriverError) as e:
+        WestFlash(serial="000960162213", exec_=Recorder(ExecResult(1, locked))).flash(image)
+    assert e.value.code == "flash_failed"
+    assert "nrfutil device recover --serial-number 000960162213" in str(e.value)
+    assert "nrfutil" in str(e.value) and "erases" in str(e.value)
+    with pytest.raises(DriverError) as e:
+        WestFlash(serial="1", exec_=Recorder(ExecResult(2, "x\nverify mismatch\n"))).flash(image)
+    assert str(e.value).endswith("failed (nrfutil, exit 2): verify mismatch"), str(e.value)
+
+
 def test_esptool_flash_and_device_id(tmp_path):
     rec = Recorder(ExecResult(0, "Chip is ESP32-S3\nMAC: 7c:df:a1:00:11:22\n"))
     drv = EsptoolFlash(port="/dev/ttyUSB0", exec_=rec)
