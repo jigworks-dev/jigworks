@@ -18,7 +18,7 @@ def crc16(data: bytes) -> int:
 @phase(kind="setup")
 def flash_and_boot(t):
     t.dut.flash(t.artifact)  # every image in flasher_args.json; esptool resets the chip after
-    t.dut.console.expect(r"ESP-ROM:esp32c3", timeout="10s")
+    t.dut.console.expect(r"ESP-ROM:esp32\w*", timeout="10s")  # any ESP32 family chip
 
 
 @phase
