@@ -2,7 +2,7 @@
 
 The inventory belongs to whoever runs the hardware; plans never reference it. Jigworks finds it
 via `--inventory`, then `inventory:` in `config.yaml`, then `./lab/`. Every `*.yaml` in the
-directory is loaded. JSON Schema: [`schemas/inventory.schema.json`](../schemas/inventory.schema.json).
+directory is loaded. JSON Schema: [`schemas/inventory.schema.json`](https://github.com/jigworks-dev/jigworks/blob/main/schemas/inventory.schema.json).
 
 ```yaml
 lab: oakland-bench

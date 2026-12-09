@@ -2,7 +2,7 @@
 
 The plan is the public contract between a project and Jigworks. It lives at the repo root, names
 what to build, which tests to run and what hardware they need, and never names a lab, station or
-serial number. JSON Schema: [`schemas/plan.schema.json`](../schemas/plan.schema.json).
+serial number. JSON Schema: [`schemas/plan.schema.json`](https://github.com/jigworks-dev/jigworks/blob/main/schemas/plan.schema.json).
 `jigworks check` validates everything below and prints the job graph per event.
 
 ## YAML rules

@@ -121,6 +121,7 @@ Seven weeks, matching the spec's milestone table, plus a half-week of skeleton w
 ### Week 0–1 · Skeleton, plan model, `check`, local build, record model
 
 **Build**
+
 - Project skeleton: `pyproject.toml`, uv lock, ruff/pyright/pytest config, CI workflow, `jigworks --version`, `--json` output envelope (`{"schema": "jigworks.cli.<cmd>/1", "data": ...}`), home-dir resolution (D1).
 - `util/`: ULIDs, duration parsing, quantity parsing (shared with units later), atomic file write.
 - `plan/loader.py`: ruamel `YAML(typ="safe", pure=True)` with version 1.2; compose-level lint that rejects anchors/aliases and flags **plain** (unquoted) scalars `yes|no|on|off|y|n|true-ish variants`; local `include` merge.
@@ -133,6 +134,7 @@ Seven weeks, matching the spec's milestone table, plus a half-week of skeleton w
 - `jigworks check [--event E] [--json]` prints the job graph as a tree / JSON.
 
 **Tests**
+
 - Golden-file tests for the spec's example plan → job graph.
 - Property tests for selectors and duration/quantity parsing.
 - Build tests using `build.command` with a fake script that emits a tiny ELF (checked-in fixture), so CI needs no Zephyr.
@@ -143,6 +145,7 @@ Seven weeks, matching the spec's milestone table, plus a half-week of skeleton w
 ### Week 2 · Station handle, drivers, inventory, `lab check`
 
 **Build**
+
 - `station/inventory.py`: models for `stations.yaml` (labels merge device-over-station, devices, instruments, canary); validation; `jigworks lab list | show`.
 - `drivers/base.py` protocols: `Power.on/off/cycle`, `Flash.flash(artifact)/erase/reset/device_id`, `Console.open/expect/send/close`. Every call is timestamped into a driver action log owned by the handle.
 - Drivers: `uhubctl` (`uhubctl -l <hub> -p <port> -a on|off|cycle`, verify via status output), `west` (D5; `--runner nrfutil|jlink --dev-id <serial>`; `device_id` reads FICR DEVICEID via nrfutil/`nrfjprog --memrd`), `esptool` (`write_flash`, `read_mac` for `dut_id`, reset via DTR/RTS), `pyocd` (flash/reset/unique ID), `serial` (pyserial reader thread → ring buffer + timestamped log file; `expect` with regex and timeout on the buffer), `none`.
@@ -159,6 +162,7 @@ Seven weeks, matching the spec's milestone table, plus a half-week of skeleton w
 ### Week 3 · Test kit, QEMU provider, `jigworks run` end to end
 
 **Build**
+
 - `testkit/units.py` (D10), `measurement.py` (name, unit, optional dimensions; values stored SI with display unit), `validators.py` (`in_range`, `equals`, plus `matches`/`within_pct` cheaply; marginal limits are deferred per spec but the record fields exist), plan `limits` override with `limit_source: test|plan` and per target/variant overrides.
 - `testkit/api.py`: `test()`, `@phase(kind=...)`, `@measures(...)`, `t.measure`, `t.attach`, `t.clock`. `checkpoint()`, `subtest()`, `@monitors` raise "not in POC" so the API names are reserved.
 - `testkit/runner.py`: phase results `continue/stop/repeat(bounded)/skip/fail`; unset declared measurement fails the phase; exceptions → phase error (to diagnosers); **teardown phases run whenever all setup phases completed**, including after timeouts (child installs SIGTERM handler that jumps to teardown; parent SIGKILLs after a grace period).
@@ -178,6 +182,7 @@ Seven weeks, matching the spec's milestone table, plus a half-week of skeleton w
 ### Week 4 · Queue, leases, daemon, poller
 
 **Build**
+
 - `records/index.py`: SQLAlchemy Core schema for all spec tables (`run`, `job`, `attempt`, `measurement`, `diagnosis`, `artifact`, `station_event`, `lease`, `lease_station`, `case`, `case_group`) plus `queue`; WAL mode; single-writer assertion. (Pulled forward from week 6 because queue and leases need it.)
 - `sched/queue.py`: priority classes (release 100, interactive 80, pr 50, nightly 20, background 10), FIFO with aging within class.
 - `sched/matcher.py`: filter `ready` + selector, prefer best health then LRU, `unschedulable` when no inventory station could ever match.
@@ -194,6 +199,7 @@ Seven weeks, matching the spec's milestone table, plus a half-week of skeleton w
 ### Week 5 · Health: canary, station states, requalify, broken vs failed, retry on sibling
 
 **Build**
+
 - `station/states.py`: pure state machine for `ready/leased/resetting/suspect/quarantined` (`drained` reserved), every transition written as a `station_event` and to `stations/<id>/history.jsonl`.
 - `station/canary.py`: flash `canary.image`, expect `canary.expect`; run before a lease if idle > N; on entering `suspect` enqueue a `background` canary job that bypasses `ready`-only matching.
 - Health score (D9) updated per job from station-kind diagnoses; quarantine on two consecutive failed canaries or threshold; notify = log + station page (chat adapter is Phase 2a) + optional hook command in config.
@@ -208,6 +214,7 @@ Seven weeks, matching the spec's milestone table, plus a half-week of skeleton w
 ### Week 6 · Index, gates, run outcome, static report
 
 **Build**
+
 - Index ingestion of all records (non-passing cases + per-group counts only; passing leaves stay in files), and `index rebuild` from `results/`.
 - `records/gates.py`: tiny grammar, hand-written parser, no `eval`: `passed`, and comparisons over `value`, `delta`, `delta_pct` with `<, <=, ==, >=, >` and numeric literals with optional units. POC gate types: `tests` + `passed` and `measurement` + `delta_pct`. Scope rules, `passed/failed/unknown` semantics, `no_baseline` note, baseline selection (push: last completed run on same branch; tag/manual: `baseline` field or none).
 - Run outcome `passed/failed/incomplete`, written to run.json and index.
@@ -259,10 +266,10 @@ Fakes are part of the product (spec: "accept community drivers with tests on fak
 
 - **Critical path:** plan model → executor/testkit → leases/daemon → health/retry → gates/report. Weeks 2 (drivers) and 3 (QEMU) can overlap partially; bench hardware should be on the desk before week 2.
 - **Highest schedule risks:**
-  - *Real-hardware quirks* (uhubctl hubs that don't really cut power, serial ports renumbering, J-Link install friction). Mitigation: buy the bench in week 0, use `/dev/serial/by-id`, test the hub model first.
-  - *QEMU provider launching outside the build dir* (D5). Mitigation: fall back to running from the retained build dir in the POC.
-  - *Teardown under every failure mode.* Mitigation: rule 6 (parent-owned teardown) and the crash/unplug tests land with the feature, not in week 7.
-  - *Index pulled forward to week 4* shifts some week-6 work earlier; week 6 then focuses on gates and report.
+    - *Real-hardware quirks* (uhubctl hubs that don't really cut power, serial ports renumbering, J-Link install friction). Mitigation: buy the bench in week 0, use `/dev/serial/by-id`, test the hub model first.
+    - *QEMU provider launching outside the build dir* (D5). Mitigation: fall back to running from the retained build dir in the POC.
+    - *Teardown under every failure mode.* Mitigation: rule 6 (parent-owned teardown) and the crash/unplug tests land with the feature, not in week 7.
+    - *Index pulled forward to week 4* shifts some week-6 work earlier; week 6 then focuses on gates and report.
 
 ---
 
@@ -271,6 +278,7 @@ Fakes are part of the product (spec: "accept community drivers with tests on fak
 Ordered by dependency; each phase starts only when the previous gate is met, and ends with a `docs/decisions/` inspiration review.
 
 **Phase 2a · Team-ready (~4 person-months)**: detailed in [phase2a_plan.md](phase2a_plan.md).
+
 1. Postgres CI matrix for the data-access layer (start of phase, so backend-specific SQL is caught early).
 2. Remote station agent: `jigworks agent`, HTTP + WebSocket, OpenAPI/JSON Schema from the same models; the `Station` handle gains a remote implementation behind the same protocols.
 3. `gpio` (libgpiod) and `meter` (PPK2) drivers; monitors; marginal limits; checkpoints and subtests.

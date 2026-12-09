@@ -122,7 +122,7 @@ def render_stations(board: str, det: Detection | None) -> tuple[str, list[str]]:
     found = [p for p in (det.ports if det else []) if p.family == family]
     msgs: list[str] = []
     if not found:
-        how = "Fill in the CHANGE-ME values (docs/bench-guide.md, 'Find the identifiers')."
+        how = "Fill in the CHANGE-ME values (https://jigworks-dev.github.io/jigworks/bench-guide/#find-the-identifiers)."
         body = STATION.format(
             sid=f"{board_name}-a",
             board_name=board_name,

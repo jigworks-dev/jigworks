@@ -24,6 +24,16 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   event log nobody wrote to: `jigworks run` through the daemon (and `wait_for_run` before its
   0.6.0 workaround) waited forever, and the run's record could be reset to `queued`. The log
   and the placeholder record now exist before the run is queued.
+* The fake board's state file is replaced atomically: an unlocked read during a write saw an
+  empty state (a rare CI failure in the remote-agent tests).
+
+### Docs
+
+* A documentation site, [jigworks-dev.github.io/jigworks](https://jigworks-dev.github.io/jigworks/),
+  built with MkDocs (Material) from `docs/` and the README's and changelog's sections, published
+  to GitHub Pages from main. Pages keep their `docs/` paths; pull requests build it in strict
+  mode, so broken links fail. Preview with `uv run --group docs mkdocs serve`.
+* Code messages, the README and the changelog link to the site instead of `docs/` files.
 
 ### Releases
 
@@ -33,11 +43,11 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 ### Plan
 
 * Phase 2a's exit gate no longer waits on outside teams
-  ([decision 0005](docs/decisions/0005-phase2a-gate-without-outside-teams.md)): a
+  ([decision 0005](https://jigworks-dev.github.io/jigworks/decisions/0005-phase2a-gate-without-outside-teams/)): a
   clean-environment install rehearsal and a 100-run soak across both bench agents take their
   place.
 * Phase 2a closed: the gate review is
-  [decision 0006](docs/decisions/0006-phase2a-review.md).
+  [decision 0006](https://jigworks-dev.github.io/jigworks/decisions/0006-phase2a-review/).
 
 ## 0.6.0 (Phase 2a, M8)
 
@@ -155,7 +165,7 @@ Raspberry Pi 4 on Wi-Fi, an Orange Pi 5 over Tailscale) driven from a Mac.
 
 * `jigworks agent` serves a bench host's stations to a coordinator daemon: HTTP per driver call,
   a WebSocket per console, artifacts cached by sha256. Tests can't tell a remote station from a
-  local one. See [docs/remote-agent.md](docs/remote-agent.md).
+  local one. See [docs/remote-agent.md](https://jigworks-dev.github.io/jigworks/remote-agent/).
 * Agents register with `POST /agents/register` using a token with the new `agent` scope.
   `jigworks status` shows each agent and its link. An edit to an agent's stations (labels,
   ports, power wiring) reaches the coordinator at the next registration.
@@ -202,7 +212,7 @@ Raspberry Pi 4 on Wi-Fi, an Orange Pi 5 over Tailscale) driven from a Mac.
 * Serial ports by USB serial number: `port: usb:000683612121` (or `usb:<serial>#<n>` for a device
   with several ports) resolves through pyserial on macOS and Linux, every time the port opens.
   Works for the serial console, esptool, power-cycle reattach and `lab check --wiring`.
-* CI runs the suite on macOS; [docs/macos.md](docs/macos.md) lists what works and the gaps.
+* CI runs the suite on macOS; [docs/macos.md](https://jigworks-dev.github.io/jigworks/macos/) lists what works and the gaps.
 
 ### Tests
 
@@ -282,7 +292,7 @@ The first release on PyPI: `pip install "jigworks[hardware]"`.
   naming the measurement, instead of none.
 * Fix: `jigworks enqueue` (and the git hook) was refused by the API since M2.
 * Gate records gain `kind` (`tests` or `measurement`); run records gain a filled `override`.
-* Docs: [adopting Jigworks](docs/adopting.md), a systemd unit in the bench guide.
+* Docs: [adopting Jigworks](https://jigworks-dev.github.io/jigworks/adopting/), a systemd unit in the bench guide.
 * Releases publish to PyPI through trusted publishing (no stored token).
 
 ### HTTP API, tokens, webhooks, schedules (M2)
@@ -316,4 +326,4 @@ Plans, job graphs and local builds with provenance; stations with `uhubctl`, `we
 `esptool`, `pyocd` and `serial` drivers; the test kit, QEMU and Twister runners; the daemon,
 queue, leases and git poller; canaries, station health, `broken` vs `failed` and retries on a
 sibling; the index, gates and static report; `jigworks init` with board detection. Verified on
-the reference bench ([decision 0003](docs/decisions/0003-phase1-review.md)).
+the reference bench ([decision 0003](https://jigworks-dev.github.io/jigworks/decisions/0003-phase1-review/)).

@@ -828,6 +828,7 @@ categories.yaml              # failure categories (see below)
 | case\_group | job\_id, path, passed, failed, broken, skipped |
 
 **Storage.** SQLite is the store for a single coordinator, including the POC, in WAL mode with the coordinator (or a daemon-less `jigworks run`) as the only writer. All access goes through one data-access layer (an ORM or equivalent) so the backend can change without touching the rest of Jigworks. Multi-coordinator deployments (Phase 3) use **PostgreSQL** behind the same layer (SQLAlchemy). The data is relational, with joins for history and gates, and multiple coordinators need concurrent writers. Self-hosters already run Postgres, and it keeps operations ordinary. Distributed SQLite options (LiteFS, rqlite, libSQL) were considered but either keep a single writer or add operational novelty. Two rules keep the switch cheap:
+
 - Records and attachments stay in files or object storage; the database is only an index that can be rebuilt from them.
 - From Phase 2a, Jigworks's own test suite runs against both SQLite and PostgreSQL, so backend-specific SQL is caught when it's written.
 

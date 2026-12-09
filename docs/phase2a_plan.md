@@ -61,6 +61,7 @@ by what a first outside team needs.
 ### M1 · Phase 1 leftovers, Postgres, formats (1 week)
 
 **Build**
+
 - Postgres CI matrix (D23); fix whatever SQLite-only SQL it finds.
 - nRF `dut_id` via `nrfutil device` (no `nrfjprog`); bound a hung `uhubctl` (run detached,
   abandon after the timeout, mark the station `suspect`).
@@ -73,6 +74,7 @@ by what a first outside team needs.
 ### M2 · TCP API, tokens, webhooks, schedules (2 weeks)
 
 **Build**
+
 - FastAPI app (D13) on the UDS socket and an optional TCP listener: `POST /runs`, `/runs/{id}`,
   `/jobs/{id}`, `/jobs/{id}/record`, `/jobs/{id}/attachments`, `/stations`, `/leases`. The CLI
   client moves over unchanged. OpenAPI document generated and committed like the schemas.
@@ -89,6 +91,7 @@ payloads; schedule firing with a fake clock.
 ### M3 · Forge and chat adapters; first outside team (2 weeks; the team: see decision 0005)
 
 **Build**
+
 - Commit status per gate plus a summary (GitHub, GitLab, Forgejo); `incomplete` → pending.
 - PR comment, edited in place: status counts, diagnosis categories, ROM/RAM deltas, links.
 - Chat: failures on main and quarantines to Slack, Matrix or Zulip (incoming webhooks).
@@ -108,6 +111,7 @@ test with them.
 ### M4 · Trust, approval, guardrails, operator commands (2 weeks)
 
 **Build**
+
 - Trust levels and per-commit approval (D17): untrusted runs build and run emulated tests, and
   their hardware jobs wait as `pending_approval`; the PR comment says how to approve.
 - Driver guardrails: flash drivers refuse fuse, option-byte and debug-lock writes (APPROTECT,
@@ -128,6 +132,7 @@ bench.
 ### M5–M6 · Remote station agent (4 weeks)
 
 **Build**
+
 - `jigworks agent` on a bench host: serves its inventory's stations (D18), holds the
   host-wide station locks, streams console and heartbeats over WebSocket, caches artifacts by
   hash, runs teardown itself when a lease expires (D19).
@@ -173,6 +178,7 @@ edits that never reached the coordinator, and canary-length CLI timeouts.
 ### M7 · gpio, meter, monitors, richer test kit (3 weeks)
 
 **Build**
+
 - `gpio` driver (`set`, `get`, `wait_edge` on the agent host, D21); the example's `timing` test
   runs on hardware (needs the jumpers).
 - `meter` driver: PPK2 `sample(rate, duration)` → series attachment plus summary measurements
@@ -211,6 +217,7 @@ not scheduled yet; M8 is next.
 ### M8 · pytest runner, MCP, docs, the gate (2 weeks)
 
 **Build**
+
 - pytest plugin: tests written in pytest get the station handle as a fixture, and their results
   become test records (spec risk: "test kit overlaps with pytest habits").
 - `jigworks mcp` (D22): run, status, record, lease and repro as MCP tools.

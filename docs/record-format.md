@@ -1,7 +1,7 @@
 # Record formats (v1)
 
 Results are files; the SQLite index (`index.db`) is rebuilt from them with
-`jigworks report --rebuild-index`. Schemas: [`schemas/`](../schemas).
+`jigworks report --rebuild-index`. Schemas: [`schemas/`](https://github.com/jigworks-dev/jigworks/tree/main/schemas).
 
 ```
 results/

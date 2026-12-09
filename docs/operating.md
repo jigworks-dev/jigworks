@@ -38,7 +38,7 @@ process of one user on a host (the daemon, `lab lease`, an agent) shares them.
 
 ## `config.yaml`
 
-All keys are optional; [`schemas/config.schema.json`](../schemas/config.schema.json) is the full
+All keys are optional; [`schemas/config.schema.json`](https://github.com/jigworks-dev/jigworks/blob/main/schemas/config.schema.json) is the full
 schema. Secrets can be `env:NAME` to read the environment.
 
 ```yaml
@@ -154,5 +154,5 @@ pip install -U "jigworks[hardware]"     # in the daemon's environment; then each
 systemctl --user start jigworks
 ```
 
-Read the [changelog](../CHANGELOG.md) first for anything that needs a change to `config.yaml`,
+Read the [changelog](changelog.md) first for anything that needs a change to `config.yaml`,
 plans or inventories. Records carry a `schema_version` (`1` so far).

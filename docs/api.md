@@ -10,7 +10,7 @@ Errors are JSON: `{"error": "..."}` with the HTTP status. Over TCP, `POST /runs`
 the daemon's configured repos (`plan_root` and `inventory` are local-only), and `by` fields are
 replaced by the token's name.
 
-This page is generated from [`schemas/openapi.json`](../schemas/openapi.json); regenerate both
+This page is generated from [`schemas/openapi.json`](https://github.com/jigworks-dev/jigworks/blob/main/schemas/openapi.json); regenerate both
 with `python -m jigworks.plan.schema` and `python -m jigworks.api.reference > docs/api.md`.
 
 | Scope | Allows |

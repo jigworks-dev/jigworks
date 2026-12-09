@@ -1,0 +1,90 @@
+site_name: Jigworks
+site_description: Purpose-built CI/CD for embedded software, starting with Zephyr RTOS.
+site_url: https://jigworks-dev.github.io/jigworks/
+repo_url: https://github.com/jigworks-dev/jigworks
+repo_name: jigworks-dev/jigworks
+edit_uri: edit/main/docs/
+copyright: Apache-2.0
+
+# Pages keep the paths they had as plain Markdown in docs/, so links into them from the
+# README, the changelog, code messages and older releases keep working.
+docs_dir: docs
+watch: [README.md, CHANGELOG.md]  # `mkdocs serve` rebuilds when the included files change
+strict: true
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+  omitted_files: warn
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Quickstart: quickstart.md
+      - Writing a hardware test: writing-tests.md
+      - Commands: commands.md
+      - Adopting Jigworks: adopting.md
+      - Building a bench: bench-guide.md
+  - Operate:
+      - Running a lab: operating.md
+      - Remote stations: remote-agent.md
+      - Security: security.md
+      - macOS: macos.md
+      - Agents and MCP: mcp.md
+  - Reference:
+      - Plan format: plan-format.md
+      - Inventory format: inventory-format.md
+      - Record format: record-format.md
+      - HTTP API: api.md
+      - Concept mapping: concept-mapping.md
+  - Design:
+      - Specification: jigworks_specification.md
+      - Decisions:
+          - decisions/0001-poc-defaults.md
+          - decisions/0002-boot-failure-confirmation.md
+          - decisions/0003-phase1-review.md
+          - decisions/0004-console-went-silent.md
+          - decisions/0005-phase2a-gate-without-outside-teams.md
+          - decisions/0006-phase2a-review.md
+      - Phase 1 plan: implementation_plan.md
+      - Phase 2a plan: phase2a_plan.md
+  - Contributing: developing.md
+  - Changelog: changelog.md
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.details
+  # Pages that share text with the README include its sections, so the two can't drift.
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
