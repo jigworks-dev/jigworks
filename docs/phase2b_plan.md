@@ -158,8 +158,13 @@ The `bsim` provider is in (D31): one PHY per attempt, a device per node, bounded
 teardown. On the Linux host (BabbleSim built in the west workspace), Zephyr's heart-rate
 central and peripheral (`nrf52_bsim`) connect, subscribe and notify once a simulated second;
 ten simulated seconds take ~0.1 s. Rerunning with the recorded seed reproduced both consoles
-and the radio dump byte for byte; another seed diverged. Next: the BLE example on the two DKs
-and in the demo repo.
+and the radio dump byte for byte; another seed diverged.
+
+The same topology runs on the bench: a `ble` medium on `lab` is the air between the boards.
+`examples/ble-heart-rate` (Zephyr's heart-rate samples) passes on both: `sim` at 1.000 s per
+notification in ~0.1 s, `hw` on the two nRF52840 DKs at 0.99 s in ~40 s, flashing included. On
+the boards, notifications reached the console in pairs (3 ms apart, every 2 s); the test measures
+the rate over eight intervals.
 
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 

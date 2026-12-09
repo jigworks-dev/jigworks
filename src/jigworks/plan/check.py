@@ -232,7 +232,7 @@ MULTI_NODE_PROVIDERS = {"native_sim", "lab", "bsim"}  # lab: one station per rol
 RUNNABLE_MEDIA: dict[str, set[str]] = {
     "ip": {"native_sim"},
     "ethernet": {"native_sim"},
-    "ble": {"bsim"},
+    "ble": {"bsim", "lab"},  # on the lab, the air between the boards
 }
 
 

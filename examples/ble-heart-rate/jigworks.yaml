@@ -1,0 +1,33 @@
+schema_version: "1"
+name: ble-heart-rate
+
+defaults:
+  toolchain: "zephyr-sdk@0.17.2"
+  timeout: 5m
+
+builds:
+  - id: central
+    source: central
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+  - id: peripheral
+    source: peripheral
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+
+topologies:
+  hr:
+    nodes:
+      - { role: central, build: central }
+      - { role: peripheral, build: peripheral }
+    medium: { kind: ble }
+
+tests:
+  - id: hr-link
+    topology: hr
+    entry: tests/hr.py:test
+    variants:
+      sim: { provider: bsim, sim_length: 10s }
+      hw:
+        provider: lab
+        requires:
+          - { role: central, board: nrf52840dk }
+          - { role: peripheral, board: nrf52840dk }

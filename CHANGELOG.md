@@ -37,6 +37,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (`*_bsim` builds, `ble` medium), bounded by the variant's `sim_length` (simulated time,
   default 60s). The radio gets the attempt's seed and each node its own, so `jigworks repro`
   replays a run console for console; BabbleSim's radio dumps are attached under `radio/`.
+* A `ble` medium runs on the lab too (the air between the boards), so one topology runs on
+  BabbleSim and on a station per role; `examples/ble-heart-rate` does both.
 * Stopping a simulated node that had just exited no longer breaks the attempt on macOS
   (`killpg` answers EPERM there); an attempt's runner error now leaves its traceback in
   `runner.log`.

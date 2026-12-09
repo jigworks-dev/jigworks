@@ -201,3 +201,43 @@ def test_each_node_gets_its_roles_image(tmp_path):
 def test_medium_services_are_not_runnable_yet(tmp_path):
     text = PLAN.replace("      kind: ip\n", "      kind: ip\n      services: [echo]\n") + PAIR_TEST
     assert any("services" in m for c, m in _errors(_load(tmp_path, text)) if c == "unsupported")
+
+
+BLE = """\
+schema_version: "1"
+name: demo
+defaults:
+  toolchain: "zephyr-sdk@0.17.4"
+builds:
+  - id: central
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+  - id: peripheral
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+topologies:
+  link:
+    medium: { kind: ble }
+    nodes:
+      - { role: central, build: central }
+      - { role: peripheral, build: peripheral }
+tests:
+  - id: hr
+    topology: link
+    entry: tests/hr.py:test
+    variants:
+      sim: { provider: bsim, sim_length: 10s }
+      hw:
+        provider: lab
+        requires:
+          - { role: central, board: nrf52840dk }
+          - { role: peripheral, board: nrf52840dk }
+"""
+
+
+def test_a_ble_topology_runs_on_babblesim_and_on_the_lab(tmp_path):
+    lp = _load(tmp_path, BLE)
+    assert _errors(lp) == []
+    g = compile_plan(lp.plan, "manual")
+    sim = [j.key for j in g.jobs if j.key.startswith("test:hr:sim:")]
+    assert sim == ["test:hr:sim:nrf52_bsim"]
+    lp = _load(tmp_path, BLE.replace("provider: bsim, sim_length: 10s", "provider: native_sim"))
+    assert any("medium 'ble'" in m for c, m in _errors(lp) if c == "unsupported"), _errors(lp)

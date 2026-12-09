@@ -166,7 +166,8 @@ in its `environment`.
 What runs today: one-node topologies on every provider; multi-node topologies on `native_sim`
 (with or without an `ip`/`ethernet` medium), on `bsim` (`ble`) and on `lab`. `jigworks check`
 rejects what doesn't run yet: `medium.services`, and a medium on a provider that can't simulate
-it.
+it. On `lab`, a `ble` medium is the air between the boards: the same topology runs on BabbleSim
+and on a station per role.
 
 ### Several stations at once
 
