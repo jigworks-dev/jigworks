@@ -70,7 +70,7 @@ needs the Linux board and SD mux.
 - Bench: the example on the Pi's ESP32-C3s through the agent; a 20-run soak (criterion 1),
   which also covers Phase 2a's "ESP32 stations in a soak".
 
-**Status (Dec 9, 2026): done except the release.** ESP-IDF v6.1.1; `examples/esp-idf-demo`
+**Status (Dec 9, 2026): done, released as 0.7.0.** ESP-IDF v6.1.1; `examples/esp-idf-demo`
 and the [jigworks-demo-esp-idf](https://github.com/jigworks-dev/jigworks-demo-esp-idf) repo;
 [ESP-IDF guide](esp-idf.md). Soak (criterion 1): 20/20 runs passed on the bench's two
 ESP32-C3s through the Pi agent, 40 hardware tests, all on their first attempt with no
@@ -88,6 +88,15 @@ build tool's summary instead of the compiler's error. Both fixed.
 - Phase 2a carry-overs that need only this: a live fork PR from a second GitHub account
   (criterion 3 of Phase 2a), and the report's per-test history and station timeline (the Allure
   candidates from decision 0006) if they fit.
+
+**Status (Dec 9, 2026): the coordinator has moved; the fork PR and the nightly's first runs are
+open.** The Linux host is a Lenovo laptop (i7-1165G7, 8 threads, 32 GB, 240 GB NVMe, Ubuntu
+26.04) on the bench network and the tailnet: below D29's 300 GB, enough for now, revisit for
+Yocto in M5. It runs jigworks 0.7.0 from PyPI as a systemd user service (lingering on) with a
+Zephyr 4.2 workspace, Zephyr SDK 0.17.2 and ESP-IDF v6.1.1, and polls `jigworks-demo-fw` and
+`jigworks-demo-esp-idf` every 5 minutes. The Pi 4's agent registers with it instead of the Mac.
+Both demo repos have a `nightly` event at 2:00 (every test). The first manual runs passed:
+the Zephyr demo on an nRF52840 DK, and the ESP-IDF smoke and Unity tests on the two C3s.
 
 ### M3 · Topologies, native_sim and IP fixtures (3 weeks)
 

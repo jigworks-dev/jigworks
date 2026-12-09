@@ -139,7 +139,10 @@ Without gates, one implicit gate covers every job.
 ## `events`
 
 `push` (with `branches` globs), `tag` (with `tags` globs), `manual`, and `pr` (validated, not
-triggered yet). Any other name is a scheduled event and needs `cron` (validated; run it with
-`jigworks run --event <name>` until schedules arrive). `run` lists tests or `test:variant`;
+triggered yet). Any other name is a scheduled event and needs `cron`
+(`nightly: {cron: "0 2 * * *"}`): the daemon starts a run of it on the head of the repo's
+default branch (or the event's first literal `branches` entry) when the time passes, in the
+coordinator's local time; times missed while the daemon was down aren't caught up.
+`jigworks run --event <name>` runs one by hand. `run` lists tests or `test:variant`;
 omitted means every test and variant. An event that selects a test without the tests it `needs`
 is an error. `targets` narrows the whole event. `fail_fast` is accepted and ignored for now.

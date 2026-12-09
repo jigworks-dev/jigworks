@@ -208,6 +208,10 @@ After=network-online.target
 
 [Service]
 Environment=ZEPHYR_BASE=%h/zephyrproject/zephyr
+# Pin the SDK when several are installed (otherwise CMake's package registry picks one)
+Environment=ZEPHYR_SDK_INSTALL_DIR=%h/zephyr-sdk-0.17.2
+# ESP-IDF projects: where ESP-IDF is (the default is ~/esp/esp-idf); export.sh isn't needed
+Environment=IDF_PATH=%h/esp/esp-idf
 # Secrets referenced as env:NAME in config.yaml, one per line, mode 0600:
 EnvironmentFile=-%h/.config/jigworks/secrets.env
 # Tools west runs (nrfutil, JLink) must be on this PATH; the unit doesn't read your shell profile
