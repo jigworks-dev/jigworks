@@ -1,5 +1,7 @@
 # Jigworks: Phase 2a plan (team-ready)
 
+**Status: closed (Dec 2026).** Review: [decision 0006](decisions/0006-phase2a-review.md).
+
 Companion to [jigworks_specification.md](jigworks_specification.md) and the Phase 1
 [implementation plan](implementation_plan.md), whose guiding rules (§1) still apply. Phase 1
 closed in [decision 0003](decisions/0003-phase1-review.md).
@@ -261,7 +263,7 @@ files, which needs neither `uhubctl` nor its permissions), and "exists, kept" di
 to everyone (ESP32 USB-UARTs do need it; `lab check` says so). The rehearser knew the tool, so
 this checks the docs and the steps, not a newcomer's time (decision 0005).
 
-Left for the gate: the gate review.
+**Phase 2a closed**: the gate review is [decision 0006](decisions/0006-phase2a-review.md).
 
 ---
 

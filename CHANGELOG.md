@@ -36,6 +36,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   ([decision 0005](docs/decisions/0005-phase2a-gate-without-outside-teams.md)): a
   clean-environment install rehearsal and a 100-run soak across both bench agents take their
   place.
+* Phase 2a closed: the gate review is
+  [decision 0006](docs/decisions/0006-phase2a-review.md).
 
 ## 0.6.0 (Phase 2a, M8)
 
