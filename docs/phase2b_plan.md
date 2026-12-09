@@ -70,6 +70,15 @@ needs the Linux board and SD mux.
 - Bench: the example on the Pi's ESP32-C3s through the agent; a 20-run soak (criterion 1),
   which also covers Phase 2a's "ESP32 stations in a soak".
 
+**Status (Dec 9, 2026): done except the release.** ESP-IDF v6.1.1; `examples/esp-idf-demo`
+and the [jigworks-demo-esp-idf](https://github.com/jigworks-dev/jigworks-demo-esp-idf) repo;
+[ESP-IDF guide](esp-idf.md). Soak (criterion 1): 20/20 runs passed on the bench's two
+ESP32-C3s through the Pi agent, 40 hardware tests, all on their first attempt with no
+diagnoses (smoke 12.5–15.5 s, Unity tests 14.0–20.9 s, about 1 run a minute). The first
+hardware runs found two bugs the unit tests hadn't: a Unity selection that ran nothing passed
+(the demo's test app dropped its `TEST_CASE`s at link time), and failed builds reported the
+build tool's summary instead of the compiler's error. Both fixed.
+
 **Release 0.7.0** after M1: ESP-IDF support is useful before the rest of the phase.
 
 ### M2 · The Linux host (1 week)
