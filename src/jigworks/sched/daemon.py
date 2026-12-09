@@ -251,7 +251,12 @@ class Daemon:
         assert self.index is not None
         run_id = new_id("run")
         priority = body.get("priority") or "interactive"
-        self.index.enqueue(run_id, PRIORITY_VALUE.get(priority, 50), body)
+        # The event log and the placeholder record exist before the run is queued: the dispatch
+        # loop may claim it at once, and a log created after that would be one nobody writes to
+        # (clients following it never saw the run finish), a placeholder written after it would
+        # overwrite the running run's record.
+        with self._lock:
+            self.logs.setdefault(run_id, EventLog())
         # A placeholder run record so `status` shows it before it starts.
         ResultsTree(self.home.results).write_run(
             RunRecord(
@@ -269,8 +274,7 @@ class Daemon:
                 author=body.get("author"),
             )
         )
-        with self._lock:
-            self.logs[run_id] = EventLog()
+        self.index.enqueue(run_id, PRIORITY_VALUE.get(priority, 50), body)
         return run_id
 
     # ------------------------------------------------------------------ remote agents

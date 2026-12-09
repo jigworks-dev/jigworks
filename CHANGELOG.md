@@ -18,6 +18,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   without `uhubctl`, says what to check when it finds no board (`nrfutil device list`,
   `/dev/serial/by-id/`) and to rerun with `--force`, and "exists, kept" mentions `--force`.
 
+### Fixes
+
+* A run claimed by the daemon the moment it was queued could leave its client following an
+  event log nobody wrote to: `jigworks run` through the daemon (and `wait_for_run` before its
+  0.6.0 workaround) waited forever, and the run's record could be reset to `queued`. The log
+  and the placeholder record now exist before the run is queued.
+
 ### Releases
 
 * The release workflow publishes nothing unless the `ci` workflow passed on the tagged commit

@@ -50,6 +50,24 @@ def test_socket_is_private(daemon, home):
     assert stat.S_IMODE(home.socket.stat().st_mode) == 0o600
 
 
+def test_a_run_claimed_as_soon_as_it_is_queued_is_followed(daemon, home, project):
+    """The dispatch loop may claim a run before ``submit()`` returns. Its client must still
+    follow the events the run writes (a log created after the claim was one nobody wrote to,
+    and following it hung), and its record mustn't be reset to the queued placeholder."""
+    real_enqueue = daemon.index.enqueue
+
+    def enqueue_and_wait_for_the_claim(run_id, priority, body):
+        real_enqueue(run_id, priority, body)
+        deadline = time.monotonic() + 10
+        while run_id not in daemon.running and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert run_id in daemon.running
+
+    daemon.index.enqueue = enqueue_and_wait_for_the_claim
+    run = DaemonClient(home).submit_and_follow(RunRequest(plan_root=project), None)
+    assert run["outcome"] == "passed"
+
+
 def test_local_api_reads_runs_jobs_records_attachments(daemon, home, project):
     run = DaemonClient(home).submit_and_follow(RunRequest(plan_root=project), None)
     assert run["outcome"] == "passed"
