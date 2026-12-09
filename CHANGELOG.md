@@ -37,6 +37,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (`*_bsim` builds, `ble` medium), bounded by the variant's `sim_length` (simulated time,
   default 60s). The radio gets the attempt's seed and each node its own, so `jigworks repro`
   replays a run console for console; BabbleSim's radio dumps are attached under `radio/`.
+* A flash that fails on a protected nRF chip (AP-Protect, as new nRF5340s ship) says how to
+  unlock it (`nrfutil device recover`) instead of only an exit code; other flash failures name
+  the tool and its last line of output.
 * Nothing a simulated attempt starts outlives it, however it ends: simulators, BabbleSim's PHY,
   QEMU and the network helper are written to a ledger as they start, which the executor sweeps
   when the attempt ends (a killed test process never runs its own teardown) and the next engine

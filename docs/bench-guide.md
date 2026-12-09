@@ -27,6 +27,10 @@ works; x86 needs nothing different.
        (the download needs a license click; `wget` gets an HTML page that `apt` rejects with
        "Invalid archive signature"), then `sudo apt install ./JLink_Linux_*.deb`.
      * `nrfjprog` is optional (lets Jigworks read the chip's FICR device ID).
+     * **nRF5340 DK:** new chips ship with AP-Protect on, so nothing flashes until it's unlocked
+       once with `nrfutil device recover --serial-number <J-Link serial>` (it erases the chip; a
+       flash fails with that hint until then). Its application core's console is the J-Link's
+       third serial port (`...-if04`), not the first.
 3. **ESP32 DevKitC.** Nothing beyond `jigworks[hardware]` (it brings esptool). The board's
     USB-UART is shared by flashing and the console; Jigworks hands the port between them, and the
     console opens with DTR/RTS released (`dtr: false, rts: false`, written by `jigworks init`)
