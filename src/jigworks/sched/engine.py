@@ -226,8 +226,14 @@ class Engine:
             tc = prov.check_toolchain(plan.defaults.toolchain, provenance.tools)
             if not tc.ok:
                 raise RunError(f"toolchain check failed: {tc.message}")
-            if prov.west_workspace(lp.root) is None:
-                raise RunError(prov.NO_WORKSPACE_HELP.format(root=lp.root))
+            from jigworks.build.systems import system_for
+
+            for system in {
+                system_for(b).name: system_for(b) for b in plan.builds if b.command is None
+            }.values():
+                problem = system.preflight(lp.root)
+                if problem:
+                    raise RunError(problem)
         provenance.build_flags = {b.id: list(b.extra_args) for b in plan.builds}
 
         run_id = req.run_id or new_id("run")

@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from jigworks.plan.compile import CompileError, compile_plan, parse_selection, variant_targets
 from jigworks.plan.loader import LoadedPlan
-from jigworks.plan.models import BUILTIN_EVENTS, Plan
+from jigworks.plan.models import BUILTIN_EVENTS, Build, Plan
 from jigworks.plan.selectors import SelectorError, board_name, parse_requires, revision_scheme
 from jigworks.records.gate_rules import RuleError, parse_rule
 from jigworks.station.inventory import Inventory
@@ -101,11 +101,57 @@ def _check_references(lp: LoadedPlan, plan: Plan) -> None:
         )
 
 
+# ESP-IDF's targets (``idf.py --list-targets``, v6.1, plus preview targets); a newer chip only
+# warns, so a new ESP-IDF isn't blocked by this list.
+ESP_IDF_TARGETS = frozenset(
+    [
+        "esp32",
+        "esp32s2",
+        "esp32s3",
+        "esp32c2",
+        "esp32c3",
+        "esp32c5",
+        "esp32c6",
+        "esp32c61",
+        "esp32h2",
+        "esp32h21",
+        "esp32h4",
+        "esp32p4",
+    ]
+)
+
+
+def _check_esp_idf(lp: LoadedPlan, b: Build, i: int) -> None:
+    if b.snippets:
+        lp.diag(
+            "error",
+            "esp_idf_snippets",
+            f"build {b.id!r}: snippets are a Zephyr feature; for ESP-IDF use extra_args "
+            "(e.g. -DSDKCONFIG_DEFAULTS=...)",
+            "builds",
+            i,
+            "snippets",
+        )
+    for target in b.targets:
+        if target not in ESP_IDF_TARGETS:
+            lp.diag(
+                "warning",
+                "esp_idf_target",
+                f"build {b.id!r}: {target!r} isn't an ESP-IDF target this Jigworks knows "
+                f"({', '.join(sorted(ESP_IDF_TARGETS))}); ESP-IDF targets are chips, not boards",
+                "builds",
+                i,
+                "targets",
+            )
+
+
 def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
     if plan.topologies:
         lp.diag("error", "unsupported", "topologies are not supported yet (Phase 2b)", "topologies")
     for i, b in enumerate(plan.builds):
-        if b.system != "zephyr":
+        if b.system == "esp-idf":
+            _check_esp_idf(lp, b, i)
+        elif b.system != "zephyr":
             lp.diag(
                 "error",
                 "unsupported",

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from jigworks.build import size
 from jigworks.build.artifacts import ArtifactStore
+from jigworks.build.systems import system_for
 from jigworks.plan.models import Build, Plan
 from jigworks.records.models import (
     DiagnosisRecord,
@@ -22,7 +23,6 @@ from jigworks.records.models import (
     TestRecord,
 )
 from jigworks.util.timefmt import iso
-from jigworks.util.tools import tool
 
 
 @dataclass
@@ -41,30 +41,31 @@ class BuildContext:
 
 
 def build_command(build: Build, target: str, build_dir: Path, source: Path) -> list[str] | str:
-    """``west build`` for the target, or the plan's ``build.command`` (run through the shell)."""
+    """The build system's command for the target, or the plan's ``build.command`` (run through
+    the shell)."""
     if build.command is not None:
         return build.command
-    argv = [tool("west"), "build", "-b", target, "-d", str(build_dir), "--pristine", "auto"]
-    for s in build.snippets:
-        argv += ["-S", s]
-    argv.append(str(source))
-    if build.extra_args:
-        argv += ["--", *build.extra_args]
-    return argv
+    return system_for(build).command(build, target, build_dir, source)
 
 
-def _collect_artifacts(build: Build, build_dir: Path) -> dict[str, Path]:
+def artifact_patterns(build: Build) -> list[str]:
+    return (
+        list(build.artifacts)
+        if build.artifacts is not None
+        else [*system_for(build).default_artifacts]
+    )
+
+
+def _collect_artifacts(build: Build, build_dir: Path, source: Path) -> dict[str, Path]:
     files: dict[str, Path] = {}
-    for pattern in build.artifacts:
+    for pattern in artifact_patterns(build):
         for match in sorted(glob.glob(str(build_dir / pattern), recursive=True)):
             p = Path(match)
             if p.is_file():
                 files[str(p.relative_to(build_dir))] = p
-    # Keep what flashing and QEMU need beyond the binaries (decision D5).
-    for extra in ("zephyr/runners.yaml", "zephyr/.config"):
-        p = build_dir / extra
-        if p.exists():
-            files.setdefault(extra, p)
+    if build.command is None:
+        for name, p in system_for(build).extra_files(build_dir, source).items():
+            files.setdefault(name, p)
     return files
 
 
@@ -115,8 +116,9 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
         "JIGWORKS_SOURCE": str(source),
         "JIGWORKS_BUILD_ID": build.id,
     }
+    system = system_for(build)
     if build.command is None:
-        west_env_defaults(env)
+        system.environment(env)
     record = TestRecord(
         kind="build",
         test_id=f"{ctx.plan.name}/build:{build.id}",
@@ -124,7 +126,7 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
         attempt=ctx.attempt,
         run_id=ctx.run_id,
         target=target,
-        runner="command" if build.command is not None else "west",
+        runner="command" if build.command is not None else system.runner,
         status="passed",
         started_at=started,
         environment=dict(ctx.environment),
@@ -133,11 +135,7 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
     phase = PhaseRecord(name="build", started_at=started)
     record.phases.append(phase)
 
-    cwd = ctx.plan_root
-    if build.command is None:
-        from jigworks.build.provenance import west_workspace
-
-        cwd = west_workspace(ctx.plan_root) or ctx.plan_root
+    cwd = ctx.plan_root if build.command is not None else system.cwd(ctx.plan_root, source)
     shell = isinstance(cmd, str)
     printable = cmd if shell else shlex.join(cmd)
     with log_path.open("w") as log:
@@ -168,7 +166,11 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
             msg = f"build timed out after {ctx.timeout_s:.0f}s"
             diag = DiagnosisRecord(code="build_timeout", kind="code", message=msg, phase="build")
         elif rc == 127:
-            msg = "build command not found (is west on PATH?)"
+            msg = (
+                "build command not found"
+                if build.command is not None
+                else f"build command not found (is {system.tool_name} on PATH?)"
+            )
             diag = DiagnosisRecord(
                 code="build_tool_missing", kind="test", message=msg, phase="build"
             )
@@ -189,9 +191,12 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         return record
 
-    files = _collect_artifacts(build, tmp_dir)
-    elf = next((p for rel, p in files.items() if rel.endswith(".elf")), None)
-    rom, ram, source_kind = size.measure(log_text, elf)
+    files = _collect_artifacts(build, tmp_dir, source)
+    if build.command is None:
+        rom, ram, source_kind = system.sizes(log_text, tmp_dir, files)
+    else:
+        elf = next((p for rel, p in files.items() if rel.endswith(".elf")), None)
+        rom, ram, source_kind = size.measure(log_text, elf)
     meta: dict[str, object] = {"build": build.id, "target": target, "size_source": source_kind}
     if target.startswith("qemu") or (tmp_dir / "qemu-command.json").exists():
         from jigworks.station.providers.qemu import capture_qemu_command
@@ -200,7 +205,7 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
         if qemu_cmd:
             meta["qemu_command"] = qemu_cmd
     if not files:
-        msg = f"build produced none of the declared artifacts {build.artifacts}"
+        msg = f"build produced none of the declared artifacts {artifact_patterns(build)}"
         record.status = "broken"
         record.message = msg
         record.diagnoses.append(
@@ -241,11 +246,3 @@ def _error_line(log_text: str) -> str | None:
         if _ERROR_RX.search(ln) and not ln.lower().startswith("usage:"):
             return ln[:200]
     return lines[-1][:200] if lines else None
-
-
-def west_env_defaults(env: dict[str, str]) -> dict[str, str]:
-    """Zephyr's own default, spelled out: with CMake 4 (Homebrew's, on macOS) Zephyr 4.2's SDK
-    lookup fails when ``ZEPHYR_TOOLCHAIN_VARIANT`` is unset ("if given arguments ... Unknown
-    arguments specified" in FindZephyr-sdk.cmake)."""
-    env.setdefault("ZEPHYR_TOOLCHAIN_VARIANT", "zephyr")
-    return env

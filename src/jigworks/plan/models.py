@@ -69,14 +69,13 @@ class Defaults(StrictModel):
 
 class Build(StrictModel):
     id: Ident
-    system: Literal["zephyr", "yocto"] = "zephyr"
+    system: Literal["zephyr", "esp-idf", "yocto"] = "zephyr"
     source: str = "."
     targets: list[str] = Field(default_factory=list)
     extra_args: list[str] = Field(default_factory=list)
     snippets: list[str] = Field(default_factory=list)
-    artifacts: list[str] = Field(
-        default_factory=lambda: ["zephyr/zephyr.elf", "zephyr/zephyr.hex", "zephyr/zephyr.bin"]
-    )
+    # globs in the build dir; unset: the system's own (zephyr: zephyr.elf, .hex and .bin)
+    artifacts: list[str] | None = None
     command: str | list[str] | None = None
     # yocto (Phase 2b)
     kas: str | None = None
@@ -85,8 +84,8 @@ class Build(StrictModel):
 
     @model_validator(mode="after")
     def _targets_required(self) -> Build:
-        if self.system == "zephyr" and not self.targets:
-            raise ValueError("a zephyr build needs at least one target")
+        if self.system in ("zephyr", "esp-idf") and not self.targets:
+            raise ValueError(f"a {self.system} build needs at least one target")
         return self
 
 

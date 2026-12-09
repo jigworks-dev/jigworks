@@ -4,11 +4,19 @@
       "additionalProperties": false,
       "properties": {
         "artifacts": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Artifacts",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Artifacts"
         },
         "command": {
           "anyOf": [
@@ -93,6 +101,7 @@
           "default": "zephyr",
           "enum": [
             "zephyr",
+            "esp-idf",
             "yocto"
           ],
           "title": "System",

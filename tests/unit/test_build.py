@@ -139,7 +139,9 @@ def test_failed_build_summary_names_the_error():
 
 
 def test_west_builds_name_the_zephyr_toolchain():
-    from jigworks.build.runner import west_env_defaults
+    from jigworks.build.systems import Zephyr
+
+    west_env_defaults = Zephyr().environment
 
     assert west_env_defaults({})["ZEPHYR_TOOLCHAIN_VARIANT"] == "zephyr"
     assert (

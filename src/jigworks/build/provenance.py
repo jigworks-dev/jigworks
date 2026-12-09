@@ -21,7 +21,7 @@ from jigworks.records.models import Provenance
 from jigworks.util.tools import tool
 
 
-def _run(argv: list[str], cwd: Path | None = None, timeout: float = 30) -> str | None:
+def run_quiet(argv: list[str], cwd: Path | None = None, timeout: float = 30) -> str | None:
     if shutil.which(argv[0]) is None and not Path(argv[0]).is_file():
         return None
     try:
@@ -35,7 +35,7 @@ def _run(argv: list[str], cwd: Path | None = None, timeout: float = 30) -> str |
     return out.stdout.strip()
 
 
-def _first_version(text: str | None) -> str | None:
+def first_version(text: str | None) -> str | None:
     if not text:
         return None
     m = re.search(r"\d+\.\d+(?:\.\d+)?(?:[-.\w]*)?", text)
@@ -43,9 +43,9 @@ def _first_version(text: str | None) -> str | None:
 
 
 def git_info(repo: Path) -> tuple[str | None, str | None, bool]:
-    commit = _run(["git", "rev-parse", "HEAD"], cwd=repo)
-    ref = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo)
-    status = _run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo)
+    commit = run_quiet(["git", "rev-parse", "HEAD"], cwd=repo)
+    ref = run_quiet(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo)
+    status = run_quiet(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo)
     return commit, ref, bool(status)
 
 
@@ -72,20 +72,15 @@ def find_zephyr_sdk() -> tuple[str | None, Path | None]:
 
 
 def tool_versions() -> dict[str, str]:
+    """Versions of the tools every build system's builds may record, then each system's."""
+    from jigworks.build.systems import SYSTEMS
+
     versions: dict[str, str] = {}
-    for name, argv in {
-        "west": [tool("west"), "--version"],
-        "cmake": ["cmake", "--version"],
-        "ninja": ["ninja", "--version"],
-        "dtc": ["dtc", "--version"],
-        "git": ["git", "--version"],
-    }.items():
-        v = _first_version(_run(argv))
-        if v:
-            versions[name] = v
-    sdk, _ = find_zephyr_sdk()
-    if sdk:
-        versions["zephyr-sdk"] = sdk
+    for system in SYSTEMS.values():
+        versions.update(system.tool_versions())
+    git = first_version(run_quiet(["git", "--version"]))
+    if git:
+        versions["git"] = git
     return versions
 
 
@@ -101,7 +96,7 @@ def west_workspace(start: Path) -> Path | None:
     for base in bases:
         if not base.exists():
             continue
-        out = _run([tool("west"), "topdir"], cwd=base, timeout=30)
+        out = run_quiet([tool("west"), "topdir"], cwd=base, timeout=30)
         if out:
             return Path(out.strip())
     return None
@@ -116,7 +111,7 @@ NO_WORKSPACE_HELP = (
 
 def west_lock(workspace: Path) -> str | None:
     """``west manifest --freeze`` output, or None when not in a west workspace."""
-    return _run([tool("west"), "manifest", "--freeze"], cwd=workspace, timeout=120)
+    return run_quiet([tool("west"), "manifest", "--freeze"], cwd=workspace, timeout=120)
 
 
 @dataclass
@@ -138,22 +133,17 @@ def check_toolchain(spec: str | None, versions: dict[str, str]) -> ToolchainChec
             pinned=spec,
         )
     name, _, want = spec.partition("@")
-    if name == "zephyr-sdk":
-        found = versions.get("zephyr-sdk")
-        if found is None:
-            return ToolchainCheck(
-                False, f"toolchain {spec} required but no Zephyr SDK was found", spec
-            )
-        if found != want:
-            return ToolchainCheck(
-                False, f"toolchain {spec} required but zephyr-sdk {found} is installed", spec, found
-            )
-        return ToolchainCheck(True, f"zephyr-sdk {found}", spec, found)
+    from jigworks.build.systems import SYSTEMS
+
+    for system in SYSTEMS.values():
+        if name in system.toolchain_names():
+            return system.check_toolchain(name, want, versions)
     if name in versions:
         found = versions[name]
         return ToolchainCheck(found == want, f"{name} {found} (want {want})", spec, found)
+    known = " or ".join(f"{n}@..." for s in SYSTEMS.values() for n in s.toolchain_names())
     return ToolchainCheck(
-        False, f"unknown toolchain {spec!r}; use zephyr-sdk@X.Y.Z or image@sha256:...", spec
+        False, f"unknown toolchain {spec!r}; use {known} or image@sha256:...", spec
     )
 
 

@@ -71,6 +71,17 @@ class Device(_Model):
         return _labels(v)
 
 
+def device_chip(device: Device) -> str | None:
+    """The device's chip: its ``chip`` label, else the esptool flash driver's ``chip`` setting."""
+    if "chip" in device.labels:
+        return device.labels["chip"]
+    if device.flash is not None and device.flash.driver == "esptool":
+        chip = device.flash.settings.get("chip")
+        if chip and chip != "auto":
+            return str(chip)
+    return None
+
+
 class Instrument(_Model):
     model_config = ConfigDict(extra="allow")
     id: str
@@ -146,12 +157,24 @@ class Station(_Model):
         """Labels used for matching: the device's labels merged over the station's."""
         labels = {**self.labels, **device.labels}
         labels.setdefault("target", device.target)
+        chip = device_chip(device)
+        if chip:
+            labels.setdefault("chip", chip)  # ESP-IDF builds target a chip (Phase 2b D25)
         if device.gpio is not None:
             labels.setdefault("gpio", "true")  # `requires: { gpio: true }`
         for inst in self.instruments:
             if inst.wired_to in (None, device.role):
                 labels.setdefault(inst.kind, inst.id)
         return labels
+
+    def runs(self, device: Device, target: str) -> bool:
+        """Whether ``device`` can run a build for ``target``: a Zephyr board target that matches
+        the device's, or a chip (an ESP-IDF build's target) equal to the device's ``chip``."""
+        from jigworks.plan.selectors import target_matches
+
+        return target_matches(target, device.target) or (
+            "/" not in target and self.device_labels(device).get("chip") == target
+        )
 
     def matching_device(self, selector: Selector) -> Device | None:
         for d in self.devices:

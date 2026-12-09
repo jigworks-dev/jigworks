@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sys
+from pathlib import Path
 
 from jigworks.station.drivers._flashcommon import ToolFlash
 from jigworks.station.drivers.base import (
@@ -59,6 +61,25 @@ class EsptoolFlash(ToolFlash):
         return [*esptool_argv(), "--chip", self.chip, "--port", device]
 
     def flash(self, image: FlashImage) -> None:
+        layout = flash_layout(image)
+        if layout is not None:
+            chip, settings, images = layout
+            if chip and self.chip not in ("auto", chip):
+                raise DriverError(
+                    f"the image is for {chip} but this station's chip is {self.chip}",
+                    code="flash_failed",
+                )
+            base = self._base()
+            if chip and self.chip == "auto":
+                base[base.index("--chip") + 1] = chip
+            argv = [*base, "--baud", str(self.baud), "--after", self.after, "write_flash"]
+            for key in ("flash_mode", "flash_size", "flash_freq"):
+                if settings.get(key):
+                    argv += [f"--{key}", str(settings[key])]
+            for offset, path in images:
+                argv += [offset, str(path)]
+            self.run("flash", argv, "flash_failed")
+            return
         binary = image.pick("zephyr.bin", ".bin")
         if binary is None:
             raise DriverError("no .bin file to flash", code="flash_failed")
@@ -109,6 +130,37 @@ class EsptoolFlash(ToolFlash):
             ),
             (_present(self.port), f"port {self.port}"),
         ]
+
+
+def flash_layout(
+    image: FlashImage,
+) -> tuple[str | None, dict[str, str], list[tuple[str, Path]]] | None:
+    """(chip, flash settings, [(offset, file)]) from an ESP-IDF build's ``flasher_args.json``,
+    or None for a single-image build (Zephyr's ``zephyr.bin``). Option names are esptool's
+    underscore spellings, which esptool 4 and 5 both accept."""
+    args_file = image.files.get("flasher_args.json")
+    if args_file is None:
+        return None
+    try:
+        args = json.loads(args_file.read_text())
+    except (OSError, ValueError) as e:
+        raise DriverError(f"unreadable flasher_args.json: {e}", code="flash_failed") from e
+    images: list[tuple[str, Path]] = []
+    for offset, rel in sorted(
+        (args.get("flash_files") or {}).items(), key=lambda kv: int(kv[0], 0)
+    ):
+        path = image.files.get(rel)
+        if path is None:
+            raise DriverError(
+                f"flasher_args.json names {rel} but the artifact doesn't have it",
+                code="flash_failed",
+            )
+        images.append((offset, path))
+    if not images:
+        raise DriverError("flasher_args.json names no images", code="flash_failed")
+    settings = {k: str(v) for k, v in (args.get("flash_settings") or {}).items()}
+    chip = (args.get("extra_esptool_args") or {}).get("chip")
+    return (str(chip) if chip else None), settings, images
 
 
 def _present(spec: str) -> bool:

@@ -22,21 +22,32 @@ YAML 1.2, safe loader. Anchors and aliases are rejected. Unquoted `yes`, `no`, `
 | `builds`, `tests`, `gates`, `events` | Below |
 
 `toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
-`sdk_version`, or the run fails. `image@sha256:...` is recorded (container builds: later).
+`sdk_version`, or the run fails. `esp-idf@v6.1` (a release) or `esp-idf@v6.1.1` (a patch) must
+match the ESP-IDF in `$IDF_PATH` (default `~/esp/esp-idf`). `image@sha256:...` is recorded
+(container builds: later).
 
 ## `builds[]`
 
 One build job per target. Built-in measurements of phase `build`: `rom_bytes`, `ram_bytes`,
 `build_time`.
 
+An ESP-IDF build keeps `sdkconfig` in the build directory, not the project, so builds for
+different chips don't interfere and the checkout stays clean. It also stores `sdkconfig` and the
+component manager's `dependencies.lock` with the images. Its `rom_bytes` is the image's size in
+flash and `ram_bytes` the chip's RAM in use, both from ESP-IDF's `esp_idf_size`. Its jobs run on
+devices whose `chip` label matches the target: the label defaults to the esptool flash driver's
+`chip` setting.
+
 | Key | Meaning |
 | --- | --- |
 | `id` | Build id |
+| `system` | `zephyr` (default, `west build`) or `esp-idf` (`idf.py build`) |
 | `source` | App directory, relative to the plan (default `.`) |
-| `targets` | Zephyr board targets, e.g. `nrf52840dk/nrf52840`, `qemu_cortex_m3` |
-| `extra_args`, `snippets` | Passed to `west build` (`-- ...`, `-S ...`) |
-| `artifacts` | Globs relative to the build dir (default `zephyr/zephyr.{elf,hex,bin}`) |
-| `command` | Replace `west build` with a shell command. It gets `JIGWORKS_TARGET`, `JIGWORKS_BUILD_DIR`, `JIGWORKS_SOURCE`. It may write `qemu-command.json` (argv with `{kernel}`/`{workdir}`) for the QEMU provider |
+| `targets` | Zephyr: board targets, e.g. `nrf52840dk/nrf52840`, `qemu_cortex_m3`. ESP-IDF: chips, e.g. `esp32c3`, `esp32s3` |
+| `extra_args` | Zephyr: passed to CMake (`west build -- ...`). ESP-IDF: passed to `idf.py` before `build`, e.g. `-DSDKCONFIG_DEFAULTS=sdkconfig.ci` |
+| `snippets` | Zephyr only: `west build -S ...` |
+| `artifacts` | Globs relative to the build dir. Default: Zephyr `zephyr/zephyr.{elf,hex,bin}`; ESP-IDF `flasher_args.json`, `*.elf`, `*.bin`, and every image `flasher_args.json` names |
+| `command` | Replace the build system's command with a shell command. It gets `JIGWORKS_TARGET`, `JIGWORKS_BUILD_DIR`, `JIGWORKS_SOURCE`. It may write `qemu-command.json` (argv with `{kernel}`/`{workdir}`) for the QEMU provider |
 
 ## `tests[]`
 

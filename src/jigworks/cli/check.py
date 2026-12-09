@@ -50,14 +50,14 @@ def check(
     inv = resolve_inventory(inventory, Home.resolve(home), lp.root) if lp.plan else None
     check_plan(lp, inv)
     if lp.plan is not None and any(b.command is None for b in lp.plan.builds):
-        from jigworks.build.provenance import NO_WORKSPACE_HELP, west_workspace
+        from jigworks.build.systems import SYSTEMS
 
-        if west_workspace(lp.root) is None:
-            lp.diag(
-                "warning",
-                "no_west_workspace",
-                NO_WORKSPACE_HELP.format(root=Path(lp.root).resolve()),
-            )
+        for name in sorted({b.system for b in lp.plan.builds if b.command is None}):
+            system = SYSTEMS.get(name)
+            problem = system.preflight(Path(lp.root).resolve()) if system else None
+            if problem:
+                code = "no_west_workspace" if name == "zephyr" else f"no_{name.replace('-', '_')}"
+                lp.diag("warning", code, problem)
     graphs: list[JobGraph] = []
     if lp.ok and lp.plan is not None:
         names = [event] if event else (list(lp.plan.events) or ["manual"])

@@ -4,6 +4,20 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ## Unreleased
 
+### ESP-IDF (Phase 2b M1, in progress)
+
+* `system: esp-idf` builds ESP-IDF projects with `idf.py`, for chips (`targets: [esp32c3]`).
+  Jigworks finds ESP-IDF through `$IDF_PATH` or `~/esp/esp-idf` and sets up its environment
+  itself, so `export.sh` isn't needed. `toolchain: "esp-idf@v6.1"` pins the release. Records
+  carry ROM and RAM from `esp_idf_size`, and keep the images, `flasher_args.json`, `sdkconfig`
+  and `dependencies.lock`.
+* The esptool flash driver writes every image `flasher_args.json` names (bootloader, partition
+  table, app) at its offset with the build's flash settings.
+* Devices get a `chip` label from their esptool driver's `chip` setting, and an ESP-IDF job runs
+  on a device whose chip matches its target.
+* Internally, Zephyr builds moved behind a build-system interface (`build/systems.py`) with no
+  change in behavior.
+
 ### Gates
 
 * A measurement gate can name a test (`test: power`) and gate on that test's measurement

@@ -137,7 +137,7 @@ def lab_targets(candidates: list[str], variant: Variant, inventory: Inventory) -
     for target in candidates:
         for sel in selectors:
             if not any(
-                target_matches(target, d.target) and sel.matches(st.device_labels(d))
+                st.runs(d, target) and sel.matches(st.device_labels(d))
                 for st in inventory.stations
                 for d in st.devices
             ):

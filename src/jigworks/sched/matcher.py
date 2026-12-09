@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from jigworks.plan.selectors import Selector, parse_requires, target_matches
+from jigworks.plan.selectors import Selector, parse_requires
 from jigworks.station.inventory import Device, Inventory, Station
 
 
@@ -28,7 +28,7 @@ def could_match(inventory: Inventory, requires: object, target: str | None) -> l
     out = []
     for st in inventory.stations:
         for d in st.devices:
-            if target is not None and not target_matches(target, d.target):
+            if target is not None and not st.runs(d, target):
                 continue
             if sel.matches(st.device_labels(d)):
                 out.append(Candidate(st, d))
