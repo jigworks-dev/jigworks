@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from jigworks.records.models import CaseRecord
 from jigworks.station.drivers.base import FlashImage
 from jigworks.station.handle import Node, StationHandle
 from jigworks.util.quantity import parse_unit
@@ -49,6 +50,7 @@ class TestContext:
         self._values: dict[str, Any] = {}
         self._attachments: list[str] = []
         self._phase: str | None = None
+        self._cases: list[CaseRecord] = []
 
     # nodes
     @property
@@ -80,6 +82,11 @@ class TestContext:
         self._values[name] = value
 
     # attachments
+    def add_cases(self, group: str, cases: list[CaseRecord]) -> None:
+        """Add results the test collected itself (e.g. ``testkit.unity``) to the record's
+        results tree, as ``group``'s children."""
+        self._cases.append(CaseRecord(name=group, children=list(cases)))
+
     def attach(self, name: str, data: bytes | str | Path, mime: str | None = None) -> str:
         """Attach a file (path) or content (bytes/str) to the current phase."""
         folder = self.attachments_dir / self._folder()

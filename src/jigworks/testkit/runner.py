@@ -217,7 +217,7 @@ def run_test(
             run_phase(p)
     else:
         skip([*main, *teardown], [], "setup did not complete")
-    outcome.cases = _subtest_cases(main, outcome)
+    outcome.cases = _subtest_cases(main, outcome) + list(t._cases)
     outcome.diagnoses += (
         _run_project_diagnosers(testdef.diagnosers, t, None, None, None)
         if not outcome.any_failure and testdef.diagnosers

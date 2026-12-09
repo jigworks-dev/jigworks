@@ -15,6 +15,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   table, app) at its offset with the build's flash settings.
 * Devices get a `chip` label from their esptool driver's `chip` setting, and an ESP-IDF job runs
   on a device whose chip matches its target.
+* `jigworks.testkit.unity` runs an ESP-IDF Unity test app from a test: `unity.run(t, "[tag]")`
+  picks tests from the app's menu, records each Unity test as a case, and fails the phase when
+  one fails or the app crashes (the crash line names the test that was running).
+* Tests can add their own results to the record with `t.add_cases(group, cases)`.
 * Internally, Zephyr builds moved behind a build-system interface (`build/systems.py`) with no
   change in behavior.
 
