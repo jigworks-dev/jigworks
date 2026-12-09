@@ -44,7 +44,11 @@ works for you; if it doesn't within an hour, that is the first thing we want to 
 * `jigworks triage link <diagnosis-code-or-test> <issue-url>` marks a known problem; reports and
   PR comments show the link next to matching failures.
 * `jigworks repro <job-id>` rebuilds a failed job's commit and reruns it on the same station,
-  then tells you whether the outcome repeated and whether the toolchain changed since.
+  then tells you whether the outcome repeated and whether the toolchain changed since. A
+  simulated job reruns with its original seed and its record is compared too: artifact, seed,
+  outcome, measurements and consoles (host timestamps aside). `--exact` counts it reproduced only
+  if all of those match, which BabbleSim and native_sim without a network do; a native_sim node
+  on a network talks to the host's network stack, so its timings differ from run to run.
 * Working on the bench: `jigworks lab drain <station>` before you unplug anything (it finishes
   its current job first); `jigworks lab lease <station>` for a Python shell with the board's
   handle while the scheduler keeps off it.

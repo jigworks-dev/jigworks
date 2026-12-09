@@ -25,12 +25,22 @@ def repro(
     inventory: Annotated[
         Path | None, typer.Option("--inventory", "-i", help="Inventory file or directory.")
     ] = None,
+    exact: Annotated[
+        bool,
+        typer.Option(
+            "--exact",
+            help="Simulated jobs: reproduced only if the record replays exactly (artifact, "
+            "seed, outcome, measurements, consoles).",
+        ),
+    ] = False,
     home: HomeOpt = None,
     json_out: JsonOpt = False,
 ) -> None:
     """Rebuild a job's commit and rerun it (same station by default), then compare.
 
-    Exit code: 0 reproduced (same outcome), 1 not reproduced, 2 couldn't rerun.
+    A simulated job reruns with its original seed, and its record is compared too.
+    Exit code: 0 reproduced (same outcome; with --exact, the same record), 1 not reproduced,
+    2 couldn't rerun.
     """
     from jigworks.cli.run import human_listener
     from jigworks.records.writer import ResultsTree
@@ -67,13 +77,16 @@ def repro(
                 "original": c.original.model_dump(),
                 "rerun_job": c.rerun.model_dump() if c.rerun else None,
                 "differences": c.differences,
+                "replayed": c.replayed if c.replay is not None else None,
+                "replay_differences": c.replay,
             },
         )
     else:
         typer.echo(f"\nrepro of {job_id} (run {original.run_id}) in run {rerun.run_id}")
         for line in c.lines():
             typer.echo(f"  {line}")
-    raise typer.Exit(0 if c.reproduced else 1)
+    ok = c.reproduced and (not exact or c.replay is None or c.replayed)
+    raise typer.Exit(0 if ok else 1)
 
 
 def _offline(

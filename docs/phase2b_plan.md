@@ -161,10 +161,12 @@ ten simulated seconds take ~0.1 s. Rerunning with the recorded seed reproduced b
 and the radio dump byte for byte; another seed diverged.
 
 The same topology runs on the bench: a `ble` medium on `lab` is the air between the boards.
-`examples/ble-heart-rate` (Zephyr's heart-rate samples) passes on both: `sim` at 1.000 s per
+`examples/ble-link` (Zephyr's heart-rate samples) passes on both: `sim` at 1.000 s per
 notification in ~0.1 s, `hw` on the two nRF52840 DKs at 0.99 s in ~40 s, flashing included. On
-the boards, notifications reached the console in pairs (3 ms apart, every 2 s); the test measures
-the rate over eight intervals.
+the boards, console lines reached the host in pairs (3 ms apart, every 2 s: the serial path);
+the test measures the rate over eight intervals. Its `throughput` test (Zephyr's GATT write
+samples, both directions at once) measured 312 kbit/s each way on BabbleSim and 289/282 kbit/s
+on the DKs.
 
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 

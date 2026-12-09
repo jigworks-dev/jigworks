@@ -197,6 +197,9 @@ class QemuInstance:
             start_new_session=True,
         )
         os.close(slave)
+        from jigworks.station.children import register
+
+        register(self.proc.pid, type(self).__name__)
         self.master_fd = master
         if self.console is not None:
             self.console._attach(master)

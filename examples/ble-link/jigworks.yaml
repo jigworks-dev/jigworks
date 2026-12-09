@@ -1,0 +1,54 @@
+schema_version: "1"
+name: ble-link
+
+defaults:
+  toolchain: "zephyr-sdk@0.17.2"
+  timeout: 5m
+
+builds:
+  - id: hr-central
+    source: hr-central
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+  - id: hr-peripheral
+    source: hr-peripheral
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+  - id: write-central
+    source: write-central
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+  - id: write-peripheral
+    source: write-peripheral
+    targets: [nrf52_bsim, nrf52840dk/nrf52840]
+
+topologies:
+  hr:
+    nodes:
+      - { role: central, build: hr-central }
+      - { role: peripheral, build: hr-peripheral }
+    medium: { kind: ble }
+  write:
+    nodes:
+      - { role: central, build: write-central }
+      - { role: peripheral, build: write-peripheral }
+    medium: { kind: ble }
+
+tests:
+  - id: hr-link
+    topology: hr
+    entry: tests/hr.py:test
+    variants:
+      sim: { provider: bsim, sim_length: 10s }
+      hw:
+        provider: lab
+        requires:
+          - { role: central, board: nrf52840dk }
+          - { role: peripheral, board: nrf52840dk }
+  - id: throughput
+    topology: write
+    entry: tests/throughput.py:test
+    variants:
+      sim: { provider: bsim, sim_length: 15s }
+      hw:
+        provider: lab
+        requires:
+          - { role: central, board: nrf52840dk }
+          - { role: peripheral, board: nrf52840dk }

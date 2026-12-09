@@ -201,7 +201,11 @@ draw different random values (a random MAC, for one) and the same ones on a reru
 attempt's seed is the record's `seed`;
 a variant's `seed` fixes it, and `jigworks repro` reruns with the original one. A test's nodes
 take one `host` worker slot each (up to the pool's size). Teardown stops every node and checks
-none is left: a node that outlives it is `sim_cleanup_failed` and the attempt `broken`.
+none is left: a node that outlives it is `sim_cleanup_failed` and the attempt `broken`. If the
+test process itself is killed (a test that ignores its timeout, or a daemon that dies mid-run),
+its teardown never runs: every simulator process it started is in a ledger, which the executor
+sweeps when the attempt ends and the next engine sweeps after a crash. What it had to kill is
+noted on the record (`orphans_killed`).
 
 With an `ip` or `ethernet` medium, each attempt gets a network of its own (Linux; see
 [operating.md](operating.md#simulated-networks)): a bridge and a TAP per node. Jigworks gives
@@ -266,7 +270,8 @@ Seeds: the radio gets the attempt's seed and node `i` (in role order) the seed p
 variant's `seed` fixes it and `jigworks repro` reruns with the original. The same seed replays
 the same run, console for console. The radio's activity (each device's Tx, Rx, RSSI and CCA, as
 BabbleSim's CSV dumps) is attached under `radio/`. Teardown stops the devices and the radio and
-removes BabbleSim's FIFOs; what outlives it is `sim_cleanup_failed`.
+removes BabbleSim's FIFOs; what outlives it is `sim_cleanup_failed`. A killed test process is
+covered by the same ledger as native_sim's nodes.
 
 ## `gates[]`
 

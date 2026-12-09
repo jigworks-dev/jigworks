@@ -109,6 +109,9 @@ class SimNetwork:
                 text=True,
                 start_new_session=True,
             )
+            from jigworks.station.children import register
+
+            register(self.holder.pid, "netns")
             assert self.holder.stdout is not None
             ready, _, _ = select.select([self.holder.stdout], [], [], READY_TIMEOUT_S)
             line = self.holder.stdout.readline().strip() if ready else ""

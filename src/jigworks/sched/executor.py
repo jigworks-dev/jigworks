@@ -91,7 +91,13 @@ def run_attempt(
     record_path = attempt_dir / "record.json"
     record_path.unlink(missing_ok=True)
 
+    from jigworks.station import children
+
     child_env = {**(os.environ if base_env is None else base_env), **(env or {})}
+    ledger = Path(spec.work_dir or spec.attempt_dir) / children.LEDGER
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    children.sweep(ledger)  # a stale one from an earlier try of this attempt
+    child_env[children.ENV] = str(ledger)
     src = str(Path(__file__).resolve().parents[2])
     child_env["PYTHONPATH"] = src + (
         os.pathsep + child_env["PYTHONPATH"] if child_env.get("PYTHONPATH") else ""
@@ -181,6 +187,17 @@ def run_attempt(
         )
         if record.status == "passed":
             record.status = "failed"
+
+    # Whatever the ending (a kill skips the attempt's own teardown), nothing it started lives on.
+    left = children.sweep(ledger)
+    if left:
+        record.diagnoses.append(
+            DiagnosisRecord(
+                code="orphans_killed",
+                kind="info",
+                message=f"still running after the test process ended, killed: {', '.join(left)}",
+            )
+        )
 
     result = AttemptResult(record)
     stations = [] if station is None else station if isinstance(station, list) else [station]

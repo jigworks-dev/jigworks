@@ -43,7 +43,7 @@ while not fifos.exists():  # a device blocks until the PHY is up
     time.sleep(0.01)
 p = "d_%02d: @00:00:00.000000  " % int(opts["d"])
 print(p + "*** Booting Zephyr OS build v4.2.0 ***")
-print(p + "{name} up rs=" + opts.get("rs", "none") + " sim=" + opts["s"])
+print(p + "{name} up rs=" + opts.get("rs", "none"))
 print(p + "{name} connected")
 """
 
@@ -63,7 +63,7 @@ def start(t):
 def connected(t):
     for i, role in enumerate(("central", "peripheral")):
         con = t.node(role).console
-        con.expect(rf"{role} up rs={t.seed + i + 1} ", timeout="5s")
+        con.expect(rf"{role} up rs={t.seed + i + 1}\\b", timeout="5s")
         con.expect(rf"{role} connected", timeout="5s")
 
 
@@ -128,7 +128,7 @@ def test_two_bsim_devices_on_one_phy(project, home, fake_lab, fake_bsim):
     assert not (fake_bsim / "results" / sim_id).exists()
     assert not (Path("/tmp") / f"bs_{getpass.getuser()}" / sim_id).exists()
     console = (attempt / "attachments" / "console-peripheral.log").read_text()
-    assert f"sim={sim_id}" in console and "d_01: @" in console
+    assert "peripheral up rs=" in console and "d_01: @" in console
 
 
 def test_bsim_without_babblesim_is_a_setup_failure(project, home, fake_lab, monkeypatch):
@@ -137,3 +137,25 @@ def test_bsim_without_babblesim_is_a_setup_failure(project, home, fake_lab, monk
     record, _, _ = run(project, home, fake_lab, filters=Filters(tests=["ble"]))
     rec = [r for r in records(home, record.run_id) if r.test_id == "demo/ble"][-1]  # retried
     assert rec.status == "broken" and "BSIM_OUT_PATH" in (rec.message or "")
+
+
+def test_a_rerun_with_the_seed_replays_the_record(project, home, fake_lab, fake_bsim):
+    """Criterion 4: same artifacts and seed, same record (host timestamps aside)."""
+    from jigworks.records.writer import ResultsTree
+    from jigworks.sched.repro import last_attempt, replay_differences
+
+    _project(project)
+    tree = ResultsTree(home.results)
+
+    def attempt(seed):
+        record, _, _ = run(project, home, fake_lab, filters=Filters(tests=["ble"]), seed=seed)
+        job = next(j for j in record.jobs if j.kind == "test")
+        last = last_attempt(tree, record.run_id, job.job_id)
+        assert last is not None and last[0].status == "passed"
+        return last
+
+    first = attempt(1234)
+    assert replay_differences(first, attempt(1234)) == []
+    diff = replay_differences(first, attempt(99))
+    assert "seed: 1234 -> 99" in diff
+    assert any(d.startswith("console-central.log differs from line") for d in diff), diff

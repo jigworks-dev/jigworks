@@ -37,8 +37,16 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (`*_bsim` builds, `ble` medium), bounded by the variant's `sim_length` (simulated time,
   default 60s). The radio gets the attempt's seed and each node its own, so `jigworks repro`
   replays a run console for console; BabbleSim's radio dumps are attached under `radio/`.
+* Nothing a simulated attempt starts outlives it, however it ends: simulators, BabbleSim's PHY,
+  QEMU and the network helper are written to a ledger as they start, which the executor sweeps
+  when the attempt ends (a killed test process never runs its own teardown) and the next engine
+  sweeps after a crash; what had to be killed is noted on the record (`orphans_killed`).
+* `jigworks repro` compares a simulated job's record too (artifact, seed, outcome,
+  measurements, consoles); `--exact` requires them to match.
+* `examples/ip-ping`: two native_sim nodes on a simulated network, clean and impaired.
 * A `ble` medium runs on the lab too (the air between the boards), so one topology runs on
-  BabbleSim and on a station per role; `examples/ble-heart-rate` does both.
+  BabbleSim and on a station per role; `examples/ble-link` does both (heart-rate
+  notifications and GATT write throughput).
 * Stopping a simulated node that had just exited no longer breaks the attempt on macOS
   (`killpg` answers EPERM there); an attempt's runner error now leaves its traceback in
   `runner.log`.

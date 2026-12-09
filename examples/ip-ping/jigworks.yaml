@@ -1,0 +1,29 @@
+schema_version: "1"
+name: ip-ping
+
+defaults:
+  toolchain: "zephyr-sdk@0.17.2"
+  timeout: 5m
+
+builds:
+  - id: node
+    source: node
+    targets: [native_sim/native/64]
+
+topologies:
+  pair:
+    nodes:
+      - { role: server, build: node }   # 192.0.2.1
+      - { role: client, build: node }   # 192.0.2.2
+    medium: { kind: ip }
+
+tests:
+  - id: ping
+    topology: pair
+    entry: tests/ping.py:test
+    timeout: 3m
+    variants:
+      clean: { provider: native_sim }
+      lossy:
+        provider: native_sim
+        impairments: [{ link: server-client, delay: 50ms, loss: "20%" }]

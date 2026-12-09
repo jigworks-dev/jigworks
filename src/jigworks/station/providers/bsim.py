@@ -30,6 +30,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from jigworks.station.children import register
 from jigworks.station.drivers.base import ActionLog, DriverError, FlashImage
 from jigworks.station.handle import Node, StationHandle
 from jigworks.station.providers.qemu import QemuConsole, QemuFlash, QemuInstance, QemuPower
@@ -224,6 +225,7 @@ def open_bsim(
         )
         if phy_log:
             logf.close()  # type: ignore[union-attr]
+    register(phy.pid, "bsim_phy", [fifo_dir(sim_id), results])
     devices: dict[str, BsimDevice] = {}
     nodes: dict[str, Node] = {}
     for i, role in enumerate(roles):

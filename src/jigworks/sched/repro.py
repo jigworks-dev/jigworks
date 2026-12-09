@@ -9,11 +9,12 @@ difference in outcome.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from jigworks.records.models import JobSummary, Provenance, RunRecord
+from jigworks.records.models import JobSummary, Provenance, RunRecord, TestRecord
 from jigworks.records.writer import ResultsTree
 
 
@@ -78,11 +79,8 @@ def request_body(
 
 def job_seed(tree: ResultsTree, run_id: str, job_id: str) -> int | None:
     """The seed the job's last attempt ran with (simulated providers), if any."""
-    records = sorted(
-        (tree.job_dir(run_id, job_id) / "attempts").glob("*/record.json"),
-        key=lambda p: int(p.parent.name),
-    )
-    return tree.read_record(records[-1]).seed if records else None
+    last = last_attempt(tree, run_id, job_id)
+    return last[0].seed if last else None
 
 
 def read_provenance(tree: ResultsTree, run_id: str) -> Provenance | None:
@@ -92,15 +90,67 @@ def read_provenance(tree: ResultsTree, run_id: str) -> Provenance | None:
     return Provenance.model_validate_json(path.read_text())
 
 
+HOST_STAMP = re.compile(r"^\[[0-9T:.\-]+Z\] ")  # when the host read the line: not replayed
+
+
+def last_attempt(tree: ResultsTree, run_id: str, job_id: str) -> tuple[TestRecord, Path] | None:
+    paths = sorted(
+        (tree.job_dir(run_id, job_id) / "attempts").glob("*/record.json"),
+        key=lambda p: int(p.parent.name),
+    )
+    return (tree.read_record(paths[-1]), paths[-1].parent) if paths else None
+
+
+def _measurements(rec: TestRecord) -> dict[str, Any]:
+    return {f"{p.name}.{m.name}": m.value for p in rec.phases for m in p.measurements}
+
+
+def _console(path: Path) -> list[str]:
+    return [HOST_STAMP.sub("", ln) for ln in path.read_text(errors="replace").splitlines()]
+
+
+def replay_differences(a: tuple[TestRecord, Path], b: tuple[TestRecord, Path]) -> list[str]:
+    """How a simulated attempt's rerun differs from it (criterion 4: the same artifacts and seed
+    give the same record): artifact, seed, outcome, measurements and each node's console, host
+    timestamps aside. Empty when it replayed exactly."""
+    (ra, da), (rb, db) = a, b
+    out = []
+    for attr in ("artifact", "seed", "status"):
+        if getattr(ra, attr) != getattr(rb, attr):
+            out.append(f"{attr}: {getattr(ra, attr)} -> {getattr(rb, attr)}")
+    ma, mb = _measurements(ra), _measurements(rb)
+    for name in sorted(set(ma) | set(mb)):
+        if ma.get(name) != mb.get(name):
+            out.append(f"measurement {name}: {ma.get(name)} -> {mb.get(name)}")
+    consoles = sorted({p.name for d in (da, db) for p in (d / "attachments").glob("console*.log")})
+    for name in consoles:
+        fa, fb = da / "attachments" / name, db / "attachments" / name
+        if not (fa.exists() and fb.exists()):
+            out.append(f"{name}: only in the {'original' if fa.exists() else 'rerun'}")
+            continue
+        la, lb = _console(fa), _console(fb)
+        if la != lb:
+            n = next((i for i, (x, y) in enumerate(zip(la, lb, strict=False)) if x != y), None)
+            where = f"from line {n + 1}" if n is not None else f"{len(la)} vs {len(lb)} lines"
+            out.append(f"{name} differs {where}")
+    return out
+
+
 @dataclass
 class Comparison:
     original: JobSummary
     rerun: JobSummary | None
     differences: list[str] = field(default_factory=list)
+    # simulated jobs: how the rerun's record differs (empty: replayed exactly); None otherwise
+    replay: list[str] | None = None
 
     @property
     def reproduced(self) -> bool:
         return self.rerun is not None and self.rerun.status == self.original.status
+
+    @property
+    def replayed(self) -> bool:
+        return self.replay == []
 
     def lines(self) -> list[str]:
         o, r = self.original, self.rerun
@@ -112,6 +162,13 @@ class Comparison:
         out = [f"original: {show(o)}", f"rerun:    {show(r) if r else 'no matching job ran'}"]
         if r is not None:
             out.append("reproduced" if self.reproduced else "NOT reproduced: the outcome differs")
+        if self.replay is not None:
+            out.append(
+                "replayed exactly: same artifact, seed, outcome, measurements and consoles"
+                if self.replayed
+                else "NOT replayed exactly:"
+            )
+            out += [f"  {d}" for d in self.replay]
         out += [f"  differs: {d}" for d in self.differences] or [
             "  same toolchain, west.lock and build flags"
         ]
@@ -134,6 +191,11 @@ def compare(
         None,
     )
     c = Comparison(job, match)
+    if job.kind == "test" and match is not None:
+        a = last_attempt(tree, original.run_id, job.job_id)
+        b = last_attempt(tree, rerun.run_id, match.job_id)
+        if a is not None and b is not None and a[0].seed is not None:
+            c.replay = replay_differences(a, b)
     a, b = read_provenance(tree, original.run_id), read_provenance(tree, rerun.run_id)
     if a is None or b is None:
         c.differences.append("provenance missing for one of the runs")

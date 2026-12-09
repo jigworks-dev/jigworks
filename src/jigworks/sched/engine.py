@@ -191,6 +191,12 @@ class Engine:
         )
         self.recoverable_states: tuple[str, ...] = ("suspect",) if self.health is not None else ()
         self._cancel = threading.Event()
+        # Simulators and the like left by an attempt whose process died with an earlier engine.
+        from jigworks.station.children import sweep_stale
+
+        left = sweep_stale(self.home.work / "attempts")
+        if left:
+            self.listener("orphans_killed", {"processes": left})
 
     # ------------------------------------------------------------------ prepare
     def prepare(self, req: RunRequest) -> PreparedRun:
