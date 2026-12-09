@@ -56,7 +56,7 @@ from jigworks.sched.stations import StationBook
 from jigworks.station.inventory import Inventory
 from jigworks.util.env import run_env
 from jigworks.util.ids import new_id
-from jigworks.util.timefmt import iso
+from jigworks.util.timefmt import iso, parse_duration
 
 Priority = Literal["release", "interactive", "pr", "nightly", "background"]
 PRIORITY_VALUE: dict[str, int] = {
@@ -782,6 +782,7 @@ class Engine:
             timeout_s=js.job.timeout_s,
             env=dict(p.plan.defaults.env),
             seed=_first(p.request.seed, variant.seed, _sim_seed(variant.provider)),
+            sim_length_s=parse_duration(variant.sim_length) if variant.sim_length else None,
             environment={
                 "toolchain": p.plan.defaults.toolchain or "",
                 "lab": js.station_id.split("/")[0]

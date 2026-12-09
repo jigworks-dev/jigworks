@@ -33,6 +33,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   helper once with `sudo jigworks netns install` (an AppArmor profile for that one file, D30);
   `jigworks netns check` tries it. Impairments follow the TAP a frame was sent from, so they
   hold whatever MAC or address the firmware uses; each node gets its own seed.
+* The `bsim` provider: a topology's nodes as BabbleSim devices on one simulated 2.4 GHz radio
+  (`*_bsim` builds, `ble` medium), bounded by the variant's `sim_length` (simulated time,
+  default 60s). The radio gets the attempt's seed and each node its own, so `jigworks repro`
+  replays a run console for console; BabbleSim's radio dumps are attached under `radio/`.
+* Stopping a simulated node that had just exited no longer breaks the attempt on macOS
+  (`killpg` answers EPERM there); an attempt's runner error now leaves its traceback in
+  `runner.log`.
 * Multi-node topologies on the lab: one station per role, each matching its role's `requires`
   entry, leased together or not at all (a partial grab goes back untouched); stations may be on
   different agents. Canary, teardown and health run per station.

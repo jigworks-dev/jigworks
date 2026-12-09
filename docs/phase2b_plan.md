@@ -150,8 +150,16 @@ multi-station leases (M4).
 role by bipartite matching over the free stations (healthiest first), held unleased until every
 role has one, then leased together; per-station canary, teardown and health; consoles and the
 record's stations by role. Tested on the fake lab, locally and through a loopback agent,
-including contention with single-station jobs. Next: the `bsim` provider (BabbleSim needs its
-west modules on the Linux host).
+including contention with single-station jobs; on the bench, a two-node topology leased both
+nRF52840 DKs through the Pi's agent and measured both blinking at 1.0015 s.
+
+The `bsim` provider is in (D31): one PHY per attempt, a device per node, bounded by
+`sim_length`, seeds for the PHY and each device, radio dumps attached, FIFOs checked at
+teardown. On the Linux host (BabbleSim built in the west workspace), Zephyr's heart-rate
+central and peripheral (`nrf52_bsim`) connect, subscribe and notify once a simulated second;
+ten simulated seconds take ~0.1 s. Rerunning with the recorded seed reproduced both consoles
+and the radio dump byte for byte; another seed diverged. Next: the BLE example on the two DKs
+and in the demo repo.
 
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 

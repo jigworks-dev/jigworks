@@ -12,7 +12,7 @@ from jigworks.records.gate_rules import RuleError, parse_rule
 from jigworks.station.inventory import Inventory
 
 # What this version can execute. Everything else in the v1 schema is accepted but reported.
-SUPPORTED_PROVIDERS = {"lab", "qemu", "native_sim"}
+SUPPORTED_PROVIDERS = {"lab", "qemu", "native_sim", "bsim"}
 SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
 
 
@@ -226,10 +226,14 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
 
 # What runs today: one-node topologies on any provider; several nodes on native_sim (each its
 # own process), with an ip/ethernet medium (a bridged TAP per node, station/network.py); several
-# nodes on the lab, a station each.
-# BabbleSim and ble arrive in M4.
-MULTI_NODE_PROVIDERS = {"native_sim", "lab"}  # lab: one station per role, leased together
-RUNNABLE_MEDIA: dict[str, set[str]] = {"ip": {"native_sim"}, "ethernet": {"native_sim"}}
+# nodes on the lab, a station each; several BabbleSim devices on one simulated 2.4 GHz PHY (bsim,
+# whose implied medium is ble).
+MULTI_NODE_PROVIDERS = {"native_sim", "lab", "bsim"}  # lab: one station per role, leased together
+RUNNABLE_MEDIA: dict[str, set[str]] = {
+    "ip": {"native_sim"},
+    "ethernet": {"native_sim"},
+    "ble": {"bsim"},
+}
 
 
 def _check_topologies(lp: LoadedPlan, plan: Plan) -> None:

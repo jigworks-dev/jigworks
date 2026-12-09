@@ -175,6 +175,24 @@ jigworks netns uninstall` removes both. Other Linux distributions, which allow u
 namespaces, need no install: `jigworks netns check` says so. Without either, such tests are
 `broken` with `network_setup_failed` and this hint.
 
+## BabbleSim
+
+`bsim` variants need BabbleSim built on the host that runs them, and the daemon (or `jigworks
+run`) started with `BSIM_OUT_PATH` pointing at it; Zephyr's `*_bsim` builds need it too, along
+with `BSIM_COMPONENTS_PATH`. In a west workspace, add `nrf_hw_models` and the `babblesim_*`
+projects (Zephyr's `west.yml` lists them in the `babblesim` group) to the manifest's
+`name-allowlist`, enable the group (`group-filter: [+babblesim]`), `west update`, then:
+
+```sh
+cd tools/bsim
+ln -s components/common/Makefile Makefile
+BSIM_OUT_PATH=$PWD BSIM_COMPONENTS_PATH=$PWD/components make everything -j8
+```
+
+and set `BSIM_OUT_PATH=<workspace>/tools/bsim` and `BSIM_COMPONENTS_PATH=<workspace>/tools/bsim/components`
+in the daemon's environment (for systemd, `Environment=` lines in the unit). A `bsim` attempt
+without BabbleSim is `broken` with `sim_setup_failed`.
+
 ## Backups, disk and the index
 
 Back up `results/`, `config.yaml`, `tokens.json`, `agents/`, `triage.json` and `approvals.json`.

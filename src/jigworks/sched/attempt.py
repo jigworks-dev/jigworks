@@ -12,6 +12,7 @@ import signal
 import socket
 import sys
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -102,6 +103,7 @@ def execute(spec: AttemptSpec, store: ArtifactStore | None = None) -> TestRecord
         record.status = "failed"
         record.diagnoses.append(DiagnosisRecord(code="timeout", kind="code", message=str(e)))
     except Exception as e:  # never die without a record
+        traceback.print_exc()  # to runner.log
         record.status = "broken"
         record.diagnoses.append(
             DiagnosisRecord(code="runner_error", kind="test", message=f"{type(e).__name__}: {e}")
@@ -166,6 +168,19 @@ def _run_on_node(
                 attachments,
                 spec.seed,
                 medium=spec.medium,
+            )
+        elif spec.provider == "bsim":
+            import secrets
+
+            from jigworks.station.providers.bsim import open_bsim
+
+            handle, sim = open_bsim(
+                list(spec.nodes) or ["dut"],
+                spec.target or "nrf52_bsim",
+                f"jw_{secrets.token_hex(6)}",  # the simulation id: FIFOs and radio dumps
+                attachments,
+                spec.seed,
+                sim_length_s=spec.sim_length_s,
             )
         else:
             raise DriverError(

@@ -208,12 +208,15 @@ class QemuInstance:
             self.console._detach()
         if self.proc is not None:
             if self.proc.poll() is None:
-                with contextlib.suppress(ProcessLookupError):
+                # macOS answers EPERM, not ESRCH, for a group whose processes just exited (and
+                # are not yet reaped): a simulated node may end on its own at any moment.
+                with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(self.proc.pid, signal.SIGTERM)
                 try:
                     self.proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    os.killpg(self.proc.pid, signal.SIGKILL)
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
+                        os.killpg(self.proc.pid, signal.SIGKILL)
                     self.proc.wait(timeout=5)
             self.proc = None
         if self.master_fd is not None:

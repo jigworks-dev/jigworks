@@ -164,8 +164,9 @@ station's device whatever the device's role in the inventory, and the record not
 in its `environment`.
 
 What runs today: one-node topologies on every provider; multi-node topologies on `native_sim`
-(with or without an `ip`/`ethernet` medium) and on `lab`. `jigworks check` rejects what doesn't
-run yet: `medium.services` and BabbleSim with `ble` (M4).
+(with or without an `ip`/`ethernet` medium), on `bsim` (`ble`) and on `lab`. `jigworks check`
+rejects what doesn't run yet: `medium.services`, and a medium on a provider that can't simulate
+it.
 
 ### Several stations at once
 
@@ -228,6 +229,43 @@ def reachable(t):
     res = t.network.run(["ping", "-c", "3", t.network.address("server")])
     assert res.returncode == 0, res.stdout
 ```
+
+### BabbleSim nodes (`bsim`)
+
+A `bsim` variant runs a topology's nodes as BabbleSim devices on one simulated 2.4 GHz radio,
+for `*_bsim` builds (`nrf52_bsim`, `nrf5340bsim/...`); its medium, if it names one, is `ble`.
+The host needs BabbleSim (see [operating.md](operating.md#babblesim)).
+
+```yaml
+topologies:
+  hr:
+    nodes:
+      - { role: central, build: central }
+      - { role: peripheral, build: peripheral }
+    medium: { kind: ble }
+
+tests:
+  - id: hr-link
+    topology: hr
+    entry: tests/hr.py:test
+    variants:
+      sim: { provider: bsim, sim_length: 10s }
+```
+
+A node joins the simulation when the test powers it on after flashing its image, and it can
+join once: it can't be power-cycled, reset or reflashed afterwards (`not_supported`); the
+simulation waits until every node has joined. BabbleSim runs far faster than real time (ten
+simulated seconds of a BLE connection take about 0.1 s), so the simulation is bounded by
+`sim_length` (simulated time, default 60s): when it ends the devices exit and each console holds
+the whole run, which `expect()` reads as usual. Console lines carry BabbleSim's prefix, the
+device and the simulated time (`d_00: @00:00:01.000000  ...`); time a behaviour from those
+stamps, not from `matched_at`, which is host time.
+
+Seeds: the radio gets the attempt's seed and node `i` (in role order) the seed plus `i + 1`; a
+variant's `seed` fixes it and `jigworks repro` reruns with the original. The same seed replays
+the same run, console for console. The radio's activity (each device's Tx, Rx, RSSI and CCA, as
+BabbleSim's CSV dumps) is attached under `radio/`. Teardown stops the devices and the radio and
+removes BabbleSim's FIFOs; what outlives it is `sim_cleanup_failed`.
 
 ## `gates[]`
 

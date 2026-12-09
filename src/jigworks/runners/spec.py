@@ -46,6 +46,7 @@ class AttemptSpec(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     environment: dict[str, Any] = Field(default_factory=dict)
     seed: int | None = None
+    sim_length_s: float | None = None  # bsim: simulated time
     work_dir: str | None = None
 
 

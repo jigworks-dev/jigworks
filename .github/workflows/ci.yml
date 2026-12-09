@@ -72,10 +72,12 @@ jobs:
   macos:
     # macOS is a supported coordinator and bench host (see docs/macos.md).
     runs-on: macos-latest
+    # It takes ~5 min; fail a hang ourselves so its log (and faulthandler's stacks) are kept.
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
       - run: uv sync --group dev
-      - run: uv run pytest
+      - run: uv run pytest -o faulthandler_timeout=240 --durations=15
