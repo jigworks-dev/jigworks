@@ -2,9 +2,9 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased
+## 0.7.0 (Phase 2b, M1)
 
-### ESP-IDF (Phase 2b M1, in progress)
+### ESP-IDF
 
 * `system: esp-idf` builds ESP-IDF projects with `idf.py`, for chips (`targets: [esp32c3]`).
   Jigworks finds ESP-IDF through `$IDF_PATH` or `~/esp/esp-idf` and sets up its environment
