@@ -173,8 +173,8 @@ on the DKs.
 ### M4b · Runtimes (2 weeks)
 
 [Decision 0008](decisions/0008-runtimes.md), D34. A build or a simulated test runs on the host
-or in a container from a pinned image, so a Mac runs the simulated examples in Zephyr's CI
-image.
+or in a container from a pinned image, so a Mac runs the simulated examples in an
+[embeddedcontainers](https://github.com/embeddedcontainers/zephyr) Zephyr image.
 
 - The runtime model: `runtime:` under `defaults`, on a build or a variant; `jigworks check`
   refuses a tag (a digest is required) and a simulated variant whose runtime differs from its
@@ -186,7 +186,7 @@ image.
 - Containers in the child ledger and the engine's startup sweep.
 
 **Done when:** on the Mac with Docker Desktop (arm64), `examples/ble-link` and
-`examples/ip-ping` pass in Zephyr's CI image and replay exactly, and a killed attempt leaves no
+`examples/ip-ping` pass in an embeddedcontainers image and replay exactly, and a killed attempt leaves no
 container.
 
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)

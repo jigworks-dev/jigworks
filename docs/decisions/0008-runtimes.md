@@ -64,9 +64,23 @@ tools.
   the Lenovo runs on the host. The reference platform stays Linux (D29): CI and the nightly
   run there, and timing measurements (native_sim runs roughly in real time) are less steady in
   a VM.
-* Zephyr's CI image (`ghcr.io/zephyrproject-rtos/ci`, amd64 and arm64) is the reference image.
-  Whether it includes BabbleSim, and whether `native_sim/native/64` is needed on arm64, is
-  checked in M4b's first step.
+* The reference images are [embeddedcontainers](https://github.com/embeddedcontainers/zephyr)
+  Zephyr images (maintained by the Jigworks maintainer): small, one per toolchain
+  architecture on a shared `base` (Debian, west, the minimal SDK), and a `posix` image for
+  `native_sim`. They carry no Zephyr workspace, which suits same-path mounts: the workspace is
+  mounted where it is on the host. Zephyr's own CI image (`ghcr.io/zephyrproject-rtos/ci`) is
+  the fallback: larger, but it has more host tools.
+  What M4b needs from them, checked in its first step:
+  * `posix` is amd64 only (`gcc-multilib`, for 32-bit `native_sim`), so on Apple Silicon it
+    runs emulated. An arm64 `posix` image building `native_sim/native/64` would run natively.
+  * Neither BabbleSim nor `iproute2` (`ip`, `tc`, for the `ip` medium) is in it: a `posix`
+    image with both, or a `bsim` one, is needed for the BLE and IP examples.
+  * The images follow the latest SDK (1.0.1); a Zephyr workspace needs an SDK it supports, so
+    the image is chosen per workspace (the toolchain check runs inside).
+* Jigworks itself doesn't run in the container: it runs the build tool, the simulators and
+  `ip`/`tc` there through the engine (`exec`), so the image needs no Python package of ours.
+  The `ip` medium's setup, which on a Linux host goes through the namespace helper, runs as
+  commands in the container instead.
 * M5's Yocto builds use the same mechanism with a kas image, on the machine that runs the
   build. Building on a different machine (homelab) is a remote engine: paths stop being the
   same and artifacts have to move. M5 decides between that and making homelab a build agent.
@@ -81,4 +95,4 @@ tools.
   3. Simulated attempts in a container: native_sim, then the `ip` medium, then BabbleSim.
   4. Container cleanup in the ledger and the engine's startup sweep.
   5. Verified on the Mac (Docker Desktop, arm64): `examples/ble-link` and `examples/ip-ping`
-     pass in the CI image, and replay exactly.
+     pass in an embeddedcontainers image, and replay exactly.
