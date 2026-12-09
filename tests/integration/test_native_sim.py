@@ -137,7 +137,8 @@ if args == ["--help"]:
     sys.exit(0)
 opts = dict(a.split("=", 1) for a in args if "=" in a)
 tap = opts["-eth-if"]
-present = os.path.exists(f"/sys/class/net/{{tap}}")
+import subprocess  # /sys shows the host's interfaces; ip asks the node's own namespace
+present = subprocess.run(["ip", "link", "show", "dev", tap], capture_output=True).returncode == 0
 print("*** Booting Zephyr OS build v4.2.0 ***", flush=True)
 print(f"{name} on {{tap}} {{opts['-ipv4-addr']}} {{opts['-mac-addr']}} tap={{present}}", flush=True)
 for line in sys.stdin:
@@ -213,6 +214,8 @@ def test_two_nodes_on_an_ip_medium(project, home, fake_lab, sim_network):
     (project / "jigworks.yaml").write_text(plan)
     record, _, _ = run(project, home, fake_lab, filters=Filters(tests=["net"]))
     by_key = {j.key: (j.status, j.reason) for j in record.jobs}
-    (rec,) = [r for r in records(home, record.run_id) if r.test_id == "demo/net"]
-    assert by_key["test:net:sim:native_sim"] == ("passed", None), (by_key, rec.diagnoses)
-    assert rec.environment["medium"]["kind"] == "ip"
+    recs = [r for r in records(home, record.run_id) if r.test_id == "demo/net"]
+    assert by_key["test:net:sim:native_sim"] == ("passed", None), [
+        (r.status, r.message, [(d.code, d.message) for d in r.diagnoses]) for r in recs
+    ]
+    assert len(recs) == 1 and recs[0].environment["medium"]["kind"] == "ip"
