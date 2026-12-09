@@ -14,6 +14,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ### Plan
 
+* `topologies:` (Phase 2b M3): the nodes a test needs, by role, each with its build, and the
+  medium between them with its impairments; a variant can override the impairments. Tests
+  name one with `topology:` and address nodes by role (`t.node("sensor")`, whose image is
+  `t.node("sensor").image`). A test without one gets the implicit one-node `dut` topology, so
+  existing plans are unchanged. One-node topologies run on every provider now; `jigworks check`
+  validates multi-node topologies and media (roles, builds, shared targets, impairment links,
+  per-role `requires`) and says which providers don't run them yet.
 * Scheduled events (`cron`) are documented as running in the daemon (they have since 0.2.0),
   and `jigworks check` no longer warns that `pr` events aren't triggered: the poller
   runs them when the repo has `pull_requests: true`.

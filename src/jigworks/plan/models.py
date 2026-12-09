@@ -8,7 +8,7 @@ rejected by the schema.
 from __future__ import annotations
 
 import re
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -100,6 +100,82 @@ class NodeRequirement(StrictModel):
     role: Ident
 
 
+def _check_percent(v: str | int | float) -> str | int | float:
+    text = str(v).strip()
+    num = text[:-1] if text.endswith("%") else text
+    try:
+        f = float(num)
+    except ValueError:
+        raise ValueError(f"{v!r} is not a percentage (e.g. '2%')") from None
+    if not 0 <= f <= 100:
+        raise ValueError(f"{v!r} is not between 0% and 100%")
+    return v
+
+
+Percent = Annotated[str | int | float, AfterValidator(_check_percent)]
+
+MediumKind = Literal["ble", "ieee802154", "ethernet", "ip", "uart", "wifi", "cellular"]
+
+
+class Impairment(StrictModel):
+    """Network conditions on one link (``a-b`` between two roles) or every link (``*``)."""
+
+    link: str = "*"
+    delay: Duration | None = None
+    jitter: Duration | None = None
+    loss: Percent | None = None
+    duplicate: Percent | None = None
+    reorder: Percent | None = None
+    rate: str | None = None  # e.g. 1mbit
+
+
+class Medium(StrictModel):
+    kind: MediumKind
+    services: list[str] = Field(default_factory=list)
+    impairments: list[Impairment] = Field(default_factory=list)
+
+
+class TopologyNode(StrictModel):
+    role: Ident
+    build: Ident | None = None
+    # Reserved for mixed topologies (Phase 3): `jigworks check` rejects it until then.
+    provider: Provider | None = None
+
+
+class Topology(StrictModel):
+    """The nodes a test needs, by role, and the medium connecting them."""
+
+    nodes: list[TopologyNode] = Field(min_length=1)
+    medium: Medium | None = None
+
+    @model_validator(mode="after")
+    def _unique_roles(self) -> Topology:
+        seen: set[str] = set()
+        for n in self.nodes:
+            if n.role in seen:
+                raise ValueError(f"duplicate role {n.role!r}")
+            seen.add(n.role)
+        return self
+
+    @property
+    def roles(self) -> list[str]:
+        return [n.role for n in self.nodes]
+
+    def node(self, role: str) -> TopologyNode:
+        return next(n for n in self.nodes if n.role == role)
+
+    def link_roles(self, link: str) -> tuple[str, str] | None:
+        """``a-b`` as two roles of this topology (roles may contain '-'), or None."""
+        roles = set(self.roles)
+        for i, ch in enumerate(link):
+            if ch == "-" and link[:i] in roles and link[i + 1 :] in roles:
+                return link[:i], link[i + 1 :]
+        return None
+
+
+IMPLICIT_TOPOLOGY = "dut"
+
+
 class Variant(StrictModel):
     provider: Provider
     target: str | None = None
@@ -107,7 +183,8 @@ class Variant(StrictModel):
     seed: int | None = None
     sim_length: Duration | None = None
     machine: str | None = None
-    impairments: list[dict[str, Any]] | None = None
+    # Overrides the topology medium's impairments (e.g. a lossy nightly variant).
+    impairments: list[Impairment] | None = None
 
     @property
     def kind(self) -> VariantKind:
@@ -201,7 +278,7 @@ class Plan(StrictModel):
     include: list[str] = Field(default_factory=list)
     defaults: Defaults = Field(default_factory=Defaults)
     builds: list[Build] = Field(default_factory=list)
-    topologies: dict[str, Any] | None = None
+    topologies: dict[Ident, Topology] = Field(default_factory=dict)
     tests: list[Test] = Field(default_factory=list)
     gates: list[Gate] = Field(default_factory=list)
     events: dict[Ident, Event] = Field(default_factory=dict)
@@ -221,6 +298,23 @@ class Plan(StrictModel):
 
     def test_by_id(self, test_id: str) -> Test | None:
         return next((t for t in self.tests if t.id == test_id), None)
+
+    def topology_for(self, test: Test) -> tuple[str, Topology]:
+        """The test's topology by name, or the implicit one-node ``dut`` topology with the
+        test's ``build``. Raises KeyError for an unknown name (``jigworks check`` reports it)."""
+        if test.topology:
+            return test.topology, self.topologies[test.topology]
+        return IMPLICIT_TOPOLOGY, Topology(nodes=[TopologyNode(role="dut", build=test.build)])
+
+    def test_builds(self, test: Test) -> list[str]:
+        """The builds a test's nodes run, in role order, without repeats."""
+        if not test.topology or test.topology not in self.topologies:
+            return [test.build] if test.build else []
+        out: list[str] = []
+        for n in self.topologies[test.topology].nodes:
+            if n.build and n.build not in out:
+                out.append(n.build)
+        return out
 
     def event(self, name: str) -> Event:
         """The named event, or an implicit one: ``manual`` with no config runs everything."""

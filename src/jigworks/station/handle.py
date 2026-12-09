@@ -93,6 +93,9 @@ class _ConsoleAwarePower:
 class Node:
     """One device (or simulated instance) addressed by role."""
 
+    # The image this node's topology role runs (set by the runner; None without a build).
+    image: FlashImage | None = None
+
     def __init__(
         self,
         role: str,
@@ -264,6 +267,13 @@ class StationHandle:
             return self.nodes[role]
         except KeyError:
             raise KeyError(f"no node with role {role!r}; roles: {', '.join(self.nodes)}") from None
+
+    def bind_roles(self, roles: list[str]) -> None:
+        """Address the nodes by the test's topology roles. A one-node topology takes the
+        station's only device whatever its inventory role (``dut`` usually)."""
+        if len(roles) == 1 and len(self.nodes) == 1 and roles[0] not in self.nodes:
+            # Re-keyed only: node.role stays the inventory role, which drivers and agents use.
+            self.nodes = {roles[0]: next(iter(self.nodes.values()))}
 
     def close(self) -> None:
         for n in self.nodes.values():

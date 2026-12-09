@@ -35,8 +35,7 @@ import pytest
 
 from jigworks.plan.models import Limit, Test
 from jigworks.records.models import CaseRecord, DiagnosisRecord, PhaseRecord, TestRecord
-from jigworks.runners.spec import AttemptSpec
-from jigworks.station.drivers.base import FlashImage
+from jigworks.runners.spec import AttemptSpec, node_images
 from jigworks.station.handle import StationHandle
 from jigworks.testkit.context import TestContext
 from jigworks.testkit.diagnosers import diagnose_exception, status_from
@@ -246,13 +245,7 @@ def run(spec: AttemptSpec, station: StationHandle, record: TestRecord) -> TestRe
     plan_root = Path(spec.plan_root)
     attempt_dir = Path(spec.attempt_dir)
     attachments = attempt_dir / "attachments"
-    image = None
-    if spec.artifact_files:
-        image = FlashImage(
-            spec.artifact,
-            {k: Path(v) for k, v in spec.artifact_files.items()},
-            Path(spec.build_dir) if spec.build_dir else None,
-        )
+    image = node_images(spec, station)
     t = PytestContext(
         station,
         image,

@@ -9,8 +9,7 @@ from typing import Any
 
 from jigworks.plan.models import Test
 from jigworks.records.models import DiagnosisRecord, TestRecord
-from jigworks.runners.spec import AttemptSpec
-from jigworks.station.drivers.base import FlashImage
+from jigworks.runners.spec import AttemptSpec, node_images
 from jigworks.station.handle import StationHandle
 from jigworks.testkit.api import TestDef
 from jigworks.testkit.context import TestContext
@@ -60,13 +59,7 @@ def run(spec: AttemptSpec, station: StationHandle, record: TestRecord) -> TestRe
         record.message = f"cannot load test entry: {e}"
         record.diagnoses.append(DiagnosisRecord(code="entry_error", kind="test", message=str(e)))
         return record
-    image = None
-    if spec.artifact_files:
-        image = FlashImage(
-            spec.artifact,
-            {k: Path(v) for k, v in spec.artifact_files.items()},
-            Path(spec.build_dir) if spec.build_dir else None,
-        )
+    image = node_images(spec, station)
     params: dict[str, Any] = {}
     t = TestContext(
         station,

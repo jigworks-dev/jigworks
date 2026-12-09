@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from jigworks.plan.compile import CompileError, compile_plan, parse_selection, variant_targets
 from jigworks.plan.loader import LoadedPlan
-from jigworks.plan.models import BUILTIN_EVENTS, Build, Plan
+from jigworks.plan.models import BUILTIN_EVENTS, Build, Plan, Topology
 from jigworks.plan.selectors import SelectorError, board_name, parse_requires, revision_scheme
 from jigworks.records.gate_rules import RuleError, parse_rule
 from jigworks.station.inventory import Inventory
@@ -23,6 +23,7 @@ def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
         return
     _check_references(lp, plan)
     _check_supported(lp, plan)
+    _check_topologies(lp, plan)
     _check_selectors(lp, plan)
     _check_events(lp, plan)
     _check_gates(lp, plan)
@@ -145,8 +146,6 @@ def _check_esp_idf(lp: LoadedPlan, b: Build, i: int) -> None:
 
 
 def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
-    if plan.topologies:
-        lp.diag("error", "unsupported", "topologies are not supported yet (Phase 2b)", "topologies")
     for i, b in enumerate(plan.builds):
         if b.system == "esp-idf":
             _check_esp_idf(lp, b, i)
@@ -159,15 +158,6 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                 i,
             )
     for i, t in enumerate(plan.tests):
-        if t.topology:
-            lp.diag(
-                "error",
-                "unsupported",
-                f"test {t.id!r}: topology is not supported yet",
-                "tests",
-                i,
-                "topology",
-            )
         if t.runner not in SUPPORTED_RUNNERS:
             lp.diag(
                 "error",
@@ -205,9 +195,14 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                 i,
                 "build",
             )
-        if t.runner != "twister" and not t.build and t.runner == "jigworks":
+        if t.runner == "jigworks" and not plan.test_builds(t):
             lp.diag(
-                "error", "no_build", f"test {t.id!r}: runner 'jigworks' needs 'build'", "tests", i
+                "error",
+                "no_build",
+                f"test {t.id!r}: runner 'jigworks' needs 'build' (or a topology whose nodes "
+                "have builds)",
+                "tests",
+                i,
             )
         for vname, v in t.variants.items():
             loc = ("tests", i, "variants", vname)
@@ -232,22 +227,170 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                     f"{t.id}:{vname}: twister runs only on native_sim for now",
                     *loc,
                 )
-            if v.impairments:
-                lp.diag(
-                    "error",
-                    "unsupported",
-                    f"{t.id}:{vname}: impairments are not supported yet",
-                    *loc,
-                )
-            if v.provider == "lab" and isinstance(v.requires, list) and len(v.requires) > 1:
-                lp.diag(
-                    "error",
-                    "unsupported",
-                    f"{t.id}:{vname}: multi-node lab variants are not supported yet",
-                    *loc,
-                )
             if v.provider in ("qemu", "native_sim") and not v.target and t.runner == "twister":
                 lp.diag("error", "no_target", f"{t.id}:{vname}: set 'target' on this variant", *loc)
+
+
+# What runs today: a topology with one node and no medium, on any provider. Multi-node
+# topologies and media arrive with the providers that realize them (Phase 2b M3-M4).
+RUNNABLE_MEDIA: dict[str, set[str]] = {}
+
+
+def _check_topologies(lp: LoadedPlan, plan: Plan) -> None:
+    for name, topo in plan.topologies.items():
+        loc = ("topologies", name)
+        for j, n in enumerate(topo.nodes):
+            if n.build and plan.build_by_id(n.build) is None:
+                lp.diag(
+                    "error",
+                    "unknown_build",
+                    f"topology {name!r}: node {n.role!r} has no build {n.build!r}",
+                    *loc,
+                    "nodes",
+                    j,
+                    "build",
+                )
+            if n.provider is not None:
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"topology {name!r}: node {n.role!r}: a per-node provider is reserved for "
+                    "mixed topologies (Phase 3)",
+                    *loc,
+                    "nodes",
+                    j,
+                    "provider",
+                )
+        if topo.medium is not None:
+            for k, imp in enumerate(topo.medium.impairments):
+                _check_link(lp, name, topo, imp.link, *loc, "medium", "impairments", k)
+        if not any(t.topology == name for t in plan.tests):
+            lp.diag(
+                "warning", "unused_topology", f"topology {name!r} is not used by any test", *loc
+            )
+    for i, t in enumerate(plan.tests):
+        if t.topology is None:
+            continue
+        if t.topology not in plan.topologies:
+            lp.diag(
+                "error",
+                "unknown_topology",
+                f"test {t.id!r}: no topology {t.topology!r}"
+                + (f" (topologies: {', '.join(plan.topologies)})" if plan.topologies else ""),
+                "tests",
+                i,
+                "topology",
+            )
+            continue
+        topo = plan.topologies[t.topology]
+        if t.build:
+            lp.diag(
+                "error",
+                "topology_build",
+                f"test {t.id!r}: with a topology, builds go on its nodes (topology "
+                f"{t.topology!r}), not on the test",
+                "tests",
+                i,
+                "build",
+            )
+        if t.runner == "twister":
+            lp.diag(
+                "error",
+                "unsupported",
+                f"test {t.id!r}: twister tests can't use a topology",
+                "tests",
+                i,
+                "topology",
+            )
+        if len(topo.nodes) > 1:
+            targets = [
+                set(b.targets) for n in topo.nodes if n.build and (b := plan.build_by_id(n.build))
+            ]
+            if (
+                targets
+                and not set.intersection(*targets)
+                and not any(v.target for v in t.variants.values())
+            ):
+                lp.diag(
+                    "error",
+                    "topology_targets",
+                    f"test {t.id!r}: the builds of topology {t.topology!r} share no target",
+                    "tests",
+                    i,
+                    "topology",
+                )
+    for i, t in enumerate(plan.tests):
+        if t.topology and t.topology not in plan.topologies:
+            continue
+        tname, topo = plan.topology_for(t)
+        for vname, v in t.variants.items():
+            loc = ("tests", i, "variants", vname)
+            medium = topo.medium.kind if topo.medium else None
+            if len(topo.nodes) > 1:
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: topology {tname!r} has {len(topo.nodes)} nodes; multi-node "
+                    f"topologies don't run on {v.provider!r} yet",
+                    *loc,
+                )
+            if medium and v.provider not in RUNNABLE_MEDIA.get(medium, set()):
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: topology {tname!r} has medium {medium!r}, which doesn't run "
+                    f"on {v.provider!r} yet",
+                    *loc,
+                )
+            if v.impairments is not None:
+                if medium not in ("ip", "ethernet"):
+                    lp.diag(
+                        "error",
+                        "impairments_medium",
+                        f"{t.id}:{vname}: impairments need an 'ip' or 'ethernet' medium "
+                        f"(topology {tname!r} has {medium or 'none'})",
+                        *loc,
+                        "impairments",
+                    )
+                for k, imp in enumerate(v.impairments):
+                    _check_link(lp, tname, topo, imp.link, *loc, "impairments", k)
+            if v.provider == "lab" and isinstance(v.requires, list):
+                roles = []
+                for entry in v.requires:
+                    role = entry.get("role")
+                    if not isinstance(role, str):
+                        lp.diag(
+                            "error",
+                            "requires_role",
+                            f"{t.id}:{vname}: each 'requires' entry of a list names its node's "
+                            "'role'",
+                            *loc,
+                            "requires",
+                        )
+                        continue
+                    roles.append(role)
+                if roles and sorted(roles) != sorted(topo.roles):
+                    lp.diag(
+                        "error",
+                        "requires_role",
+                        f"{t.id}:{vname}: 'requires' names roles {', '.join(roles)}; topology "
+                        f"{tname!r} has {', '.join(topo.roles)} (one entry per role)",
+                        *loc,
+                        "requires",
+                    )
+
+
+def _check_link(lp: LoadedPlan, name: str, topo: Topology, link: str, *loc: str | int) -> None:
+    if link == "*" or topo.link_roles(link) is not None:
+        return
+    lp.diag(
+        "error",
+        "impairment_link",
+        f"impairment link {link!r} isn't two roles of topology {name!r} joined by '-' "
+        f"({', '.join(topo.roles)}), or '*' for every link",
+        *loc,
+        "link",
+    )
 
 
 def _check_selectors(lp: LoadedPlan, plan: Plan) -> None:

@@ -45,7 +45,7 @@ Numbered on from Phase 2a's D12–D23.
 | D27 | Flashing ESP-IDF images | From the `flasher_args.json` the build writes: several images at their offsets with the chip's flash settings. The esptool driver learns multi-image layouts; the bench host never needs ESP-IDF installed (the agent receives the images by hash). | M1 |
 | D28 | ESP-IDF tests | The test kit and the pytest runner as they are, plus a small Unity helper (start the test menu, run cases, turn Unity output into checks), so ESP-IDF's Unity test apps run without pytest-embedded. pytest-embedded itself isn't loaded (its `dut` fixture collides with ours); a test written for it needs porting, and the docs say how. | M1 |
 | D29 | A Linux host for builds and simulation | One x86_64 Linux machine (≥ 8 cores, 32 GB, ≥ 300 GB disk) becomes the reference coordinator, as a systemd service with a nightly schedule. Yocto, BabbleSim and native_sim need Linux; this also closes Phase 2a's "coordinator as a service" item. The Mac stays a development machine. | M2 |
-| D30 | Simulated networks without root | Each topology runs in its own user and network namespace (`unshare`), where Jigworks can create TAP devices, a bridge and `tc netem` rules unprivileged; teardown is the namespace going away. Hosts without unprivileged user namespaces get a documented error. | M3 |
+| D30 | Simulated networks without root | Each topology runs in its own user and network namespace (`unshare`), where Jigworks can create TAP devices, a bridge and `tc netem` rules unprivileged; teardown is the namespace going away. Hosts without unprivileged user namespaces get a documented error. **Amended Dec 9, 2026:** Ubuntu (24.04 on, so the Linux host too) blocks unprivileged user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns=1`). Jigworks ships a small `jigworks-netns` helper and an AppArmor profile allowing user namespaces for that helper only, installed once with `sudo`; the rest of the system keeps the restriction. Turning the restriction off system-wide and a `CAP_NET_ADMIN` helper without namespaces were rejected (the first weakens every program, the second loses cleanup by the namespace going away). | M3 |
 | D31 | BabbleSim | Zephyr's `nrf52_bsim` and the BabbleSim components from the west manifest, built on the Linux host. Worker slots per provider (CPU, memory) as the spec describes; all nodes of a medium on one worker. | M4 |
 | D32 | Yocto board and SD mux | A Raspberry Pi 4 as the Linux DUT (well supported by `meta-raspberrypi`) and an SDWire (USB SD mux, `sd-mux-ctrl`) as the `storage` driver's first hardware. The bench Pi stays the bench host. | M6 |
 | D33 | Lease reuse | `share_lease: true` on a test lets the scheduler keep a Linux station leased across consecutive jobs of one run that need the same image; the known-good image and teardown run when the run's last such job ends or on any failure. Not offered for MCU stations (flashing takes seconds). | M6 |
@@ -117,6 +117,12 @@ service; the Pi's old rehearsal daemon is disabled.
 - `ip` fixtures in a namespace (D30): TAP, bridge, `netem` impairments, helper services; a
   variant overriding `impairments`.
 - Example: a two-node IP test (a client and a server on native_sim), clean and lossy variants.
+
+**Status (Dec 9, 2026): in progress.** Topologies in the plan format are in: `topologies:`
+with nodes, builds, a medium and impairments, the implicit `dut` topology, roles in tests
+(`t.node(role)` with each node's own image), and `jigworks check` rules for all of it. One-node
+topologies run on every provider; multi-node topologies and media wait for native_sim in the
+test kit and the `ip` fixtures (next), and for multi-station leases (M4).
 
 ### M4 · BabbleSim and multi-node BLE (3 weeks)
 

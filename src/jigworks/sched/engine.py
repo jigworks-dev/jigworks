@@ -41,7 +41,7 @@ from jigworks.records.models import (
     Trust,
 )
 from jigworks.records.writer import ResultsTree
-from jigworks.runners.spec import AttemptSpec
+from jigworks.runners.spec import AttemptSpec, NodeImage
 from jigworks.sched.executor import run_attempt
 from jigworks.sched.health import HealthKeeper
 from jigworks.sched.matcher import Candidate, choose, could_match
@@ -600,42 +600,52 @@ class Engine:
     def _spec(self, p: PreparedRun, js: JobState, n: int) -> AttemptSpec:
         test = p.plan.test_by_id(js.job.test_id or "")
         assert test is not None
-        artifact = build_dir = None
-        files: dict[str, str] = {}
-        qemu_cmd = None
         target = js.job.target
-        if test.build:
+        topo_name, topo = p.plan.topology_for(test)
+        builds = [p.jobs[k] for k in js.job.depends_on if p.jobs[k].job.kind == "build"]
+        if target is None and js.station_id and self.inventory is not None and builds:
+            # A lab job resolved at schedule time: the build target the leased device runs.
+            device = self.inventory.get(js.station_id).device()
+            match = next(
+                (b for b in builds if b.job.target and device.target.startswith(b.job.target)),
+                None,
+            )
+            target = match.job.target if match else None
+        nodes: dict[str, NodeImage] = {}
+        for node in topo.nodes:
             dep = next(
                 (
-                    p.jobs[k]
-                    for k in js.job.depends_on
-                    if p.jobs[k].job.kind == "build"
-                    and (target is None or p.jobs[k].job.target == target)
+                    b
+                    for b in builds
+                    if b.job.build_id == node.build and (target is None or b.job.target == target)
                 ),
                 None,
             )
-            if dep is None and target is None and js.station_id and self.inventory is not None:
-                device = self.inventory.get(js.station_id).device()
-                dep = next(
-                    (
-                        p.jobs[k]
-                        for k in js.job.depends_on
-                        if p.jobs[k].job.kind == "build"
-                        and p.jobs[k].job.target
-                        and device.target.startswith(p.jobs[k].job.target or "")
-                    ),
-                    None,
-                )
+            image = NodeImage(build=node.build)
             if dep is not None and dep.artifact:
-                artifact, build_dir = dep.artifact, dep.build_dir
                 target = target or dep.job.target
                 manifest = self.store.manifest(dep.artifact)
                 laid_out = self.store.materialize(
-                    dep.artifact, self.home.work / "attempts" / f"{js.job_id}-{n}" / "artifact"
+                    dep.artifact,
+                    self.home.work / "attempts" / f"{js.job_id}-{n}" / "artifact" / node.role
+                    if len(topo.nodes) > 1
+                    else self.home.work / "attempts" / f"{js.job_id}-{n}" / "artifact",
                 )
-                files = {rel: str(path) for rel, path in laid_out.items()}
-                qemu_cmd = manifest.get("meta", {}).get("qemu_command")
+                image = NodeImage(
+                    build=node.build,
+                    artifact=dep.artifact,
+                    files={rel: str(path) for rel, path in laid_out.items()},
+                    build_dir=dep.build_dir,
+                    qemu_command=manifest.get("meta", {}).get("qemu_command"),
+                )
+            nodes[node.role] = image
+        first = next(iter(nodes.values()), NodeImage())
+        medium = None
+        if topo.medium is not None:
+            medium = topo.medium.model_dump(mode="json")
         variant = test.variants[js.job.variant or ""]
+        if medium is not None and variant.impairments is not None:
+            medium["impairments"] = [i.model_dump(mode="json") for i in variant.impairments]
         attempt_dir = self.results.attempt_dir(p.run.run_id, js.job_id, n)
         return AttemptSpec(
             run_id=p.run.run_id,
@@ -650,10 +660,13 @@ class Engine:
             variant=js.job.variant or "",
             provider=variant.provider,
             target=target,
-            artifact=artifact,
-            artifact_files=files,
-            build_dir=build_dir,
-            qemu_command=qemu_cmd,
+            artifact=first.artifact,
+            artifact_files=first.files,
+            build_dir=first.build_dir,
+            qemu_command=first.qemu_command,
+            topology=topo_name,
+            nodes=nodes,
+            medium=medium,
             station_id=js.station_id,
             inventory=list(self.inventory.sources) if self.inventory else [],
             timeout_s=js.job.timeout_s,

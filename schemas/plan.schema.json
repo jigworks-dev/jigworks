@@ -334,6 +334,115 @@
       "title": "Gate",
       "type": "object"
     },
+    "Impairment": {
+      "additionalProperties": false,
+      "description": "Network conditions on one link (``a-b`` between two roles) or every link (``*``).",
+      "properties": {
+        "delay": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delay"
+        },
+        "duplicate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duplicate"
+        },
+        "jitter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jitter"
+        },
+        "link": {
+          "default": "*",
+          "title": "Link",
+          "type": "string"
+        },
+        "loss": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loss"
+        },
+        "rate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rate"
+        },
+        "reorder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reorder"
+        }
+      },
+      "title": "Impairment",
+      "type": "object"
+    },
     "Limit": {
       "additionalProperties": false,
       "properties": {
@@ -444,6 +553,43 @@
         }
       },
       "title": "Limit",
+      "type": "object"
+    },
+    "Medium": {
+      "additionalProperties": false,
+      "properties": {
+        "impairments": {
+          "items": {
+            "$ref": "#/$defs/Impairment"
+          },
+          "title": "Impairments",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "ble",
+            "ieee802154",
+            "ethernet",
+            "ip",
+            "uart",
+            "wifi",
+            "cellular"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Services",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Medium",
       "type": "object"
     },
     "Test": {
@@ -621,6 +767,85 @@
       "title": "Test",
       "type": "object"
     },
+    "Topology": {
+      "additionalProperties": false,
+      "description": "The nodes a test needs, by role, and the medium connecting them.",
+      "properties": {
+        "medium": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Medium"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/TopologyNode"
+          },
+          "minItems": 1,
+          "title": "Nodes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes"
+      ],
+      "title": "Topology",
+      "type": "object"
+    },
+    "TopologyNode": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Build"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "enum": [
+                "lab",
+                "qemu",
+                "native_sim",
+                "bsim",
+                "renode"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider"
+        },
+        "role": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "title": "TopologyNode",
+      "type": "object"
+    },
     "Variant": {
       "additionalProperties": false,
       "properties": {
@@ -628,8 +853,7 @@
           "anyOf": [
             {
               "items": {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/$defs/Impairment"
               },
               "type": "array"
             },
@@ -839,17 +1063,16 @@
       "type": "array"
     },
     "topologies": {
-      "anyOf": [
-        {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        {
-          "type": "null"
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9_.-]*$": {
+          "$ref": "#/$defs/Topology"
         }
-      ],
-      "default": null,
-      "title": "Topologies"
+      },
+      "propertyNames": {
+        "maxLength": 64
+      },
+      "title": "Topologies",
+      "type": "object"
     }
   },
   "required": [

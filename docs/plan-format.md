@@ -17,9 +17,9 @@ YAML 1.2, safe loader. Anchors and aliases are rejected. Unquoted `yes`, `no`, `
 | --- | --- |
 | `schema_version` | `"1"` (required, quoted) |
 | `name` | Project name (letters, digits, `.`, `_`, `-`) |
-| `include` | Local YAML fragments merged into the plan (`builds`, `tests`, `gates`, `events`, `defaults`). Git refs: not yet |
+| `include` | Local YAML fragments merged into the plan (`builds`, `topologies`, `tests`, `gates`, `events`, `defaults`). Git refs: not yet |
 | `defaults` | `toolchain`, `manifest`, `timeout` (default `10m`), `env` |
-| `builds`, `tests`, `gates`, `events` | Below |
+| `builds`, `topologies`, `tests`, `gates`, `events` | Below |
 
 `toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
 `sdk_version`, or the run fails. `esp-idf@v6.1` (a release) or `esp-idf@v6.1.1` (a patch) must
@@ -54,7 +54,8 @@ devices whose `chip` label matches the target: the label defaults to the esptool
 | Key | Meaning |
 | --- | --- |
 | `id` | Test id |
-| `build` | The build whose artifact the test uses (required for `runner: jigworks`) |
+| `build` | The build whose artifact the test uses (required for `runner: jigworks` without a `topology`) |
+| `topology` | The topology (below) whose nodes the test runs on; its nodes carry the builds |
 | `runner` | `jigworks` (test kit), `pytest` (pytest tests, below), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`) |
 | `entry` | `path/to/file.py:name` for the test kit; a file, directory or node id (`file.py::test_x`) for pytest |
 | `args` | Twister or pytest arguments (`["-k", "not slow"]`), or the command to run |
@@ -108,7 +109,8 @@ project's own `conftest.py` and pytest configuration load as usual.
 | --- | --- |
 | `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (host; twister and command runners) |
 | `target` | For `qemu`/`native_sim`, the target to run. For `lab`, narrows the expansion |
-| `requires` | `lab` only: a selector (below) |
+| `requires` | `lab` only: a selector (below), or a list with one selector per topology role (`- { role: client, board: nrf52840dk }`) |
+| `impairments` | Replaces the topology medium's impairments for this variant (a clean `sim` and a lossy `sim-lossy`, picked by different events) |
 
 A `lab` variant expands to one job per build target for which at least one inventory device has
 a matching `target` and satisfies the selector. A `qemu` variant without `target` runs on the
@@ -121,6 +123,50 @@ exact value (`board: nrf52840dk`), set (`board: [a, b]`), revision comparison
 (`rev: ">=B"`; letters compare alphabetically, numbers and dotted numbers numerically), presence
 (`meter: true`) or absence (`meter: false`). Every device also has `target` and one label per
 instrument kind wired to it.
+
+## `topologies`
+
+A test asks for a topology, not a station: the nodes it needs, by role, and the medium that
+connects them. Tests address nodes by role (`t.node("client")`), so the same test can run with
+a simulated variant and a hardware one.
+
+```yaml
+topologies:
+  echo-pair:
+    nodes:
+      - { role: client, build: client }
+      - { role: server, build: server }
+    medium:
+      kind: ip
+      impairments:
+        - { link: client-server, delay: 80ms, jitter: 20ms, loss: "2%" }
+
+tests:
+  - id: echo
+    topology: echo-pair
+    entry: tests/echo.py:test
+    variants:
+      sim: { provider: native_sim }
+      sim-lossy: { provider: native_sim, impairments: [{ link: "*", loss: "10%" }] }
+```
+
+| Key | Meaning |
+| --- | --- |
+| `nodes` | One or more `{ role, build }`. Roles are unique; a test's jobs run on the targets every node's build shares. `provider` per node is reserved for mixed topologies (Phase 3) |
+| `medium.kind` | `ip`, `ethernet`, `ble`, `ieee802154`, `uart`, `wifi` or `cellular`; at most one per topology |
+| `medium.services` | Helper services started on the network (an echo server, a broker) |
+| `medium.impairments` | `{ link, delay, jitter, loss, duplicate, reorder, rate }`; `link` is two roles joined by `-` (`client-server`), or `*` for every link |
+
+A test without `topology` gets an implicit one-node topology, `dut`, with the test's `build`:
+every existing plan keeps working. In a test, the only node is also `t.dut`, and each node's
+image is `t.node(role).image` (`t.artifact` is the first node's). A one-node topology runs on a
+station's device whatever the device's role in the inventory, and the record notes the topology
+in its `environment`.
+
+What runs today: one-node topologies, without a medium, on every provider. Multi-node
+topologies and media are checked but rejected by `jigworks check` until their providers land:
+`native_sim` with `ip` (Phase 2b M3), BabbleSim with `ble` (M4), several leased stations at once
+for `lab` (M4).
 
 ## `gates[]`
 

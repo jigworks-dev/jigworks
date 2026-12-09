@@ -496,6 +496,8 @@ class _RemoteMeter:
 class RemoteNode:
     """A node on an agent: the interface of :class:`~jigworks.station.handle.Node`."""
 
+    image: FlashImage | None = None
+
     def __init__(
         self,
         lease: _Lease,

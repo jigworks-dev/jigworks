@@ -154,11 +154,12 @@ def variant_targets(
     inventory: Inventory | None,
     event_targets: list[str] | None,
 ) -> list[str | None]:
-    build = plan.build_by_id(test.build) if test.build else None
+    builds = [b for bid in plan.test_builds(test) if (b := plan.build_by_id(bid)) is not None]
     if variant.target:
         candidates = [variant.target]
-    elif build is not None:
-        candidates = list(build.targets)
+    elif builds:
+        # every node's build must build the target (multi-node: the targets they share)
+        candidates = [t for t in builds[0].targets if all(t in b.targets for b in builds[1:])]
         if variant.provider != "lab":
             candidates = [t for t in candidates if provider_can_realize(variant.provider, t)]
         else:
@@ -228,26 +229,26 @@ def compile_plan(
             for target in targets:
                 key = job_key("test", test_id, vname, target)
                 deps: list[str] = []
-                if test.build:
+                for build_id in plan.test_builds(test):
                     if target is None:
-                        deps = [
+                        deps += [
                             k
                             for k, j in jobs.items()
-                            if j.kind == "build" and j.build_id == test.build
+                            if j.kind == "build" and j.build_id == build_id
                         ]
                     else:
-                        bkey = job_key("build", test.build, target)
+                        bkey = job_key("build", build_id, target)
                         if bkey not in jobs:
                             raise CompileError(
-                                f"{test_id}:{vname} runs on {target!r} but build {test.build!r} "
+                                f"{test_id}:{vname} runs on {target!r} but build {build_id!r} "
                                 "does not build that target"
                             )
-                        deps = [bkey]
+                        deps.append(bkey)
                 timeout = parse_duration(test.timeout) if test.timeout else default_timeout
                 jobs[key] = Job(
                     key=key,
                     kind="test",
-                    build_id=test.build,
+                    build_id=(plan.test_builds(test) or [None])[0],
                     test_id=test_id,
                     variant=vname,
                     variant_kind=PROVIDER_KIND[variant.provider],

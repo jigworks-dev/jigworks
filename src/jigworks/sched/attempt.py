@@ -54,7 +54,12 @@ def base_record(spec: AttemptSpec) -> TestRecord:
         status="broken",
         started_at=iso(),
         labels=labels,
-        environment={**spec.environment, "host": socket.gethostname()},
+        environment={
+            **spec.environment,
+            "host": socket.gethostname(),
+            **({"topology": spec.topology} if spec.topology != "dut" else {}),
+            **({"medium": spec.medium} if spec.medium else {}),
+        },
     )
 
 
@@ -142,6 +147,7 @@ def _run_on_node(
             raise DriverError(
                 f"provider {spec.provider!r} can't run the test kit yet", code="not_supported"
             )
+        handle.bind_roles(list(spec.nodes) or ["dut"])
         record.dut_id = handle.dut.dut_id
         return run(spec, handle, record)
     except DriverError as e:
