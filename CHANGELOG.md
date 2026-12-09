@@ -37,6 +37,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (`*_bsim` builds, `ble` medium), bounded by the variant's `sim_length` (simulated time,
   default 60s). The radio gets the attempt's seed and each node its own, so `jigworks repro`
   replays a run console for console; BabbleSim's radio dumps are attached under `radio/`.
+* `native_sim` and `bsim` are Linux-only, and say so: a run on another host (macOS) refuses a
+  test Jigworks would start them for, naming it, before building anything; `jigworks check`
+  warns (the plan may still run on a Linux coordinator). A `command` or `twister` test on a
+  `native_sim` variant only runs its command and is unaffected.
 * Rebuilding the same source gives the same artifact: a build runs in a stable directory for
   its plan, build and target (compilers write that path into the binary), so a seeded
   simulation replays exactly across runs. A concurrent build of the same thing uses its own.

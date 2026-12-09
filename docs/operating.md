@@ -177,7 +177,8 @@ namespaces, need no install: `jigworks netns check` says so. Without either, suc
 
 ## BabbleSim
 
-`bsim` variants need BabbleSim built on the host that runs them, and the daemon (or `jigworks
+`bsim` variants (like `native_sim` ones) run on a Linux host only; a run on macOS refuses them.
+They need BabbleSim built on the host that runs them, and the daemon (or `jigworks
 run`) started with `BSIM_OUT_PATH` pointing at it; Zephyr's `*_bsim` builds need it too, along
 with `BSIM_COMPONENTS_PATH`. In a west workspace, add `nrf_hw_models` and the `babblesim_*`
 projects (Zephyr's `west.yml` lists them in the `babblesim` group) to the manifest's

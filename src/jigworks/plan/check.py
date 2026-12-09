@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections import defaultdict
 
 from jigworks.plan.compile import CompileError, compile_plan, parse_selection, variant_targets
@@ -13,6 +14,22 @@ from jigworks.station.inventory import Inventory
 
 # What this version can execute. Everything else in the v1 schema is accepted but reported.
 SUPPORTED_PROVIDERS = {"lab", "qemu", "native_sim", "bsim"}
+# Simulators Jigworks starts itself that exist only for Linux (Zephyr's POSIX architecture
+# builds and runs on a Linux host; BabbleSim too). A runner other than jigworks only runs a
+# command, so a plan may still label such a variant native_sim anywhere.
+LINUX_ONLY_PROVIDERS = {"native_sim", "bsim"}
+HOST_PLATFORM = sys.platform
+
+
+def host_cannot_run(provider: str | None, runner: str | None) -> bool:
+    """Whether this host can't run a ``runner: jigworks`` test on this provider."""
+    return (
+        runner == "jigworks"
+        and provider in LINUX_ONLY_PROVIDERS
+        and not HOST_PLATFORM.startswith("linux")
+    )
+
+
 SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
 
 
@@ -206,6 +223,14 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
             )
         for vname, v in t.variants.items():
             loc = ("tests", i, "variants", vname)
+            if host_cannot_run(v.provider, t.runner):
+                lp.diag(
+                    "warning",
+                    "linux_only",
+                    f"{t.id}:{vname}: {v.provider} runs on a Linux host only; this one "
+                    f"({HOST_PLATFORM}) can't run it (a Linux coordinator can)",
+                    *loc,
+                )
             if v.provider not in SUPPORTED_PROVIDERS:
                 lp.diag(
                     "error",

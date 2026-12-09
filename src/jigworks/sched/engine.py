@@ -21,6 +21,7 @@ from jigworks.build import provenance as prov
 from jigworks.build.artifacts import ArtifactStore
 from jigworks.build.runner import BuildContext, prune_build_dirs, run_build
 from jigworks.home import Config, Home
+from jigworks.plan import check
 from jigworks.plan.check import check_plan
 from jigworks.plan.compile import (
     CompileError,
@@ -231,6 +232,17 @@ class Engine:
             raise RunError("plan has errors:\n" + "\n".join(str(d) for d in blocking))
         for d in per_variant:
             self.listener("warning", {"message": f"{d} (not selected by this run)"})
+        linux_only = sorted(
+            f"{j.test_id}:{j.variant}"
+            for j in graph.jobs
+            if j.kind == "test" and check.host_cannot_run(j.provider, j.runner)
+        )
+        if linux_only:
+            raise RunError(
+                f"{', '.join(linux_only)}: native_sim and bsim run on a Linux host only, not "
+                f"{check.HOST_PLATFORM}; run them on a Linux coordinator, or leave those "
+                "variants out (--variant)"
+            )
         if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
             raise RunError(
                 "the selected jobs need hardware but no inventory is configured (--inventory)"

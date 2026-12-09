@@ -19,6 +19,12 @@ from jigworks.plan.compile import Filters
 from tests.integration.test_native_sim import BUILD
 from tests.integration.test_run import records, run
 
+# native_sim and bsim run on a Linux host only (Jigworks refuses them elsewhere); these drive
+# fake simulators through the real providers, so they run where the providers can.
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="native_sim and bsim need a Linux host"
+)
+
 FAKE_PHY = """\
 #!{py}
 import os, sys, time

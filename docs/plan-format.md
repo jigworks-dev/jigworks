@@ -107,7 +107,7 @@ project's own `conftest.py` and pytest configuration load as usual.
 
 | Key | Meaning |
 | --- | --- |
-| `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (a Zephyr `native_sim` build run as a process on the host; every runner) |
+| `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (a Zephyr `native_sim` build run as a process on the host; every runner), `bsim` (BabbleSim, below). `native_sim` and `bsim` run on a Linux host only: elsewhere (macOS) a run refuses a `jigworks`-runner test on them before building, and `jigworks check` warns |
 | `target` | For `qemu`/`native_sim`, the target to run. For `lab`, narrows the expansion |
 | `requires` | `lab` only: a selector (below), or a list with one selector per topology role (`- { role: client, board: nrf52840dk }`) |
 | `impairments` | Replaces the topology medium's impairments for this variant (a clean `sim` and a lossy `sim-lossy`, picked by different events) |

@@ -14,6 +14,12 @@ from jigworks.plan.compile import Filters
 from jigworks.sched.repro import job_seed, request_body
 from tests.integration.test_run import records, run
 
+# native_sim and bsim run on a Linux host only (Jigworks refuses them elsewhere); these drive
+# fake simulators through the real providers, so they run where the providers can.
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="native_sim and bsim need a Linux host"
+)
+
 FAKE_EXE = """\
 #!{py}
 import sys
@@ -28,16 +34,9 @@ seed = next((a.split("=", 1)[1] for a in args if a.startswith("-seed=")), "none"
 name = {name!r}
 print("*** Booting Zephyr OS build v4.2.0 ***", flush=True)
 print(f"{{name}} ready seed={{seed}}", flush=True)
-try:
-    for line in sys.stdin:
-        if line.strip() == "ping":
-            print(f"{{name}} pong", flush=True)
-except OSError:  # Linux: EIO once the pty's other end is closed
-    pass
-# A real native_sim keeps running when its console's other end goes away (a killed test): only
-# a stop or the attempt's ledger sweep ends it, so the fake must too.
-import time
-time.sleep(3600)
+for line in sys.stdin:
+    if line.strip() == "ping":
+        print(f"{{name}} pong", flush=True)
 """
 
 BUILD = """\

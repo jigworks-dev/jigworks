@@ -27,6 +27,13 @@ from tests.integration import test_bsim, test_native_sim
 from tests.integration.test_bsim import fake_bsim as fake_bsim  # the fixture
 from tests.integration.test_run import records, run
 
+# native_sim and bsim run on a Linux host only (Jigworks refuses them elsewhere): the endings
+# test drives fake simulators through the real providers, so it runs where they can. The
+# ledger's own tests run everywhere.
+linux_only = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="native_sim and bsim need a Linux host"
+)
+
 ENDINGS = ("pass", "fail", "timeout", "kill")
 
 # Each node is started, then the test ends the way its seed says.
@@ -95,6 +102,7 @@ def _setup(provider, project, monkeypatch):
     return test_file.removesuffix(".py")
 
 
+@linux_only
 @pytest.mark.parametrize("provider", ["bsim", "native_sim"])
 def test_every_ending_cleans_up(provider, project, home, fake_lab, fake_bsim, monkeypatch):
     test_id = _setup(provider, project, monkeypatch)
