@@ -138,8 +138,9 @@ Without gates, one implicit gate covers every job.
 
 ## `events`
 
-`push` (with `branches` globs), `tag` (with `tags` globs), `manual`, and `pr` (validated, not
-triggered yet). Any other name is a scheduled event and needs `cron`
+`push` (with `branches` globs), `tag` (with `tags` globs), `manual`, and `pr` (with `branches`
+globs for the PR's base: runs on PR heads when the repo's entry in `config.yaml` has
+`pull_requests: true`; fork PRs wait for approval, see [Operating](operating.md)). Any other name is a scheduled event and needs `cron`
 (`nightly: {cron: "0 2 * * *"}`): the daemon starts a run of it on the head of the repo's
 default branch (or the event's first literal `branches` entry) when the time passes, in the
 coordinator's local time; times missed while the daemon was down aren't caught up.

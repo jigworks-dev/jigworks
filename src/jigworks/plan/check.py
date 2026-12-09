@@ -14,7 +14,6 @@ from jigworks.station.inventory import Inventory
 # What this version can execute. Everything else in the v1 schema is accepted but reported.
 SUPPORTED_PROVIDERS = {"lab", "qemu", "native_sim"}
 SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
-TRIGGERED_EVENTS = {"push", "tag", "manual"}
 
 
 def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
@@ -298,13 +297,6 @@ def _check_events(lp: LoadedPlan, plan: Plan) -> None:
 
             if not croniter.is_valid(ev.cron):
                 lp.diag("error", "event_cron", f"event {name!r}: invalid cron {ev.cron!r}", *loc)
-        if name not in TRIGGERED_EVENTS and not ev.cron:
-            lp.diag(
-                "warning",
-                "not_triggered",
-                f"event {name!r} is validated but not triggered automatically in this version; use 'jigworks run --event {name}'",
-                *loc,
-            )
         if ev.fail_fast:
             lp.diag(
                 "warning",
