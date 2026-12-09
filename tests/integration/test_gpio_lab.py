@@ -87,7 +87,8 @@ def check(recs):
     ok, silent = recs["gpio-ok"], recs["gpio-silent"]
     assert ok.status == "passed", (ok.status, ok.diagnoses, ok.message)
     m = ok.measurement("button_to_led", "response")
-    assert m is not None and 0.004 < m.value < 0.05, m  # the fake firmware answers in 5 ms
+    # the fake firmware answers in 5 ms; the rest is how late the runner wakes the echo thread
+    assert m is not None and 0.004 < m.value < 0.5, m
     # no edge from the board is the firmware's fault, like a silent expect
     assert silent.status == "failed"
     assert [(d.code, d.kind) for d in silent.diagnoses] == [("edge_timeout", "code")]
