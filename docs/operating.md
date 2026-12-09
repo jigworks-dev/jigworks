@@ -151,6 +151,30 @@ version: upgrade them together.
   builds lane is full mean the builds are the bottleneck.
 * **Size trends**: ROM and RAM per build target.
 
+## Simulated networks
+
+A `native_sim` test whose topology has an `ip` or `ethernet` medium runs in a network of its
+own: a bridge, a TAP per node and the impairments as `tc netem`, inside a user and network
+namespace that disappears with the attempt. No host interface is touched and nothing runs as
+root. It needs Linux with `nsenter` (util-linux), `ip` and `tc` (iproute2), and the `tun`,
+`bridge` and `sch_netem` kernel modules.
+
+Ubuntu (24.04 on) doesn't let unprivileged programs create user namespaces
+(`kernel.apparmor_restrict_unprivileged_userns=1`). Instead of lifting that for every program,
+install Jigworks' small `jigworks-netns` helper with an AppArmor profile that allows it for that
+one file, once per host:
+
+```sh
+sudo $(which jigworks) netns install    # /usr/local/libexec/jigworks/jigworks-netns + profile
+jigworks netns check                    # as yourself: builds and tears down a test network
+```
+
+The helper only creates the namespace and waits; Jigworks builds the network in it. It runs with
+`/usr/bin/python3` (3.12 or later), and only the installing user's group may run it. `sudo
+jigworks netns uninstall` removes both. Other Linux distributions, which allow unprivileged user
+namespaces, need no install: `jigworks netns check` says so. Without either, such tests are
+`broken` with `network_setup_failed` and this hint.
+
 ## Backups, disk and the index
 
 Back up `results/`, `config.yaml`, `tokens.json`, `agents/`, `triage.json` and `approvals.json`.

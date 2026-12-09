@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import sys
 
+import pytest
+
 from jigworks.plan.compile import Filters
 from jigworks.sched.repro import job_seed, request_body
 from tests.integration.test_run import records, run
@@ -15,6 +17,8 @@ from tests.integration.test_run import records, run
 FAKE_EXE = """\
 #!{py}
 import sys
+
+import pytest
 args = sys.argv[1:]
 if args == ["--help"]:
     print("[-h] [--help] [-uart_stdinout] [-seed=<r_seed>]")
@@ -119,3 +123,96 @@ def test_two_native_sim_nodes(project, home, fake_lab):
     rerun, _, _ = run(project, home, fake_lab, filters=Filters(tests=["pair"]), seed=rec.seed)
     (again,) = [r for r in records(home, rerun.run_id) if r.test_id == "demo/pair"]
     assert again.seed == rec.seed and again.status == "passed"
+
+
+# ---------------------------------------------------------------------- the ip medium (Linux)
+
+NET_EXE = """\
+#!{py}
+import os, sys
+args = sys.argv[1:]
+if args == ["--help"]:
+    print("[-h] [--help] [-uart_stdinout] [-seed=<r_seed>] [-eth-if=<name>] [-mac-addr=<mac>]")
+    print("[-ipv4-addr=<ipv4>] [-ipv4-nm=<nm>]")
+    sys.exit(0)
+opts = dict(a.split("=", 1) for a in args if "=" in a)
+tap = opts["-eth-if"]
+present = os.path.exists(f"/sys/class/net/{{tap}}")
+print("*** Booting Zephyr OS build v4.2.0 ***", flush=True)
+print(f"{name} on {{tap}} {{opts['-ipv4-addr']}} {{opts['-mac-addr']}} tap={{present}}", flush=True)
+for line in sys.stdin:
+    pass
+"""
+
+NET_TEST = """\
+from jigworks import phase, test
+
+
+@phase(kind="setup")
+def start(t):
+    for i, role in enumerate(("client", "server")):
+        node = t.node(role)
+        node.flash(node.image)
+        node.power.on()
+        addr = t.network.address(role)
+        assert addr == f"192.0.2.{i + 1}", addr
+        node.console.expect(rf"{role} on jw-{i} {addr} 02:4a:57:00:00:0{i + 1} tap=True", timeout="5s")
+
+
+@phase
+def impaired(t):
+    out = t.network.run(["tc", "qdisc", "show", "dev", "jw-1"]).stdout
+    assert "netem" in out and "delay 80ms" in out and "loss 2%" in out, out
+    ping = t.network.run(["ip", "-brief", "addr", "show", "jw0"]).stdout
+    assert t.network.host_address in ping, ping
+
+
+test = test("net", phases=[start, impaired])
+"""
+
+
+@pytest.fixture
+def sim_network(tmp_path):
+    """Skip unless this host can build a simulated network (Linux, user namespaces)."""
+    if sys.platform != "linux":
+        pytest.skip("simulated networks need Linux")
+    from jigworks.station.drivers.base import ActionLog
+    from jigworks.station.network import NetworkError, SimNetwork
+
+    net = SimNetwork(tmp_path / "probe", ActionLog())
+    try:
+        net.start()
+    except NetworkError as e:
+        pytest.skip(f"no user namespaces here: {e}")
+    finally:
+        net.stop()
+
+
+def test_two_nodes_on_an_ip_medium(project, home, fake_lab, sim_network):
+    _project(project)
+    py = sys.executable
+    for name in ("client", "server"):
+        (project / f"{name}.exe.in").write_text(NET_EXE.format(py=py, name=name))
+    (project / "tests" / "net.py").write_text(NET_TEST)
+    plan = (project / "jigworks.yaml").read_text().replace(
+        "      - { role: server, build: server }\n",
+        "      - { role: server, build: server }\n"
+        "    medium:\n"
+        "      kind: ip\n"
+        "      impairments:\n"
+        '        - { link: client-server, delay: 80ms, loss: "2%" }\n',
+        1,
+    ) + (
+        "  - id: net\n"
+        "    topology: pair\n"
+        "    entry: tests/net.py:test\n"
+        "    timeout: 30s\n"
+        "    variants:\n"
+        "      sim: { provider: native_sim }\n"
+    )
+    (project / "jigworks.yaml").write_text(plan)
+    record, _, _ = run(project, home, fake_lab, filters=Filters(tests=["net"]))
+    by_key = {j.key: (j.status, j.reason) for j in record.jobs}
+    (rec,) = [r for r in records(home, record.run_id) if r.test_id == "demo/net"]
+    assert by_key["test:net:sim:native_sim"] == ("passed", None), (by_key, rec.diagnoses)
+    assert rec.environment["medium"]["kind"] == "ip"

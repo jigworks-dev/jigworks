@@ -153,6 +153,7 @@ def _run_on_node(
                 Path(spec.work_dir or spec.attempt_dir) / "sim",
                 attachments,
                 spec.seed,
+                medium=spec.medium,
             )
         else:
             raise DriverError(
@@ -180,7 +181,7 @@ def _run_on_node(
                     DiagnosisRecord(
                         code="sim_cleanup_failed",
                         kind="station",
-                        message=f"native_sim nodes still running after teardown: {', '.join(left)}",
+                        message=f"still running after teardown: {', '.join(left)}",
                     )
                 )
                 record.status = "broken"

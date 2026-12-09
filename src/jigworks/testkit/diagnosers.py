@@ -29,6 +29,7 @@ STATION_CODES: dict[str, tuple[str, str]] = {
     "agent_error": ("agent_error", "station"),
     "station_busy": ("station_busy", "station"),
     "sim_setup_failed": ("sim_setup_failed", "station"),
+    "network_setup_failed": ("network_setup_failed", "station"),
     "unknown_driver": ("unknown_driver", "test"),
     "bad_config": ("bad_config", "test"),
     "not_supported": ("unsupported_driver_call", "test"),

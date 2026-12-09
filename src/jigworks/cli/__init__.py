@@ -45,6 +45,7 @@ from jigworks.cli import daemon as _daemon  # noqa: E402,F401
 from jigworks.cli import init as _init  # noqa: E402,F401
 from jigworks.cli import lab as _lab  # noqa: E402,F401
 from jigworks.cli import mcp as _mcp  # noqa: E402,F401
+from jigworks.cli import netns as _netns  # noqa: E402,F401
 from jigworks.cli import override as _override  # noqa: E402,F401
 from jigworks.cli import report as _report  # noqa: E402,F401
 from jigworks.cli import repro as _repro  # noqa: E402,F401

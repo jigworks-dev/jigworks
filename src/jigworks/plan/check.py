@@ -225,9 +225,10 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
 
 
 # What runs today: one-node topologies on any provider; several nodes on native_sim (each its
-# own process). Media arrive with the fixtures that realize them (Phase 2b M3-M4).
+# own process), with an ip/ethernet medium (a bridged TAP per node, station/network.py).
+# BabbleSim and ble arrive in M4.
 MULTI_NODE_PROVIDERS = {"native_sim"}
-RUNNABLE_MEDIA: dict[str, set[str]] = {}
+RUNNABLE_MEDIA: dict[str, set[str]] = {"ip": {"native_sim"}, "ethernet": {"native_sim"}}
 
 
 def _check_topologies(lp: LoadedPlan, plan: Plan) -> None:
@@ -335,6 +336,14 @@ def _check_topologies(lp: LoadedPlan, plan: Plan) -> None:
                     "topology_runner",
                     f"{t.id}:{vname}: only the jigworks and pytest runners address a topology's "
                     "nodes",
+                    *loc,
+                )
+            if topo.medium is not None and topo.medium.services:
+                lp.diag(
+                    "error",
+                    "unsupported",
+                    f"{t.id}:{vname}: topology {tname!r} has medium services, which don't run "
+                    "yet (run a helper with t.network.run, or as a node)",
                     *loc,
                 )
             if medium and v.provider not in RUNNABLE_MEDIA.get(medium, set()):

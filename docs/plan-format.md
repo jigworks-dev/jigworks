@@ -163,10 +163,9 @@ image is `t.node(role).image` (`t.artifact` is the first node's). A one-node top
 station's device whatever the device's role in the inventory, and the record notes the topology
 in its `environment`.
 
-What runs today: one-node topologies on every provider, and multi-node topologies on
-`native_sim`, without a medium. Media are checked but rejected by `jigworks check` until their
-fixtures land: `ip` for `native_sim` (Phase 2b M3), BabbleSim with `ble` (M4); so are several
-leased stations at once for `lab` (M4).
+What runs today: one-node topologies on every provider; multi-node topologies, with or without
+an `ip`/`ethernet` medium, on `native_sim`. `jigworks check` rejects what doesn't run yet:
+`medium.services`, BabbleSim with `ble` (M4), several leased stations at once for `lab` (M4).
 
 ### native_sim nodes
 
@@ -177,6 +176,22 @@ seed (`-seed`, when the app has native_sim's entropy driver), recorded as the re
 a variant's `seed` fixes it, and `jigworks repro` reruns with the original one. A test's nodes
 take one `host` worker slot each (up to the pool's size). Teardown stops every node and checks
 none is left: a node that outlives it is `sim_cleanup_failed` and the attempt `broken`.
+
+With an `ip` or `ethernet` medium, each attempt gets a network of its own (Linux; see
+[operating.md](operating.md#simulated-networks)): a bridge and a TAP per node. Jigworks gives
+each node its TAP, a MAC and an IPv4 address in `192.0.2.0/24` (`.1`, `.2`, ... in role
+order) through native_sim's options (`-eth-if`, `-mac-addr`, `-ipv4-addr`), so the builds
+need `CONFIG_ETH_NATIVE_TAP` and networking but no addresses of their own. Impairments apply
+in each direction (a `delay` of 80ms is 160ms round trip). In a test, `t.network` has
+`address(role)`, `host_address` (`192.0.2.254`) and `run(argv)`, which runs a command on the
+network (`ping`, `nc`, a test server):
+
+```python
+@phase
+def reachable(t):
+    res = t.network.run(["ping", "-c", "3", t.network.address("server")])
+    assert res.returncode == 0, res.stdout
+```
 
 ## `gates[]`
 

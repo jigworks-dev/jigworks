@@ -20,6 +20,10 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright
+      - name: simulated networks (the netns helper and its AppArmor profile, D30)
+        run: |
+          sudo "$(uv run which jigworks)" netns install
+          uv run jigworks netns check
       - run: uv run pytest
       - name: wheel builds and installs on its own
         run: |

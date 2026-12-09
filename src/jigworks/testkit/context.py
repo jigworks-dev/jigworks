@@ -61,6 +61,15 @@ class TestContext:
         return self.station.node(role)
 
     @property
+    def network(self) -> Any:
+        """The topology's simulated network (an ``ip``/``ethernet`` medium on native_sim):
+        ``address(role)``, ``host_address``, ``run(argv)``."""
+        net = self.station.extra.get("network")
+        if net is None:
+            raise AttributeError("this test's topology has no simulated ip medium")
+        return net
+
+    @property
     def meter(self) -> Any:
         """The dut's meter; every ``sample()`` is attached to the test as CSV."""
         return _AttachingMeter(self.dut.meter, self)

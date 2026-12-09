@@ -85,13 +85,12 @@ def test_the_implicit_topology_is_one_dut_node_with_the_tests_build(tmp_path):
     assert (name, topo.roles, topo.nodes[0].build) == ("dut", ["dut"], "client")
 
 
-def test_a_multi_node_test_needs_every_nodes_build(tmp_path):
+def test_a_multi_node_test_needs_every_nodes_build_and_runs_on_native_sim(tmp_path):
     lp = _load(tmp_path, PLAN + PAIR_TEST)
     plan = lp.plan
     assert plan.test_builds(plan.test_by_id("echo")) == ["client", "server"]
-    # two nodes run on native_sim; the ip medium doesn't yet
-    messages = [m for c, m in _errors(lp) if c == "unsupported"]
-    assert len(messages) == 1 and "medium 'ip'" in messages[0], messages
+    # two nodes on native_sim with an ip medium: runnable
+    assert _errors(lp) == []
     # ...and not on qemu
     lp = _load(tmp_path, PLAN + PAIR_TEST.replace("provider: native_sim", "provider: qemu"))
     assert any("2 nodes" in m for c, m in _errors(lp) if c == "unsupported"), _errors(lp)
@@ -136,8 +135,7 @@ def test_a_variant_can_override_the_impairments(tmp_path):
         'sim: { provider: native_sim }\n      lossy: { provider: native_sim, impairments: [{ link: "*", loss: "10%" }] }',
     )
     lp = _load(tmp_path, text)
-    # only the "doesn't run yet" errors; the override itself is valid
-    assert {c for c, _ in _errors(lp)} == {"unsupported"}
+    assert _errors(lp) == []
     assert lp.plan.test_by_id("echo").variants["lossy"].impairments[0].loss == "10%"
 
 
@@ -198,3 +196,8 @@ def test_each_node_gets_its_roles_image(tmp_path):
     assert first is not None and first.artifact == "sha256:c"
     assert h.node("server").image is not None and h.node("server").image.artifact == "sha256:s"
     assert h.node("observer").image is None
+
+
+def test_medium_services_are_not_runnable_yet(tmp_path):
+    text = PLAN.replace("      kind: ip\n", "      kind: ip\n      services: [echo]\n") + PAIR_TEST
+    assert any("services" in m for c, m in _errors(_load(tmp_path, text)) if c == "unsupported")

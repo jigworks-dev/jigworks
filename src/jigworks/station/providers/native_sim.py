@@ -18,9 +18,11 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from jigworks.station.drivers.base import ActionLog, DriverError, FlashImage
 from jigworks.station.handle import Node, StationHandle
+from jigworks.station.network import NetNode, SimNetwork, TestNetwork
 from jigworks.station.providers.qemu import QemuConsole, QemuFlash, QemuInstance, QemuPower
 
 
@@ -38,14 +40,18 @@ class NativeSimInstance(QemuInstance):
         self.role = role
         self.seed = seed
         self.extra_args = list(extra_args or [])
-        self.wrapper: list[str] = []  # e.g. the network namespace helper (ip fixtures)
+        self.net: NetNode | None = None  # the node's place on an ip medium
+        self.wrapper: list[str] = []  # runs the node inside the medium's namespace
 
     def argv(self) -> list[str]:
         if self.kernel is None:
             raise DriverError("no image: call flash() before power.on()", code="not_supported")
         argv = [str(self.kernel), "-uart_stdinout"]
-        if self.seed is not None and "-seed" in _options(self.kernel):
+        options = _options(self.kernel)
+        if self.seed is not None and "-seed" in options:
             argv.append(f"-seed={self.seed}")
+        if self.net is not None:
+            argv += self.net.node_args(options)
         return [*self.wrapper, *argv, *self.extra_args]
 
 
@@ -96,19 +102,30 @@ class NativeSimFlash(QemuFlash):
 
 
 class NativeSim:
-    """The simulated instances of one attempt, for teardown."""
+    """The simulated instances (and network) of one attempt, for teardown."""
 
-    def __init__(self, workdir: Path, instances: dict[str, NativeSimInstance]):
+    def __init__(
+        self,
+        workdir: Path,
+        instances: dict[str, NativeSimInstance],
+        network: SimNetwork | None = None,
+    ):
         self.workdir = workdir
         self.instances = instances
+        self.network = network
 
     def stop(self) -> None:
         for inst in self.instances.values():
             inst.stop()
+        if self.network is not None:
+            self.network.stop()
 
     def verify_stopped(self) -> list[str]:
-        """Roles whose process is still alive (empty when cleanup worked)."""
+        """Roles whose process is still alive, and ``network`` if its namespace is (empty when
+        cleanup worked)."""
         left = [r for r, i in self.instances.items() if not i.verify_stopped()]
+        if self.network is not None and not self.network.verify_stopped():
+            left.append("network")
         if not left:
             shutil.rmtree(self.workdir, ignore_errors=True)
         return left
@@ -121,8 +138,18 @@ def open_native_sim(
     attachments: Path | None,
     seed: int | None,
     actions: ActionLog | None = None,
+    medium: dict[str, Any] | None = None,
 ) -> tuple[StationHandle, NativeSim]:
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
+    network = None
+    if medium is not None and medium.get("kind") in ("ip", "ethernet"):
+        network = SimNetwork(workdir / "net", actions)
+        network.start()
+        try:
+            network.build(roles, list(medium.get("impairments") or []))
+        except BaseException:
+            network.stop()
+            raise
     instances: dict[str, NativeSimInstance] = {}
     nodes: dict[str, Node] = {}
     for role in roles:
@@ -130,6 +157,9 @@ def open_native_sim(
         log = attachments / f"console-{role}.log" if attachments else None
         console = NativeSimConsole(inst, log, actions)
         console.open()
+        if network is not None:
+            inst.net = network.nodes[role]
+            inst.wrapper = network.enter()
         instances[role] = inst
         nodes[role] = Node(
             role,
@@ -141,4 +171,6 @@ def open_native_sim(
             actions,
         )
     handle = StationHandle(id=f"native_sim/{target}", nodes=nodes, actions=actions)
-    return handle, NativeSim(workdir, instances)
+    if network is not None:
+        handle.extra["network"] = TestNetwork(network)
+    return handle, NativeSim(workdir, instances, network)

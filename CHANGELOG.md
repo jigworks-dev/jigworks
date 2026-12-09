@@ -26,6 +26,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   goes to every node and is recorded; `jigworks repro` reruns a simulated job with it. Nodes
   take one worker slot each; teardown checks none survives (`sim_cleanup_failed`). Zephyr
   builds keep `zephyr/zephyr.exe`.
+* The `ip`/`ethernet` medium on native_sim: each attempt's nodes share a bridged network of
+  their own (a TAP, MAC and address per node, `192.0.2.0/24`), with the topology's or the
+  variant's impairments as `tc netem` per link. `t.network` gives node addresses and runs
+  commands on the network. It runs in a user and network namespace: on Ubuntu, install the
+  helper once with `sudo jigworks netns install` (an AppArmor profile for that one file, D30);
+  `jigworks netns check` tries it.
 * Scheduled events (`cron`) are documented as running in the daemon (they have since 0.2.0),
   and `jigworks check` no longer warns that `pr` events aren't triggered: the poller
   runs them when the repo has `pull_requests: true`.
