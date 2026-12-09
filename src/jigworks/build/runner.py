@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import fcntl
 import glob
+import hashlib
 import os
 import re
 import shlex
 import shutil
 import subprocess
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,10 +106,50 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
     attachments_dir = ctx.attempt_dir / "attachments"
     attachments_dir.mkdir(parents=True, exist_ok=True)
     log_path = attachments_dir / "build.log"
-    tmp_dir = ctx.work / "builds" / f"tmp-{ctx.job_id}-{ctx.attempt}"
-    shutil.rmtree(tmp_dir, ignore_errors=True)
-    tmp_dir.mkdir(parents=True)
     source = (ctx.plan_root / build.source).resolve()
+    with _build_dir(ctx, build, target, source) as tmp_dir:
+        return _run_build(ctx, build, target, source, tmp_dir, started, t0, log_path)
+
+
+@contextmanager
+def _build_dir(ctx: BuildContext, build: Build, target: str, source: Path) -> Iterator[Path]:
+    """Where the build runs. Compilers write the build directory's path into the binary (debug
+    info, generated include paths), so the same source built in a new directory each time gives
+    a different artifact, and a seeded simulation could never replay. The directory is stable
+    for a (plan, build, target), locked while in use; when another job holds it, the job's own."""
+    root = ctx.work / "builds"
+    root.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(f"{ctx.plan_root.resolve()}\0{build.id}\0{target}".encode()).hexdigest()
+    lock = (root / f"tmp-{key[:16]}.lock").open("a")
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            tmp_dir = root / f"tmp-{key[:16]}"
+        except BlockingIOError:
+            lock.close()
+            lock = None
+            tmp_dir = root / f"tmp-{ctx.job_id}-{ctx.attempt}"
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        tmp_dir.mkdir(parents=True)
+        try:
+            yield tmp_dir
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)  # gone already when it was kept
+    finally:
+        if lock is not None:
+            lock.close()
+
+
+def _run_build(
+    ctx: BuildContext,
+    build: Build,
+    target: str,
+    source: Path,
+    tmp_dir: Path,
+    started: str,
+    t0: float,
+    log_path: Path,
+) -> TestRecord:
 
     cmd = build_command(build, target, tmp_dir, source)
     env = {

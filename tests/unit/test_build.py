@@ -106,6 +106,38 @@ def test_run_build_success(tmp_path):
     assert "built qemu_cortex_m3" in (ctx.attempt_dir / "attachments" / "build.log").read_text()
 
 
+def test_rebuilding_the_same_source_gives_the_same_artifact(tmp_path):
+    """Compilers write the build directory into the binary (debug info, include paths): each job
+    building in its own directory made every rebuild a new artifact, so a seeded simulation could
+    never replay. A (plan, build, target) builds in one stable directory; a job that finds it in
+    use (a concurrent run) builds in its own."""
+    import dataclasses
+    import fcntl
+
+    script = tmp_path / "path_build.py"
+    script.write_text(
+        "import os; from pathlib import Path\n"
+        "d = Path(os.environ['JIGWORKS_BUILD_DIR'])\n"
+        "(d / 'zephyr.hex').write_text(':00000001FF\\n; built in ' + str(d) + '\\n')\n"
+    )
+    build = Build(
+        id="app", targets=["t"], command=f"{sys.executable} {script}", artifacts=["*.hex"]
+    )
+    plan = Plan(schema_version="1", name="demo", builds=[build])
+    ctx = make_ctx(tmp_path, plan)
+    first = run_build(ctx, build, "t")
+    again = run_build(dataclasses.replace(ctx, job_id="j_2"), build, "t")
+    assert first.status == again.status == "passed", (first.message, again.message)
+    assert first.artifact == again.artifact
+
+    (stable,) = (tmp_path / "work" / "builds").glob("tmp-*.lock")
+    with stable.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        busy = run_build(dataclasses.replace(ctx, job_id="j_3"), build, "t")
+    assert busy.status == "passed" and busy.artifact != first.artifact
+    assert not [d for d in (tmp_path / "work" / "builds").glob("tmp-*") if d.is_dir()]
+
+
 def test_run_build_failure_is_code_failure(tmp_path):
     plan, build = fake_plan(tmp_path, rc=3)
     rec = run_build(make_ctx(tmp_path, plan), build, "qemu_cortex_m3")

@@ -37,6 +37,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (`*_bsim` builds, `ble` medium), bounded by the variant's `sim_length` (simulated time,
   default 60s). The radio gets the attempt's seed and each node its own, so `jigworks repro`
   replays a run console for console; BabbleSim's radio dumps are attached under `radio/`.
+* Rebuilding the same source gives the same artifact: a build runs in a stable directory for
+  its plan, build and target (compilers write that path into the binary), so a seeded
+  simulation replays exactly across runs. A concurrent build of the same thing uses its own.
 * A flash that fails on a protected nRF chip (AP-Protect, as new nRF5340s ship) says how to
   unlock it (`nrfutil device recover`) instead of only an exit code; other flash failures name
   the tool and its last line of output.
