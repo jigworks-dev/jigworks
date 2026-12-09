@@ -239,9 +239,21 @@ _ERROR_RX = re.compile(
 )
 
 
+_ANSI_RX = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# A compiler's or CMake's own error: the first one is usually the cause, the rest follow from it.
+_CAUSE_RX = re.compile(r"(?:^|\s)(?:fatal )?error: |^CMake Error\b|undefined reference to ")
+
+
 def _error_line(log_text: str) -> str | None:
-    """The most telling line of a failed build's log (the last one that looks like an error)."""
-    lines = [ln.strip() for ln in log_text.splitlines() if ln.strip() and not ln.startswith("$ ")]
+    """The most telling line of a failed build's log: the first compiler, linker or CMake
+    error, else the last line that looks like an error."""
+    text = _ANSI_RX.sub("", log_text)
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("$ ")]
+    for i, ln in enumerate(lines):
+        if _CAUSE_RX.search(ln):
+            if ln.startswith("CMake Error") and i + 1 < len(lines):
+                ln = f"{ln} {lines[i + 1]}"  # the reason is on the next line
+            return ln[:200]
     for ln in reversed(lines):
         if _ERROR_RX.search(ln) and not ln.lower().startswith("usage:"):
             return ln[:200]

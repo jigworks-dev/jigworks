@@ -1,0 +1,13 @@
+# One ESP32-C3 DevKitC. Replace the serial port with yours (/dev/serial/by-id/ names are stable
+# across replugs). The esptool driver's `chip` is what ESP-IDF builds for esp32c3 match.
+lab: esp-idf-bench
+
+stations:
+  - id: esp32c3-a
+    labels: { board: esp32c3_devkitc }
+    devices:
+      - role: dut
+        target: esp32c3_devkitc/esp32c3
+        # esptool and the console share this UART; dtr/rts low keep the auto-reset circuit quiet
+        flash: { driver: esptool, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, chip: esp32c3 }
+        console: { driver: serial, port: /dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0, baud: 115200, dtr: false, rts: false }

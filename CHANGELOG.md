@@ -19,6 +19,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   picks tests from the app's menu, records each Unity test as a case, and fails the phase when
   one fails or the app crashes (the crash line names the test that was running).
 * Tests can add their own results to the record with `t.add_cases(group, cases)`.
+* `examples/esp-idf-demo`: an ESP-IDF app with a smoke test (a CRC computed on the board checked
+  against the host's) and a Unity test app for its component, on an ESP32-C3.
 * Internally, Zephyr builds moved behind a build-system interface (`build/systems.py`) with no
   change in behavior.
 
@@ -38,6 +40,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ### Fixes
 
+* A failed build's message names the first compiler, linker or CMake error (with the CMake
+  error's reason), not the build tool's summary after it, and without terminal colors.
 * A run claimed by the daemon the moment it was queued could leave its client following an
   event log nobody wrote to: `jigworks run` through the daemon (and `wait_for_run` before its
   0.6.0 workaround) waited forever, and the run's record could be reset to `queued`. The log

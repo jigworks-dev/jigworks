@@ -1,0 +1,48 @@
+# Jigworks plan for the ESP-IDF demo: the app's smoke test and the components' Unity tests,
+# both on an ESP32-C3 board. Needs ESP-IDF v6.1 ($IDF_PATH or ~/esp/esp-idf); see README.md.
+schema_version: "1"
+name: esp-idf-demo
+
+defaults:
+  toolchain: "esp-idf@v6.1"
+  timeout: 10m
+
+builds:
+  - id: app
+    system: esp-idf
+    source: .
+    targets: [esp32c3]
+
+  - id: unit
+    system: esp-idf
+    source: test
+    targets: [esp32c3]
+
+tests:
+  - id: smoke
+    build: app
+    runner: jigworks
+    entry: tests/hil/smoke.py:test
+    variants:
+      hw: { provider: lab }
+
+  - id: unit
+    build: unit
+    runner: jigworks
+    entry: tests/hil/unit.py:test
+    variants:
+      hw: { provider: lab }
+
+gates:
+  - id: rom-growth
+    measurement: build.rom_bytes
+    rule: "delta_pct <= 5"
+  - id: must-pass
+    tests: [smoke, unit]
+    rule: passed
+
+events:
+  push:
+    branches: [main]
+    run: [smoke, unit]
+  manual: {}

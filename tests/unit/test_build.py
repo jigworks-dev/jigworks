@@ -135,7 +135,21 @@ def test_failed_build_summary_names_the_error():
     )
     assert _error_line(log).startswith('west: unknown command "build"')
     cmake = "-- Configuring\nCMake Error at CMakeLists.txt:3 (find_package):\n  Could not find Zephyr\n-- Configuring incomplete, errors occurred!\n"
-    assert "errors occurred" in _error_line(cmake)
+    assert _error_line(cmake) == (
+        "CMake Error at CMakeLists.txt:3 (find_package): Could not find Zephyr"
+    )
+    # the compiler's first error, not ninja's or idf.py's summary after it; colors stripped
+    idf = (
+        "[612/709] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/main.c.obj\n"
+        "\x1b[01m\x1b[Kmain/main.c:10:10:\x1b[m\x1b[K \x1b[01;31m\x1b[Kfatal error: \x1b[m\x1b[K"
+        "esp_app_desc.h: No such file or directory\n"
+        "main/main.c:12:1: error: expected ';'\n"
+        "ninja: build stopped: subcommand failed.\n"
+        "ninja failed with exit code 1, output of the command is in the build.log\n"
+    )
+    assert _error_line(idf) == (
+        "main/main.c:10:10: fatal error: esp_app_desc.h: No such file or directory"
+    )
 
 
 def test_west_builds_name_the_zephyr_toolchain():
