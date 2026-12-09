@@ -19,6 +19,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   picks tests from the app's menu, records each Unity test as a case, and fails the phase when
   one fails or the app crashes (the crash line names the test that was running).
 * Tests can add their own results to the record with `t.add_cases(group, cases)`.
+* `jigworks init` recognizes an ESP-IDF project and scaffolds for it: the chip from `--chip` or
+  `sdkconfig.defaults`, the installed ESP-IDF release as the toolchain, a smoke test, and a
+  build and test for a Unity test app in `test/`.
+* A Unity selection that runs no tests fails (`allow_empty=True` allows it): it usually means a
+  misspelt tag, or `TEST_CASE`s the linker dropped.
+* Docs: [ESP-IDF projects](https://jigworks-dev.github.io/jigworks/esp-idf/).
 * `examples/esp-idf-demo`: an ESP-IDF app with a smoke test (a CRC computed on the board checked
   against the host's) and a Unity test app for its component, on an ESP32-C3.
 * Internally, Zephyr builds moved behind a build-system interface (`build/systems.py`) with no
@@ -40,6 +46,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ### Fixes
 
+* A plan or inventory with a mapping or list as a key (doubled braces, `{{ }}`) is a YAML
+  error with its line, not a crash.
 * A failed build's message names the first compiler, linker or CMake error (with the CMake
   error's reason), not the build tool's summary after it, and without terminal colors.
 * A run claimed by the daemon the moment it was queued could leave its client following an

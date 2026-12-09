@@ -97,17 +97,24 @@ def run(
     menu_timeout: str | float = "30s",
     group: str = "unity",
     node: str | None = None,
+    allow_empty: bool = False,
 ) -> UnityResult:
     """Run the Unity tests ``select`` picks; record them as cases under ``group``.
 
     ``timeout`` is per test: the longest wait for the next result. Raises ``UnityError`` if a
-    test failed or the app crashed, after recording what ran."""
+    test failed or the app crashed, after recording what ran, and when the selection ran no
+    tests (a misspelt tag, or test cases the linker dropped) unless ``allow_empty``."""
     console = (t.node(node) if node else t.dut).console
     wait_for_menu(console, menu_timeout)
     result = collect(console, select, timeout)
     t.add_cases(group, [_case_record(c) for c in result.cases])
     if result.crashed:
         raise UnityError(f"the test app crashed: {result.crashed}")
+    if not result.cases and not allow_empty:
+        raise UnityError(
+            f"no Unity test matched {select!r}: check the selection, and that the test "
+            "app's components are linked whole (WHOLE_ARCHIVE), or TEST_CASEs are dropped"
+        )
     if result.failed:
         names = ", ".join(f"{c.name!r}" for c in result.failed[:5])
         more = f" and {len(result.failed) - 5} more" if len(result.failed) > 5 else ""

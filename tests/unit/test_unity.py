@@ -102,3 +102,14 @@ def test_silence_after_a_test_starts_names_the_test():
     app.open()
     with pytest.raises(unity.UnityError, match=r"no Unity result for 0\.2s in 'hangs'"):
         unity.collect(app, "*", timeout=0.2)
+
+
+def test_a_selection_that_runs_nothing_fails():
+    empty = "Running tests matching '[nope]'...\r\n\r\n0 Tests 0 Failures 0 Ignored \r\nOK\r\n"
+    app = App({"[nope]": empty})
+    app.open()
+    with pytest.raises(unity.UnityError, match=r"no Unity test matched '\[nope\]'"):
+        unity.run(ctx(app), "[nope]")  # type: ignore[arg-type]
+    app2 = App({"[nope]": empty})
+    app2.open()
+    assert unity.run(ctx(app2), "[nope]", allow_empty=True).cases == []  # type: ignore[arg-type]

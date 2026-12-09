@@ -51,6 +51,11 @@ class LoadedYaml:
         return None
 
 
+class _KeyNotScalar(Exception):
+    def __init__(self, node: Node):
+        self.node = node
+
+
 def _walk(node: Node, loc: Loc, seen: set[int]) -> Iterator[tuple[Loc, Node]]:
     yield loc, node
     if id(node) in seen:
@@ -58,6 +63,9 @@ def _walk(node: Node, loc: Loc, seen: set[int]) -> Iterator[tuple[Loc, Node]]:
     seen.add(id(node))
     if isinstance(node, MappingNode):
         for key, value in node.value:
+            if not isinstance(key, ScalarNode):
+                # e.g. `hw: {{ provider: lab }}`: valid YAML (a mapping as a key), never meant
+                raise _KeyNotScalar(key)
             yield from _walk(value, (*loc, key.value), seen)
     elif isinstance(node, SequenceNode):
         for i, item in enumerate(node.value):
@@ -95,7 +103,15 @@ def load_yaml(source: str | Path, *, name: str | None = None) -> LoadedYaml:
 
     seen: set[int] = set()
     anchors_reported: set[int] = set()
-    for loc, node in _walk(root, (), seen):
+    try:
+        walked = list(_walk(root, (), seen))
+    except _KeyNotScalar as e:
+        raise YamlError(
+            "a key must be a plain value, not a mapping or a list (doubled braces, `{{ }}`?)",
+            file,
+            e.node.start_mark.line + 1,
+        ) from None
+    for loc, node in walked:
         loaded.lines.setdefault(loc, node.start_mark.line + 1)
         if _anchor_name(node) and id(node) not in anchors_reported:
             anchors_reported.add(id(node))

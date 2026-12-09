@@ -23,6 +23,7 @@ nav:
   - Get started:
       - Quickstart: quickstart.md
       - Writing a hardware test: writing-tests.md
+      - ESP-IDF projects: esp-idf.md
       - Commands: commands.md
       - Adopting Jigworks: adopting.md
       - Building a bench: bench-guide.md

@@ -304,3 +304,64 @@ def test_esp_idf_builds_need_targets():
 
 if os.name == "nt":  # pragma: no cover
     pytestmark = pytest.mark.skip("the fake ESP-IDF is a POSIX tree")
+
+
+# --- init ---------------------------------------------------------------------------------------
+
+IDF_CMAKE = (
+    "cmake_minimum_required(VERSION 3.22)\n"
+    "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(x)\n"
+)
+
+
+def test_init_scaffolds_an_esp_idf_project(fake_idf, tmp_path):
+    from jigworks.cli.init import init
+    from jigworks.plan.compile import compile_plan
+    from jigworks.station.inventory import Inventory
+
+    root = tmp_path / "proj"
+    (root / "test").mkdir(parents=True)
+    (root / "CMakeLists.txt").write_text(IDF_CMAKE)
+    (root / "test" / "CMakeLists.txt").write_text(IDF_CMAKE)
+    (root / "sdkconfig.defaults").write_text('CONFIG_IDF_TARGET="esp32s3"\n')
+    init(root, detect_boards=False)
+    lp = load_plan(root / "jigworks.yaml")
+    plan = lp.plan
+    assert plan is not None
+    assert plan.defaults.toolchain == "esp-idf@v6.1"
+    assert [(b.id, b.system, b.source, b.targets) for b in plan.builds] == [
+        ("app", "esp-idf", ".", ["esp32s3"]),
+        ("unit", "esp-idf", "test", ["esp32s3"]),
+    ]
+    assert (root / "tests" / "hil" / "unit.py").exists()
+    inv = Inventory.load(root / "lab")
+    check_plan(lp, inv)
+    assert [d.code for d in lp.diagnostics] == []
+    graph = compile_plan(plan, "manual", inv)
+    assert sorted(j.key for j in graph.jobs if j.kind == "test") == [
+        "test:smoke:hw:esp32s3",
+        "test:unit:hw:esp32s3",
+    ]
+    assert inv.stations[0].device().target == "esp32s3_devkitc/esp32s3"
+
+
+def test_init_still_scaffolds_zephyr_by_default(tmp_path):
+    from jigworks.cli.init import init
+
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "CMakeLists.txt").write_text("find_package(Zephyr)\n")
+    (tmp_path / "app" / "prj.conf").write_text("")
+    init(tmp_path, detect_boards=False)
+    lp = load_plan(tmp_path / "jigworks.yaml")
+    assert lp.plan is not None
+    assert [(b.system, b.targets) for b in lp.plan.builds] == [
+        ("zephyr", ["nrf52840dk/nrf52840", "qemu_cortex_m3"])
+    ]
+
+
+def test_a_mapping_as_a_key_is_a_yaml_error_not_a_crash():
+    from jigworks.util.yamlio import YamlError, load_yaml
+
+    with pytest.raises(YamlError) as e:
+        load_yaml("tests:\n  - variants:\n      hw: {{ provider: lab }}\n")
+    assert e.value.line == 3 and "doubled braces" in str(e.value)
