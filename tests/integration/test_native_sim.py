@@ -28,9 +28,16 @@ seed = next((a.split("=", 1)[1] for a in args if a.startswith("-seed=")), "none"
 name = {name!r}
 print("*** Booting Zephyr OS build v4.2.0 ***", flush=True)
 print(f"{{name}} ready seed={{seed}}", flush=True)
-for line in sys.stdin:
-    if line.strip() == "ping":
-        print(f"{{name}} pong", flush=True)
+try:
+    for line in sys.stdin:
+        if line.strip() == "ping":
+            print(f"{{name}} pong", flush=True)
+except OSError:  # Linux: EIO once the pty's other end is closed
+    pass
+# A real native_sim keeps running when its console's other end goes away (a killed test): only
+# a stop or the attempt's ledger sweep ends it, so the fake must too.
+import time
+time.sleep(3600)
 """
 
 BUILD = """\
