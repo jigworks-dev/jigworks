@@ -214,8 +214,8 @@ def test_resolve_per_build(workspace, tmp_path):
         plan, plan.builds, tmp_path, zephyr_workspace=None, west_freeze=None, idf_root=None
     )
     assert res.problems == [
-        "build a: wants zephyr v4.5.0, but none was found here; adopt one that does: "
-        "jigworks env adopt <path>"
+        "build a: wants zephyr v4.5.0, but none was found here; adopt one that does "
+        "(jigworks env adopt <path>) or let Jigworks build it (environments.build: auto)"
     ]
 
 
@@ -373,7 +373,7 @@ def test_no_match_anywhere(two, tmp_path):
     plan = plan_with([{"id": "a", "targets": ["x"], "zephyr": "v4.6.0"}])
     res = resolve_two(plan, two, tmp_path)
     assert "can't resolve Zephyr 'v4.6.0'" in res.problems[0]
-    assert "(and 1 adopted ones don't match either)" in res.problems[0]
+    assert "(and 1 other environments don't match either)" in res.problems[0]
 
 
 def test_pick_sdk():

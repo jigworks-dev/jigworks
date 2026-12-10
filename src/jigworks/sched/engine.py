@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 import traceback
@@ -100,6 +101,8 @@ class RunRequest:
     approval: dict[str, str] | None = None
     baseline_run: str | None = None  # PR runs: the base branch's latest run
     seed: int | None = None  # repro: the simulation seed the original attempt ran with
+    # repro: build id -> the environment key the original built against (decision 0010)
+    environments: dict[str, str] | None = None
 
 
 @dataclass
@@ -286,7 +289,7 @@ class Engine:
         # The host's toolchain matters to the builds that run on the host; a container
         # build's is the image's (its digest is in the record).
         host_builds = {j.build_id for j in graph.jobs if j.kind == "build" and j.runtime is None}
-        resolution = self._resolve_environments(lp, plan, graph, provenance, host_builds)
+        resolution = self._resolve_environments(lp, plan, graph, provenance, host_builds, req)
         # a host build of a named Zephyr got the SDK that Zephyr asks for, checked against the
         # pin already; the others use whatever SDK is found, as before environments
         if any(
@@ -363,7 +366,13 @@ class Engine:
         return prepared
 
     def _resolve_environments(
-        self, lp: Any, plan: Plan, graph: Any, provenance: Provenance, host_builds: set[str]
+        self,
+        lp: Any,
+        plan: Plan,
+        graph: Any,
+        provenance: Provenance,
+        host_builds: set[str],
+        req: RunRequest,
     ) -> Resolution:
         """Decision 0010: choose the environment of each selected build (the ambient one, or
         an adopted one when the plan names an environment), record them with their locks
@@ -375,6 +384,13 @@ class Engine:
         builds = [b for b in plan.builds if b.id in selected]
         if not any(envs.wanted(b, plan) for b in builds):
             return Resolution({}, {}, [])
+        pins: dict[str, Any] = {}
+        for build_id, key in (req.environments or {}).items():
+            found = envs.find(self.home.envs / "locks", key)
+            if len(found) != 1:
+                raise RunError(f"environment {key} (build {build_id}) isn't known here")
+            pins[build_id] = found[0]
+        maker = self._maker()
         res = envs.resolve(
             plan,
             builds,
@@ -386,6 +402,8 @@ class Engine:
             envs_dir=self.home.envs,
             host_builds=host_builds,
             sdk_dirs=[self.home.toolchains],
+            maker=maker,
+            pins=pins,
         )
         if res.problems:
             raise RunError("environment check failed: " + "; ".join(res.problems))
@@ -393,6 +411,75 @@ class Engine:
         for env in res.environments.values():
             envs.remember(self.home.envs / "locks", env)
         return res
+
+    def _maker(self) -> Any:
+        """What builds missing environments (decision 0010), or None when it's off. Runs at most
+        one age-based clean-up a day first."""
+        cfg = self.config.environments
+        if cfg.build == "off":
+            return None
+        from jigworks.build.instances import Builder, Maker
+
+        self._prune_environments(daily=True)
+        builder = Builder(
+            envs_dir=self.home.envs,
+            toolchains=self.home.toolchains,
+            min_free_gb=cfg.min_free_gb,
+            progress=lambda msg: self.listener("environment", {"message": msg}),
+            prune=lambda need: self._prune_environments(need_free_gb=need),
+        )
+        return Maker(builder, ref_cache=self.home.envs / "tags.json")
+
+    def _prune_environments(
+        self, *, daily: bool = False, need_free_gb: float | None = None
+    ) -> list[Any]:
+        from jigworks.build import instances
+
+        stamp = self.home.envs / ".last-prune"
+        if daily and stamp.exists() and time.time() - stamp.stat().st_mtime < 86400:
+            return []
+        removals = instances.prune_plan(
+            self.home.envs,
+            self.home.toolchains,
+            keep_days=self.config.environments.keep_days,
+            protected=self._protected_environments(),
+            in_use=set(),
+            need_free_gb=need_free_gb,
+        )
+        for r in removals:
+            self.listener("environment", {"message": f"removing {r.path} ({r.why})"})
+        instances.remove(removals)
+        if daily:
+            stamp.parent.mkdir(parents=True, exist_ok=True)
+            stamp.touch()
+        return removals
+
+    def _protected_environments(self) -> set[Path]:
+        """Built environments a release run (event ``tag``) still in the results built against:
+        kept regardless of age, so a release can be rebuilt as it was."""
+        from jigworks.build import instances
+        from jigworks.sched.repro import read_provenance
+
+        keys: set[str] = set()
+        for rid in self.results.run_ids():
+            try:
+                run = self.results.read_run(rid)
+            except (OSError, ValueError):
+                continue
+            if run.event != "tag":
+                continue
+            prov_ = read_provenance(self.results, rid)
+            keys |= set(prov_.environments) if prov_ else set()
+        if not keys:
+            return set()
+        from jigworks.build import environments as envs
+
+        out = set()
+        for kind, path in instances.built(self.home.envs):
+            inst = envs.instance(kind, path, source="built")
+            if inst is not None and inst.key in keys:
+                out.add(path)
+        return out
 
     def _build_env(self, p: PreparedRun, build_ids: list[str]) -> dict[str, str]:
         """The base environment, with the variables of these builds' environments (a test gets
@@ -402,7 +489,14 @@ class Engine:
         for b in build_ids:
             for k, v in p.envs.env_vars.get(b, {}).items():
                 added.setdefault(k, v)  # the first build's wins (a test's builds normally agree)
-        return env | added
+        venv = added.pop("JIGWORKS_VENV", None)
+        env |= added
+        if venv:
+            # a built environment's own Python and west, first on PATH
+            env["VIRTUAL_ENV"] = venv
+            env["PATH"] = os.pathsep.join([str(Path(venv) / "bin"), env.get("PATH", "")])
+            env["JIGWORKS_WEST"] = str(Path(venv) / "bin" / "west")
+        return env
 
     def _test_builds(self, p: PreparedRun, js: JobState) -> list[str]:
         return [

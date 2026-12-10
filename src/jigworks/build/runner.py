@@ -157,6 +157,8 @@ def _run_build(
 
     cmd: list[str] | str = build_command(build, target, tmp_dir, source, ctx.plan_root)
     base = dict(os.environ if ctx.base_env is None else ctx.base_env)
+    if isinstance(cmd, list) and base.get("JIGWORKS_WEST") and Path(cmd[0]).name == "west":
+        cmd = [base["JIGWORKS_WEST"], *cmd[1:]]  # a built environment's own west (decision 0010)
     own = {
         **ctx.plan.defaults.env,
         "JIGWORKS_TARGET": target,

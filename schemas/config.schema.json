@@ -31,6 +31,33 @@
       "title": "ApiConfig",
       "type": "object"
     },
+    "EnvironmentsConfig": {
+      "additionalProperties": false,
+      "description": "Environments Jigworks builds itself (decision 0010).",
+      "properties": {
+        "build": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "off"
+          ],
+          "title": "Build",
+          "type": "string"
+        },
+        "keep_days": {
+          "default": 90,
+          "title": "Keep Days",
+          "type": "number"
+        },
+        "min_free_gb": {
+          "default": 20,
+          "title": "Min Free Gb",
+          "type": "number"
+        }
+      },
+      "title": "EnvironmentsConfig",
+      "type": "object"
+    },
     "ForgeConfig": {
       "additionalProperties": false,
       "description": "Where to publish commit statuses and the PR comment for a repo (decision D16).",
@@ -397,6 +424,9 @@
       "default": 20,
       "title": "Build Cache Size",
       "type": "integer"
+    },
+    "environments": {
+      "$ref": "#/$defs/EnvironmentsConfig"
     },
     "health": {
       "$ref": "#/$defs/HealthConfig"

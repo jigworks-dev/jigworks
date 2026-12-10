@@ -113,6 +113,12 @@ def list_(home: HomeOpt = None, json_out: JsonOpt = False) -> None:
             typer.echo(f"{'-' * 16}  {e['kind']:<8} {'missing or unreadable':<44} adopted {p}")
             continue
         here.append(inst)
+    from jigworks.build import instances
+
+    for kind, path in instances.built(h.envs):
+        inst = envs.instance(kind, path, source="built")
+        if inst is not None:
+            here.append(inst)
     keys = {a.key for a in here}
     seen = [e for e in envs.known(h.envs / "locks") if e.key not in keys]
     if json_out:
@@ -124,9 +130,15 @@ def list_(home: HomeOpt = None, json_out: JsonOpt = False) -> None:
             },
         )
         return
+    import time as _time
+
     for a in here:
         r = a.record()
-        typer.echo(f"{r.key}  {r.kind:<8} {envs.summary(r):<44} {r.source} {r.path}")
+        extra = ""
+        if r.source == "built":
+            days = (_time.time() - instances.last_used(a.path)) / 86400
+            extra = f"  (used {days:.0f} days ago)"
+        typer.echo(f"{r.key}  {r.kind:<8} {envs.summary(r):<44} {r.source} {r.path}{extra}")
     if seen:
         typer.echo("seen in runs, not here:")
         for e in seen:
@@ -230,3 +242,42 @@ def diff_(
         for line in lines:
             typer.echo(f"  {line}")
     raise typer.Exit(0 if ea.key == eb.key else 1)
+
+
+@env_app.command("prune")
+def prune(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", "-n", help="Only say what would be deleted.")
+    ] = False,
+    days: Annotated[
+        float | None,
+        typer.Option("--days", help="Unused for this long (default: environments.keep_days)."),
+    ] = None,
+    home: HomeOpt = None,
+) -> None:
+    """Delete environments (and SDKs) Jigworks built that haven't been used for a while, except
+    those a release run built against. Adopted and ambient ones are never touched."""
+    from jigworks.build import instances
+    from jigworks.sched.engine import Engine
+
+    h = Home.resolve(home).ensure()
+    cfg = h.config()
+    engine = Engine(h, cfg)
+    removals = instances.prune_plan(
+        h.envs,
+        h.toolchains,
+        keep_days=cfg.environments.keep_days if days is None else days,
+        protected=engine._protected_environments(),
+        in_use=set(),
+    )
+    if not removals:
+        typer.echo("nothing to delete")
+        return
+    total = sum(r.size for r in removals) / 1e9
+    for r in removals:
+        typer.echo(
+            f"{'would delete' if dry_run else 'deleting'} {r.path} ({r.size / 1e9:.1f} GB, {r.why})"
+        )
+    if not dry_run:
+        instances.remove(removals)
+    typer.echo(f"{'would free' if dry_run else 'freed'} {total:.1f} GB")

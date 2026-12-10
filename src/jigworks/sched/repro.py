@@ -39,6 +39,7 @@ def request_body(
     station: str | None = None,
     any_station: bool = False,
     seed: int | None = None,
+    environments: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """A submit body (daemon-internal: it carries the original run's trust) for the rerun.
     ``seed``: the original attempt's simulation seed, so a simulated failure replays."""
@@ -74,7 +75,24 @@ def request_body(
         "approval": run.approval,
         "project": run.project,
         "seed": seed,
+        "environments": environments or None,
     }
+
+
+def job_environments(tree: ResultsTree, run_id: str) -> dict[str, str]:
+    """Build id -> the environment key each build of the run used (decision 0010), so a repro
+    builds against exactly those, rebuilt from their locks if they're gone."""
+    out: dict[str, str] = {}
+    for path in tree.records(run_id):
+        try:
+            rec = tree.read_record(path)
+        except (OSError, ValueError):
+            continue
+        key = rec.environment.get("env")
+        if rec.kind == "build" and key:
+            build_id = rec.test_id.rsplit("build:", 1)[-1]
+            out.setdefault(build_id, key)
+    return out
 
 
 def job_seed(tree: ResultsTree, run_id: str, job_id: str) -> int | None:

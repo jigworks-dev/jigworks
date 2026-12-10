@@ -122,6 +122,15 @@ class TrustConfig(BaseModel):
     env_allow: list[str] = Field(default_factory=list)
 
 
+class EnvironmentsConfig(BaseModel):
+    """Environments Jigworks builds itself (decision 0010)."""
+
+    model_config = ConfigDict(extra="forbid")
+    build: Literal["auto", "off"] = "auto"  # off: only the ambient and adopted ones
+    keep_days: float = 90  # an unused built environment (or SDK) is deleted after this
+    min_free_gb: float = 20  # below this, the least recently used go; none is built
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["1"] = "1"
@@ -135,6 +144,7 @@ class Config(BaseModel):
     notify: list[NotifyConfig] = Field(default_factory=list)
     trust: TrustConfig = Field(default_factory=TrustConfig)
     build_cache_size: int = 20
+    environments: EnvironmentsConfig = Field(default_factory=EnvironmentsConfig)
 
 
 def default_home() -> Path:

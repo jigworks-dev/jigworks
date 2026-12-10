@@ -140,6 +140,7 @@ def request_from_json(d: dict[str, Any], plan_root: Path) -> RunRequest:
         approval=d.get("approval"),
         baseline_run=d.get("baseline_run"),
         seed=d.get("seed"),
+        environments=d.get("environments"),
     )
 
 
@@ -511,7 +512,7 @@ class Daemon:
         self, job_id: str, *, by: str, station: str | None = None, any_station: bool = False
     ) -> dict[str, Any]:
         """Rebuild a job's commit and rerun it (``jigworks repro``)."""
-        from jigworks.sched.repro import find_job, job_seed, request_body
+        from jigworks.sched.repro import find_job, job_environments, job_seed, request_body
 
         tree = ResultsTree(self.home.results)
         run, job = find_job(tree, job_id)
@@ -522,6 +523,7 @@ class Daemon:
             station=station,
             any_station=any_station,
             seed=job_seed(tree, run.run_id, job_id),
+            environments=job_environments(tree, run.run_id),
         )
         rid = self.submit(body)
         log.info("repro of %s (run %s) -> run %s", job_id, run.run_id, rid)

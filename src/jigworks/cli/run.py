@@ -41,6 +41,8 @@ def human_listener(kind: str, data: dict[str, Any]) -> None:
         )
     elif kind == "run_finished":
         typer.echo(f"run {data['run_id']}: {data['outcome']}")
+    elif kind == "environment":
+        typer.echo(f"  env  {data['message']}")
     elif kind == "warning":
         typer.echo(f"warning: {data['message']}", err=True)
     elif kind == "error":

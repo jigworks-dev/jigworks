@@ -109,7 +109,13 @@ def _offline(
     from jigworks.records.writer import ResultsTree
     from jigworks.sched.daemon import WriterBusy, WriterLock
     from jigworks.sched.engine import Engine, RunError, RunRequest
-    from jigworks.sched.repro import ReproError, checkout_for, job_seed, request_body
+    from jigworks.sched.repro import (
+        ReproError,
+        checkout_for,
+        job_environments,
+        job_seed,
+        request_body,
+    )
 
     body = request_body(
         original,
@@ -118,6 +124,7 @@ def _offline(
         station=station,
         any_station=any_station,
         seed=job_seed(ResultsTree(h.results), original.run_id, job.job_id),
+        environments=job_environments(ResultsTree(h.results), original.run_id),
     )
     try:
         writer = WriterLock(h).acquire("jigworks repro")
@@ -145,6 +152,7 @@ def _offline(
             author=body["author"],
             approval=body["approval"],
             seed=body["seed"],
+            environments=body["environments"],
         )
         try:
             return engine.execute(engine.prepare(req))

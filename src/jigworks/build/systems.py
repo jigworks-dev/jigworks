@@ -226,11 +226,11 @@ def idf_version(root: Path) -> str | None:
     return ".".join(m.group(1) for m in parts if m) if all(parts) else None
 
 
-def _tools_dir() -> Path:
-    return Path(os.environ.get("IDF_TOOLS_PATH") or Path.home() / ".espressif")
+def _tools_dir(tools_path: str | None = None) -> Path:
+    return Path(tools_path or os.environ.get("IDF_TOOLS_PATH") or Path.home() / ".espressif")
 
 
-def idf_python(root: Path) -> Path | None:
+def idf_python(root: Path, tools_path: str | None = None) -> Path | None:
     """The Python environment ``install.sh`` made for this ESP-IDF. ``idf_tools.py`` names the
     environment after the Python running it, so it has to run with this one, not ours."""
     env = os.environ.get("IDF_PYTHON_ENV_PATH")
@@ -241,16 +241,16 @@ def idf_python(root: Path) -> Path | None:
         return None
     major_minor = ".".join(version.split(".")[:2])
     found = sorted(
-        (_tools_dir() / "python_env").glob(f"idf{major_minor}_py*_env/bin/python"),
+        (_tools_dir(tools_path) / "python_env").glob(f"idf{major_minor}_py*_env/bin/python"),
         key=lambda p: [int(x) for x in re.findall(r"\d+", p.parent.parent.name.split("_py")[1])],
     )
     return found[-1] if found else None
 
 
 @functools.cache
-def idf_environment(root: Path) -> tuple[dict[str, str], str | None]:
+def idf_environment(root: Path, tools_path: str | None = None) -> tuple[dict[str, str], str | None]:
     """(variables, problem): what ``export.sh`` would set, from ``idf_tools.py export``."""
-    py = idf_python(root)
+    py = idf_python(root, tools_path)
     if py is None:
         return {}, (
             f"ESP-IDF at {root} has no Python environment; run {root}/install.sh <chip> first"
@@ -258,7 +258,11 @@ def idf_environment(root: Path) -> tuple[dict[str, str], str | None]:
     try:
         out = subprocess.run(
             [str(py), str(root / "tools" / "idf_tools.py"), "export", "--format", "key-value"],
-            env={**os.environ, "IDF_PATH": str(root)},
+            env={
+                **os.environ,
+                "IDF_PATH": str(root),
+                **({"IDF_TOOLS_PATH": tools_path} if tools_path else {}),
+            },
             capture_output=True,
             text=True,
             timeout=120,
@@ -340,7 +344,7 @@ class EspIdf:
         root = idf_path(env)  # the chosen environment's IDF_PATH (decision 0010), if any
         if root is None:
             return env
-        extra, _ = idf_environment(root)
+        extra, _ = idf_environment(root, env.get("IDF_TOOLS_PATH"))
         for key, value in extra.items():
             if key == "PATH":
                 value = value.replace("$PATH", env.get("PATH", ""))

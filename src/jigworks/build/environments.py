@@ -18,7 +18,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from ruamel.yaml import YAML
 
@@ -45,10 +45,11 @@ def key_of(kind: str, lock: dict[str, Any]) -> str:
     return _sha(json.dumps({"kind": kind, **lock}, sort_keys=True))[:16]
 
 
-def _git(repo: Path, *args: str, timeout: float = 30) -> str | None:
+def _git(repo: Path | None, *args: str, timeout: float = 30) -> str | None:
     from jigworks.build.provenance import run_quiet
 
-    return run_quiet(["git", "-C", str(repo), *args], timeout=timeout)
+    where = ["-C", str(repo)] if repo is not None and repo.is_dir() else []
+    return run_quiet(["git", *where, *args], timeout=timeout)
 
 
 # ------------------------------------------------------------------------------------- Zephyr
@@ -98,7 +99,7 @@ class Ambient:
     path: Path
     lock: dict[str, Any]
     freeze: str | None = None  # Zephyr: the frozen manifest, for the record's west_lock
-    source: str = "ambient"  # ambient (found through the environment) or adopted
+    source: str = "ambient"  # ambient (found through the environment), adopted or built
 
     @property
     def zephyr_dir(self) -> Path:
@@ -146,7 +147,11 @@ def zephyr_ambient(workspace: Path, freeze: str | None) -> Ambient | None:
         # image (container): the key is about the sources, the place is recorded apart
         "sdk": _read(zephyr / "SDK_VERSION"),
         "requirements": _file_sha(zephyr / "scripts" / "requirements-base.txt"),
-        "projects": {n: {"url": p["url"], "revision": p["revision"]} for n, p in projects.items()},
+        # with paths, a lock is enough to rebuild the workspace (decision 0010: repro)
+        "projects": {
+            n: {"url": p["url"], "revision": p["revision"], "path": p["path"]}
+            for n, p in projects.items()
+        },
     }
     return Ambient("zephyr", workspace, lock, freeze)
 
@@ -158,7 +163,7 @@ def _read(path: Path) -> str | None:
         return None
 
 
-def resolve_ref(zephyr: Path, url: str, ref: str, cache: Path | None = None) -> str | None:
+def resolve_ref(zephyr: Path | None, url: str, ref: str, cache: Path | None = None) -> str | None:
     """The commit a Zephyr ref names: a local tag or commit first, else the remote (a branch,
     or a tag not fetched here; west fetches by commit, so usually). Tags found remotely are
     kept in ``cache`` (tags don't move; branches do, so they're always asked)."""
@@ -170,11 +175,18 @@ def resolve_ref(zephyr: Path, url: str, ref: str, cache: Path | None = None) -> 
             tags = {}
         if f"{url} {ref}" in tags:
             return tags[f"{url} {ref}"]
-    if re.fullmatch(r"[0-9a-f]{7,40}", ref):
+    local_repo = zephyr is not None and (zephyr / ".git").exists()
+    if local_repo and re.fullmatch(r"[0-9a-f]{7,40}", ref):
         full = _git(zephyr, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}")
         if full:
             return full
-    local = _git(zephyr, "rev-parse", "--verify", "-q", f"refs/tags/{ref}^{{commit}}")
+    if re.fullmatch(r"[0-9a-f]{40}", ref):
+        return ref  # a full commit needs no asking (the build fetches it)
+    local = (
+        _git(zephyr, "rev-parse", "--verify", "-q", f"refs/tags/{ref}^{{commit}}")
+        if local_repo
+        else None
+    )
     if local:
         return local
     if not url:
@@ -411,11 +423,20 @@ class Resolution:
     sdks: dict[str, str] = field(default_factory=dict)  # build id -> SDK version picked
 
 
-def build_vars(inst: Ambient, sdk: Path | None) -> dict[str, str]:
+def build_vars(inst: Ambient, sdk: Path | None, idf_tools: Path | None = None) -> dict[str, str]:
     """What a build of this environment runs with."""
+    venv = inst.path / ".jigworks" / "venv"
+    out: dict[str, str] = {}
+    if (venv / "bin" / "python").exists():
+        # a built Zephyr's own Python (its requirements, its west): Zephyr's CMake uses the
+        # interpreter west runs in. The engine puts venv/bin first on PATH.
+        out["JIGWORKS_VENV"] = str(venv)
     if inst.kind == "esp-idf":
-        return {"IDF_PATH": str(inst.path)}
-    out = {"ZEPHYR_BASE": str(inst.zephyr_dir)}
+        out["IDF_PATH"] = str(inst.path)
+        if idf_tools is not None:
+            out["IDF_TOOLS_PATH"] = str(idf_tools)
+        return out
+    out["ZEPHYR_BASE"] = str(inst.zephyr_dir)
     if sdk is not None:
         out["ZEPHYR_SDK_INSTALL_DIR"] = str(sdk)
     bsim = inst.path / "tools" / "bsim"
@@ -423,6 +444,24 @@ def build_vars(inst: Ambient, sdk: Path | None) -> dict[str, str]:
         out["BSIM_COMPONENTS_PATH"] = str(bsim / "components")
         out["BSIM_OUT_PATH"] = str(bsim)
     return out
+
+
+class Maker(Protocol):
+    """Builds what's missing (``instances.Maker``); resolution works without one too."""
+
+    def zephyr(
+        self, want: ZephyrEnv, project_root: Path, bsim: bool, seeds: list[Path]
+    ) -> Ambient: ...
+    def zephyr_lock(self, rec: EnvironmentRecord, bsim: bool, seeds: list[Path]) -> Ambient: ...
+    def esp_idf(self, want: str, chips: set[str]) -> Ambient: ...
+    def sdk(self, version: str, inst: Ambient, targets: list[str]) -> Path: ...
+    def toolchains_ok(self, sdk: Path, inst: Ambient, targets: list[str]) -> None: ...
+    def built(self) -> list[Ambient]: ...
+    def idf_tools(self) -> Path: ...
+
+
+def _is_bsim(target: str) -> bool:
+    return "bsim" in target.split("/")[0]
 
 
 def resolve(
@@ -437,16 +476,26 @@ def resolve(
     envs_dir: Path | None = None,
     host_builds: set[str] | None = None,
     sdk_dirs: list[Path] | None = None,
+    maker: Maker | None = None,
+    pins: dict[str, EnvironmentRecord] | None = None,
 ) -> Resolution:
-    """Choose each selected build's environment: the ambient one when the plan names none (as
-    before environments), else the first of the ambient and the adopted ones (``envs_dir``)
-    that is what the plan names. A host build of a named Zephyr gets the SDK that Zephyr asks
-    for (``sdk_dirs`` first); a container build uses its image's."""
+    """Choose each selected build's environment.
+
+    - The plan names none: the ambient one, as before environments.
+    - It names one: the first match among the ambient, the adopted (``envs_dir``) and the
+      built ones; with a ``maker``, one is built when none matches.
+    - ``pins`` (repro): exactly that environment, by key; rebuilt from its lock if it's gone.
+
+    A host build of a named Zephyr gets the SDK that Zephyr asks for (``sdk_dirs`` first;
+    installed by the ``maker`` if none of that major is there); a container build its image's."""
+    from jigworks.build.instances import InstanceError
+
     res = Resolution({}, {}, [])
     problems: dict[str, list[str]] = {}  # problem -> builds
     pools: dict[str, list[Ambient]] = {}
     sdks: list[tuple[str, Path]] | None = None
     pin = (plan.defaults.toolchain or "").partition("@")
+    pins = pins or {}
 
     def pool(kind: str) -> list[Ambient]:
         if kind not in pools:
@@ -464,14 +513,26 @@ def resolve(
                     if inst is not None:
                         found.append(inst)
                         seen.add(p.resolve())
+            for inst in maker.built() if maker is not None else []:
+                if inst.kind == kind and inst.path.resolve() not in seen:
+                    found.append(inst)
             pools[kind] = found
         return pools[kind]
+
+    def check(want: ZephyrEnv | str, c: Ambient, bsim: bool) -> str | None:
+        if isinstance(want, ZephyrEnv):
+            problem = zephyr_problem(want, c, project_root, ref_cache)
+            if problem is None and bsim and not (c.path / "tools" / "bsim" / "components").is_dir():
+                problem = f"the west workspace at {c.path} has no BabbleSim (tools/bsim)"
+            return problem
+        return idf_problem(want, c)
 
     for b in builds:
         w = wanted(b, plan)
         if w is None:
             continue
         kind, described = w
+        bsim = kind == "zephyr" and any(_is_bsim(t) for t in b.targets)
         want: ZephyrEnv | str | None = (
             zephyr_env(b.zephyr if b.zephyr is not None else plan.defaults.zephyr)
             if kind == "zephyr"
@@ -479,67 +540,110 @@ def resolve(
         )
         cands = pool(kind)
         chosen: Ambient | None = None
-        if want is None:
-            chosen = next((c for c in cands if c.source == "ambient"), None)
-            if chosen is None:
-                res.unfound.setdefault(kind, []).append(b.id)
-                continue
-        else:
-            why: list[str] = []
-            for c in cands:
-                problem = (
-                    zephyr_problem(want, c, project_root, ref_cache)
-                    if isinstance(want, ZephyrEnv)
-                    else idf_problem(want, c)
-                )
-                if problem is None:
-                    chosen = c
-                    break
-                why.append(problem)
-            if chosen is None:
-                if not cands:
-                    msg = f"wants {kind} {described}, but none was found here"
+        try:
+            if b.id in pins:
+                key = pins[b.id].key
+                chosen = next((c for c in cands if c.key == key), None)
+                if chosen is None:
+                    if maker is None or kind != "zephyr":
+                        raise InstanceError(f"environment {key} isn't on this machine")
+                    chosen = maker.zephyr_lock(pins[b.id], bsim, [c.path for c in cands])
+                    cands.append(chosen)
+                    if chosen.key != key:
+                        raise InstanceError(
+                            f"rebuilt environment {key} from its lock, but it came out as "
+                            f"{chosen.key}"
+                        )
+                described = described or pins[b.id].wanted
+            elif want is None:
+                chosen = next((c for c in cands if c.source == "ambient"), None)
+                if chosen is None:
                     res.unfound.setdefault(kind, []).append(b.id)
-                else:
-                    msg = why[0] + (
-                        f" (and {len(why) - 1} adopted ones don't match either)"
-                        if len(why) > 1
-                        else ""
+                    continue
+            else:
+                why: list[str] = []
+                for c in cands:
+                    problem = check(want, c, bsim)
+                    if problem is None:
+                        chosen = c
+                        break
+                    why.append(problem)
+                if chosen is None and maker is not None:
+                    made = (
+                        maker.zephyr(want, project_root, bsim, [c.path for c in cands])
+                        if isinstance(want, ZephyrEnv)
+                        else maker.esp_idf(want, set(b.targets))
                     )
-                problems.setdefault(
-                    msg + "; adopt one that does: jigworks env adopt <path>", []
-                ).append(b.id)
-                continue
-        sdk_dir: Path | None = None
-        if (
-            kind == "zephyr"
-            and want is not None
-            and (host_builds is None or b.id in host_builds)
-            and chosen.lock.get("sdk")
-        ):
-            if sdks is None:
-                sdks = zephyr_sdks(sdk_dirs)
-            picked = pick_sdk(chosen.lock["sdk"], sdks)
-            if picked is None:
-                problems.setdefault(
-                    f"Zephyr {chosen.lock.get('version')} asks for SDK {chosen.lock['sdk']} "
-                    "and no SDK of that major version is installed: west sdk install "
-                    f"--version {chosen.lock['sdk']} -b <dir>",
-                    [],
-                ).append(b.id)
-                continue
-            if pin[0] == "zephyr-sdk" and pin[2] and pin[2] != picked[0]:
-                problems.setdefault(
-                    f"toolchain zephyr-sdk@{pin[2]} pinned, but Zephyr "
-                    f"{chosen.lock.get('version')} gets SDK {picked[0]}",
-                    [],
-                ).append(b.id)
-                continue
-            sdk_dir = picked[1]
-            res.sdks[b.id] = picked[0]
+                    problem = check(want, made, bsim)
+                    if problem is not None:
+                        raise InstanceError(f"built {made.path}, but {problem}")
+                    cands.append(made)
+                    chosen = made
+                if chosen is None:
+                    if not cands:
+                        msg = f"wants {kind} {described}, but none was found here"
+                        res.unfound.setdefault(kind, []).append(b.id)
+                    else:
+                        msg = why[0] + (
+                            f" (and {len(why) - 1} other environments don't match either)"
+                            if len(why) > 1
+                            else ""
+                        )
+                    problems.setdefault(
+                        msg + "; adopt one that does (jigworks env adopt <path>) or let "
+                        "Jigworks build it (environments.build: auto)",
+                        [],
+                    ).append(b.id)
+                    continue
+            if kind == "esp-idf" and chosen.source == "built" and maker is not None:
+                maker.esp_idf(want or chosen.lock.get("version") or "", set(b.targets))
+            sdk_dir: Path | None = None
+            if (
+                kind == "zephyr"
+                and (want is not None or b.id in pins)
+                and (host_builds is None or b.id in host_builds)
+                and chosen.lock.get("sdk")
+            ):
+                if sdks is None:
+                    sdks = zephyr_sdks(sdk_dirs)
+                picked = pick_sdk(chosen.lock["sdk"], sdks)
+                if picked is None and maker is not None:
+                    path = maker.sdk(chosen.lock["sdk"], chosen, b.targets)
+                    picked = (chosen.lock["sdk"], path)
+                    sdks.append(picked)
+                if picked is None:
+                    problems.setdefault(
+                        f"Zephyr {chosen.lock.get('version')} asks for SDK {chosen.lock['sdk']} "
+                        "and no SDK of that major version is installed: west sdk install "
+                        f"--version {chosen.lock['sdk']} -b <dir>",
+                        [],
+                    ).append(b.id)
+                    continue
+                if pin[0] == "zephyr-sdk" and pin[2] and pin[2] != picked[0]:
+                    problems.setdefault(
+                        f"toolchain zephyr-sdk@{pin[2]} pinned, but Zephyr "
+                        f"{chosen.lock.get('version')} gets SDK {picked[0]}",
+                        [],
+                    ).append(b.id)
+                    continue
+                if maker is not None:
+                    maker.toolchains_ok(picked[1], chosen, b.targets)
+                sdk_dir = picked[1]
+                res.sdks[b.id] = picked[0]
+        except InstanceError as e:
+            problems.setdefault(str(e), []).append(b.id)
+            continue
         res.by_build[b.id] = chosen.key
-        if want is not None or chosen.source != "ambient":
-            res.env_vars[b.id] = build_vars(chosen, sdk_dir)
+        if chosen.source == "built":
+            from jigworks.build.instances import touch
+
+            touch(chosen.path)  # in use: retention counts from here
+        if want is not None or chosen.source != "ambient" or b.id in pins:
+            res.env_vars[b.id] = build_vars(
+                chosen,
+                sdk_dir,
+                maker.idf_tools() if maker is not None and chosen.source == "built" else None,
+            )
             if kind == "zephyr":
                 res.workspaces[b.id] = chosen.path
         rec = res.environments.get(chosen.key)
