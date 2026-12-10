@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -384,7 +385,9 @@ def test_one_bad_sample_fails_the_phase(tmp_path):
     out, status = run(tmp_path, soak)
     assert status == "failed" and out.phases[0].result == "fail"
     (d,) = [d for d in out.diagnoses if d.code == "limit_exceeded"]
-    assert d.kind == "code" and "vbus=4.5V at 0.0" in d.message
+    # when the bad sample was taken depends on the runner's speed (0.02s here, 0.1s on a slow CI
+    # runner); the value and the limits don't
+    assert d.kind == "code" and re.search(r"vbus=4\.5V at [\d.]+s outside limits", d.message)
 
 
 def test_marginal_samples_and_plan_limits(tmp_path):
