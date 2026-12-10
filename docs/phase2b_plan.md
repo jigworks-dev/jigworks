@@ -251,7 +251,11 @@ on the Lenovo (Dec 10) with the amd64 SDK 1.0.1 image: `ble-link` on Zephyr 4.5 
 jobs), its records name SDK 1.0.1 and BabbleSim is built into the environment; on Zephyr 4.2
 it's refused before building. In a fresh home, `ip-ping` (unnarrowed: 71 projects) built Zephyr
 4.5 in 321 s, downloading the histories into the store (3.3 GB); Zephyr 4.2 then built in 55 s
-with 3,071 MB of its git objects hardlinked from the store and 9 MB of its own.
+with 3,071 MB of its git objects hardlinked from the store and 9 MB of its own. End to end with
+the published images declaring their SDK (embeddedcontainers/zephyr#24): in a fresh home,
+`ip-ping` on Zephyr 4.5 built its environment (69 s, the store 1 GB) and passed, its build
+record naming SDK 1.0.1; the same plan on Zephyr 4.2 was refused in 6 s, before any
+environment was built (the image's label against `SDK_VERSION` read from the store).
 
 ### M4d · Environments (3 weeks)
 
