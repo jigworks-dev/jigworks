@@ -31,7 +31,9 @@ project, build directory and west workspace mounted at their host paths), and so
 test-kit `native_sim` tests: one container per attempt, its nodes run in it, removed at
 teardown. Not yet (M4b): an `ip` medium, `bsim`, and other runners in one; a run refuses
 them. On arm64 (Apple silicon), build `native_sim/native/64`: the default `native_sim` is a
-32-bit x86 build.
+32-bit x86 build. A Zephyr build adds the workspace's Python packages
+(`scripts/requirements-base.txt`) to the image: Jigworks derives `jigworks-runtime:<hash>`
+from it once per (image, requirements) and records both.
 
 `toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
 `sdk_version`, or the run fails. `esp-idf@v6.1` (a release) or `esp-idf@v6.1.1` (a patch) must

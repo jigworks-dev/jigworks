@@ -10,10 +10,12 @@ dead owner's containers finds them by.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
@@ -119,6 +121,59 @@ class ContainerEngine:
         head = [self.cli, "exec"] + (["-i"] if interactive else [])
         return head + self._common(cwd, env, (), {}) + [name, *argv]
 
+    def with_requirements(self, requirements: Path) -> str:
+        """Use an image derived from this one with ``requirements`` (a pip requirements file:
+        a workspace's own Python packages, which the published images can't carry) installed,
+        built once per (image, file content) and tagged by both. Returns the derived image's
+        id; later ``run_argv``/``start`` use it."""
+        key = hashlib.sha256(self.image.encode() + b"\0" + requirements.read_bytes()).hexdigest()[
+            :16
+        ]
+        tag = f"jigworks-runtime:{key}"
+        found = self._image_id(tag)
+        if found is None:
+            base = self.image
+            if base.startswith("sha256:"):
+                # BuildKit reads FROM sha256:... as a registry name: a local image (built
+                # here, never pushed) is a base only by a local tag
+                base = f"jigworks-runtime-base:{base.removeprefix('sha256:')[:16]}"
+                subprocess.run(
+                    [self.cli, "tag", self.image, base], capture_output=True, check=False
+                )
+            with tempfile.TemporaryDirectory(prefix="jw-runtime-") as ctx:
+                shutil.copyfile(requirements, Path(ctx) / "requirements.txt")
+                (Path(ctx) / "Dockerfile").write_text(
+                    f"# derived by Jigworks: {self.image} + {requirements}\n"
+                    f"FROM {base}\n"
+                    "COPY requirements.txt /tmp/jigworks-requirements.txt\n"
+                    "RUN pip install --no-cache-dir -r /tmp/jigworks-requirements.txt"
+                    " && rm /tmp/jigworks-requirements.txt\n"
+                )
+                res = subprocess.run(
+                    [self.cli, "build", "-q", "-t", tag, ctx],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            found = self._image_id(tag) if res.returncode == 0 else None
+            if found is None:
+                raise RuntimeUnavailable(
+                    f"could not add {requirements.name} to {self.image}: "
+                    f"{_last_line(res.stderr) or _last_line(res.stdout)}"
+                )
+        self.image = found
+        return found
+
+    def _image_id(self, ref: str) -> str | None:
+        res = subprocess.run(
+            [self.cli, "image", "inspect", "--format", "{{.Id}}", ref],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        out = res.stdout.strip()
+        return out if res.returncode == 0 and out.startswith("sha256:") else None
+
     def remove(self, name: str) -> bool:
         """Remove the container, running or not. False if there was none."""
         res = subprocess.run(
@@ -162,4 +217,8 @@ def kill_inside(engine: ContainerEngine, name: str, pidfile: Path, grace_s: floa
 
 
 def _last_line(text: str) -> str:
-    return next((ln.strip() for ln in reversed(text.splitlines()) if ln.strip()), "")
+    """The line that says what went wrong: the engine's ``ERROR`` line if there is one (Docker
+    Desktop ends with a link to its dashboard), else the last."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    errors = [ln for ln in lines if ln.upper().startswith(("ERROR", "ERRO", "ERROR:"))]
+    return (errors or lines or [""])[-1][:300]

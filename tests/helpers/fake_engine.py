@@ -83,6 +83,25 @@ elif cmd == "rm":
     except (ProcessLookupError, PermissionError):
         pass
     f.unlink()
+elif cmd == "build":
+    tag, ctx = rest[rest.index("-t") + 1], rest[-1]
+    images = STATE / "images.json"
+    known = json.loads(images.read_text()) if images.exists() else {{}}
+    import hashlib
+    digest = hashlib.sha256(
+        b"".join(p.read_bytes() for p in sorted(Path(ctx).iterdir()) if p.is_file())
+    ).hexdigest()
+    known[tag] = "sha256:" + digest
+    images.write_text(json.dumps(known))
+    print(known[tag])
+elif cmd == "tag":
+    pass
+elif cmd == "image" and rest[0] == "inspect":
+    images = STATE / "images.json"
+    known = json.loads(images.read_text()) if images.exists() else {{}}
+    if rest[-1] not in known:
+        print(f"Error: No such image: {{rest[-1]}}", file=sys.stderr); sys.exit(1)
+    print(known[rest[-1]])
 elif cmd == "ps":
     want = dict(a.removeprefix("label=").split("=", 1) for a in rest if a.startswith("label="))
     for f in sorted(STATE.glob("*.json")):

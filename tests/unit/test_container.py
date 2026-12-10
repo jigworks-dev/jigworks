@@ -80,3 +80,24 @@ def test_the_ledger_sweep_removes_a_container(tmp_path, monkeypatch):
     # registered but never started (killed in between): nothing to remove, nothing reported
     children.register_container("jw-never", eng.cli)
     assert children.sweep(ledger) == []
+
+
+def test_a_workspaces_requirements_make_a_derived_image_once(tmp_path):
+    """The published images carry no workspace-specific Python packages (decision 0008): the
+    consumer adds them, as an image derived once per (image, requirements) and reused."""
+    exe = install(tmp_path / "bin")
+    req = tmp_path / "requirements-base.txt"
+    req.write_text("pyelftools>=0.29\n")
+
+    def engine():
+        return ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+
+    first = engine()
+    derived = first.with_requirements(req)
+    assert derived.startswith("sha256:") and first.image == derived
+    assert first.run_argv(["true"])[-2] == derived
+    assert engine().with_requirements(req) == derived  # reused: built once
+    assert len([c for c in calls(exe) if c[0] == "build"]) == 1
+    req.write_text("pyelftools>=0.29\nPyYAML>=6\n")  # another workspace: another image
+    assert engine().with_requirements(req) != derived
+    assert len([c for c in calls(exe) if c[0] == "build"]) == 2

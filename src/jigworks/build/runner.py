@@ -194,6 +194,13 @@ def _run_build(
             return _broken(record, phase, str(e), "runtime_unavailable", t0)
         container = f"jw-build-{ctx.job_id}-{ctx.attempt}".lower()
         record.environment["runtime"] = ctx.runtime.image
+        requirements = _workspace_requirements(build, base, cwd)
+        if requirements is not None:
+            # the workspace's Python packages (decision 0008): the consumer adds them
+            try:
+                record.environment["runtime.image"] = engine.with_requirements(requirements)
+            except RuntimeUnavailable as e:
+                return _broken(record, phase, str(e), "runtime_unavailable", t0)
         # inside: only the build's own variables (the host's PATH or HOME mean nothing there);
         # the tool by name, as the image has it; the paths it touches mounted where they are
         inner = dict(own)
@@ -312,6 +319,16 @@ def _run_build(
     phase.duration_ms = int(elapsed * 1000)
     record.duration_ms = phase.duration_ms
     return record
+
+
+def _workspace_requirements(build: Build, env: dict[str, str], cwd: Path) -> Path | None:
+    """The Python requirements a Zephyr build of this workspace needs (None for other build
+    systems and ``command:`` builds)."""
+    if build.command is not None or build.system != "zephyr":
+        return None
+    zephyr = Path(env["ZEPHYR_BASE"]) if env.get("ZEPHYR_BASE") else cwd / "zephyr"
+    req = zephyr / "scripts" / "requirements-base.txt"
+    return req if req.is_file() else None
 
 
 def _broken(record: TestRecord, phase: PhaseRecord, msg: str, code: str, t0: float) -> TestRecord:

@@ -24,6 +24,11 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (the client's death doesn't reach it), and teardown removes the container; a killed
   attempt's ledger sweep removes it too. So `native_sim` runs on a Mac with Docker. Not yet:
   an `ip` medium, BabbleSim, and other runners in a container.
+* A Zephyr build in a container runtime gets the workspace's Python packages
+  (`scripts/requirements-base.txt`), which published images can't carry: Jigworks derives an
+  image from the plan's with them installed, once per (image, requirements) and reused
+  (`jigworks-runtime:<hash>`); the record names both images. So a plan names the published
+  image as is.
 * `native_sim` nodes get `-uart_stdinout` only when the executable has it: an app without the
   native UART driver (Zephyr's hello world, its console on stdout) refused the option and
   exited.
