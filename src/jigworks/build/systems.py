@@ -48,6 +48,7 @@ class BuildSystem(Protocol):
         build_dir: Path,
         source: Path,
         plan_root: Path | None = None,
+        workspace: Path | None = None,
     ) -> list[str]: ...
     def extra_files(self, build_dir: Path, source: Path) -> dict[str, Path]:
         """Files stored beyond the plan's ``artifacts``, by their name in the artifact."""
@@ -73,7 +74,7 @@ PATH_MAP_ROOT = "/jigworks"
 
 
 def zephyr_path_maps(
-    build_dir: Path, source: Path, plan_root: Path | None = None
+    build_dir: Path, source: Path, plan_root: Path | None = None, workspace: Path | None = None
 ) -> dict[str, str]:
     """Where the paths a build writes into its binaries (debug info, ``__FILE__``) are mapped
     to, so the artifact doesn't depend on where the project is checked out or built: a rerun
@@ -85,8 +86,11 @@ def zephyr_path_maps(
     from jigworks.build.provenance import west_workspace
 
     paths: dict[Path, str] = {}
-    workspace = west_workspace(source) or (
-        Path(os.environ["ZEPHYR_BASE"]).parent if os.environ.get("ZEPHYR_BASE") else None
+    # the environment the build was given (decision 0010), else the one around the source
+    workspace = (
+        workspace
+        or west_workspace(source)
+        or (Path(os.environ["ZEPHYR_BASE"]).parent if os.environ.get("ZEPHYR_BASE") else None)
     )
     if workspace is not None:
         paths[workspace.resolve()] = f"{PATH_MAP_ROOT}/ws"
@@ -115,6 +119,7 @@ class Zephyr:
         build_dir: Path,
         source: Path,
         plan_root: Path | None = None,
+        workspace: Path | None = None,
     ) -> list[str]:
         argv = [tool("west"), "build", "-b", target, "-d", str(build_dir), "--pristine", "auto"]
         for s in build.snippets:
@@ -122,7 +127,7 @@ class Zephyr:
         argv.append(str(source))
         maps = " ".join(
             f"-ffile-prefix-map={p}={to}"
-            for p, to in zephyr_path_maps(build_dir, source, plan_root).items()
+            for p, to in zephyr_path_maps(build_dir, source, plan_root, workspace).items()
         )
         extra = list(build.extra_args)
         for var in ("EXTRA_CFLAGS", "EXTRA_CXXFLAGS", "EXTRA_AFLAGS"):
@@ -306,6 +311,7 @@ class EspIdf:
         build_dir: Path,
         source: Path,
         plan_root: Path | None = None,
+        workspace: Path | None = None,
     ) -> list[str]:
         # sdkconfig in the build dir: ESP-IDF writes it into the project by default, which would
         # dirty the checkout and mix up builds for different chips.

@@ -295,6 +295,10 @@ def test_zephyr_builds_map_their_paths_out_of_the_binary(tmp_path, monkeypatch):
     tail = argv[argv.index("--") + 1 :]
     assert f"-DEXTRA_CFLAGS=-DFOO=1 {flags}" in tail and "-DX=1" in tail
     assert f"-DEXTRA_CXXFLAGS={flags}" in tail and f"-DEXTRA_AFLAGS={flags}" in tail
+    chosen = tmp_path / "envs" / "zephyr" / "abc"
+    assert zephyr_path_maps(build_dir, source, plan, chosen)[str(chosen.resolve())] == (
+        "/jigworks/ws"
+    )  # the environment the build was given, wherever it is
 
 
 def test_a_skipped_job_has_nothing_to_reproduce():

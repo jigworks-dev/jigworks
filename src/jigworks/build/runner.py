@@ -47,13 +47,20 @@ class BuildContext:
 
 
 def build_command(
-    build: Build, target: str, build_dir: Path, source: Path, plan_root: Path | None = None
+    build: Build,
+    target: str,
+    build_dir: Path,
+    source: Path,
+    plan_root: Path | None = None,
+    workspace: Path | None = None,
 ) -> list[str] | str:
     """The build system's command for the target, or the plan's ``build.command`` (run through
     the shell)."""
     if build.command is not None:
         return build.command
-    return system_for(build).command(build, target, build_dir, source, plan_root=plan_root)
+    return system_for(build).command(
+        build, target, build_dir, source, plan_root=plan_root, workspace=workspace
+    )
 
 
 def artifact_patterns(build: Build) -> list[str]:
@@ -155,7 +162,9 @@ def _run_build(
     log_path: Path,
 ) -> TestRecord:
 
-    cmd: list[str] | str = build_command(build, target, tmp_dir, source, ctx.plan_root)
+    cmd: list[str] | str = build_command(
+        build, target, tmp_dir, source, ctx.plan_root, ctx.workspace
+    )
     base = dict(os.environ if ctx.base_env is None else ctx.base_env)
     if isinstance(cmd, list) and base.get("JIGWORKS_WEST") and Path(cmd[0]).name == "west":
         cmd = [base["JIGWORKS_WEST"], *cmd[1:]]  # a built environment's own west (decision 0010)
@@ -174,7 +183,7 @@ def _run_build(
         if system.name == "zephyr":
             # the path maps of its command, for what EXTRA_CFLAGS doesn't reach: native_sim's
             # runner, built by its own Makefile, which takes this from the environment
-            maps = zephyr_path_maps(tmp_dir, source, ctx.plan_root)
+            maps = zephyr_path_maps(tmp_dir, source, ctx.plan_root, ctx.workspace)
             own["NSI_BUILD_C_OPTIONS"] = " ".join(
                 [base.get("NSI_BUILD_C_OPTIONS", "")]
                 + [f"-ffile-prefix-map={p}={to}" for p, to in maps.items()]
