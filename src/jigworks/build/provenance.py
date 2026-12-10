@@ -96,6 +96,11 @@ def west_workspace(start: Path) -> Path | None:
     for base in bases:
         if not base.exists():
             continue
+        # west's own rule (the nearest directory with a .west/), so it holds without west on
+        # this host: a container runtime has west in the image
+        for d in [base.resolve(), *base.resolve().parents]:
+            if (d / ".west" / "config").is_file():
+                return d
         out = run_quiet([tool("west"), "topdir"], cwd=base, timeout=30)
         if out:
             return Path(out.strip())

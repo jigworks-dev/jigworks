@@ -242,3 +242,22 @@ def test_a_build_in_a_container_runtime(tmp_path, monkeypatch):
     rec = run_build(slow, build, "t")
     assert rec.status == "failed" and "timed out" in (rec.message or "")
     assert ["rm", "-f", "jw-build-j_2-1"] in calls(exe)
+
+
+def test_the_west_workspace_is_found_without_west(tmp_path, monkeypatch):
+    """A host using a container runtime may have no west (the image has it): the workspace is
+    the nearest directory with .west/config, west's own rule."""
+    from jigworks.build import provenance
+
+    ws = tmp_path / "ws"
+    (ws / ".west").mkdir(parents=True)
+    (ws / ".west" / "config").write_text("[manifest]\npath = zephyr\n")
+    (ws / "zephyr").mkdir()
+    app = tmp_path / "elsewhere" / "app"
+    app.mkdir(parents=True)
+    monkeypatch.setattr(provenance, "tool", lambda name: "/nonexistent/west")
+    monkeypatch.setenv("ZEPHYR_BASE", str(ws / "zephyr"))
+    assert provenance.west_workspace(app) == ws.resolve()
+    monkeypatch.delenv("ZEPHYR_BASE")
+    assert provenance.west_workspace(app) is None
+    assert provenance.west_workspace(ws / "zephyr") == ws.resolve()
