@@ -165,3 +165,75 @@ def test_check_and_engine_use_the_matcher(bsim_project, home, monkeypatch, image
     else:
         assert f.ok and f.runs_emulated
         assert codes.count("emulated") == 1 and "placement" not in codes
+
+
+# ------------------------------------------------------------------------------- step 2
+
+
+def test_record_of():
+    assert placement.record_of(None) == {}
+    assert placement.record_of(place()) == {"kind": "host", "os": "linux", "arch": "x86_64"}
+    img = place(arch="x86_64", native_arch="arm64", kind="container", engine="docker")
+    assert placement.record_of(img) == {
+        "kind": "container",
+        "os": "linux",
+        "arch": "x86_64",
+        "emulated": True,
+        "host_arch": "arm64",
+        "emulator": "docker",
+    }
+
+
+def test_index_gets_the_emulated_column(tmp_path):
+    """An index made before decision 0009's step 2 gains attempt.emulated when opened."""
+    import sqlalchemy as sa
+
+    from jigworks.records.index import Index
+    from jigworks.records.models import TestRecord
+
+    rec = TestRecord(
+        test_id="d/t", job_id="j_1", attempt=1, run_id="r_1", status="passed",
+        started_at="2026-12-10T00:00:00Z", environment={"place": {"emulated": True}},
+    )  # fmt: skip
+    old = tmp_path / "old.db"
+    eng = sa.create_engine(f"sqlite:///{old}")
+    from jigworks.records.index import attempt_t
+
+    cols = [sa.Column(c.name, c.type) for c in attempt_t.columns if c.name != "emulated"]
+    sa.Table("attempt", sa.MetaData(), *cols).create(eng)
+    eng.dispose()
+    Index(old).ingest_record(rec)
+    assert Index(old).attempts_of(["j_1"])[0]["emulated"] is True
+
+
+def test_repro_says_when_emulation_changed():
+    from jigworks.sched.repro import _place
+
+    native = {"kind": "host", "os": "linux", "arch": "x86_64"}
+    emu = {
+        **native,
+        "kind": "container",
+        "emulated": True,
+        "host_arch": "arm64",
+        "emulator": "docker",
+    }
+    assert _place(native) == "natively (linux/x86_64)"
+    assert _place(emu) == "emulated (linux/x86_64 on arm64, docker)"
+
+
+def test_records_carry_their_place(tmp_path, home, fake_lab):
+    """A build's record and a simulated test's say where they ran."""
+    from tests.integration.test_run import records, run
+
+    root = tmp_path / "proj"
+    (root / "tests").mkdir(parents=True)
+    (root / "jigworks.yaml").write_text(
+        'schema_version: "1"\nname: demo\nbuilds:\n'
+        '  - { id: app, source: ., targets: [x], command: "true", artifacts: [] }\n'
+        'tests:\n  - id: unit\n    runner: command\n    args: ["true"]\n'
+        "    variants:\n      host: { provider: native_sim, target: native_sim }\n"
+    )
+    record, _, _ = run(root, home, fake_lab)
+    places = {r.kind: r.environment.get("place") for r in records(home, record.run_id)}
+    assert places["build"]["kind"] == "host" and "emulated" not in places["build"]
+    assert places["build"]["arch"] == placement.host_place().arch

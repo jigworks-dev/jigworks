@@ -15,6 +15,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   or why it can't, and warns `linux_only`, `placement` (BabbleSim in an arm64 image, now found
   before building instead of from its build log) or `emulated` (an amd64 image on an arm64
   engine); a run refuses a simulated test that can't run where it would, with the same reasons.
+* Emulation is provenance (step 2): build and test records say where they ran
+  (`environment.place`: host or container, OS, architecture) and, under emulation, the
+  machine's own architecture and the engine. The index keeps an `emulated` flag per attempt
+  (an existing index gains the column when opened). A test's report page keeps emulated runs
+  out of its pass rate, retries, durations, duration chart and flakiness note, and summarizes
+  them on their own; `jigworks repro` says when one side ran emulated and the other didn't.
 
 ## 0.9.0 (Phase 2b, M4b and M4d)
 

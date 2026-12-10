@@ -201,3 +201,26 @@ def test_fmt_ms():
         "3m 20s",
         "1h 02m",
     )
+
+
+def test_emulated_runs_are_kept_apart(index_location):
+    """Decision 0009: a run under emulation (an amd64 image on an arm64 engine) is slower and
+    its timing less steady, so it's out of the pass rate, retries and durations, summarized on
+    its own."""
+    idx = Index(index_location)
+    emulated = {"place": {"kind": "container", "emulated": True, "host_arch": "arm64"}}
+    for n, (status, ms, env) in enumerate(
+        [("passed", 10_000, {}), ("passed", 12_000, {}), ("failed", 90_000, emulated)], 1
+    ):
+        at = f"2026-12-10T10:0{n}:00.000Z"
+        _run(idx, n, at, [(f"j_{n}", status, 1)])
+        idx.ingest_record(
+            _attempt(f"j_{n}", 1, f"r_{n:02d}", status, "lab/a", at, ms, environment=env)
+        )
+    hist = list(reversed(idx.job_history("smoke", "hw", "b")))
+    th = history_rows(idx, hist, _fmt)
+    assert [r["emulated"] for r in th["rows"]] == [True, False, False]
+    sm = th["summary"]
+    assert (sm["runs"], sm["passed"], sm["failed"], sm["pass_rate"]) == (2, 2, 0, "100%")
+    assert sm["slowest"] == "12.0 s"  # the emulated 90 s isn't among the native durations
+    assert sm["emulated"]["runs"] == 1 and sm["emulated"]["failed"] == 1

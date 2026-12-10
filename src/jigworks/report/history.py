@@ -81,6 +81,7 @@ def history_rows(index: Index, hist: list[dict[str, Any]], fmt_measurement: Any)
         started = _when(h["started_at"])
         rows.append(
             {
+                "job_id": h["id"],
                 "run_id": h["run_id"],
                 "started": _local(started) if started else "",
                 "commit": (h.get("commit") or "")[:10],
@@ -103,9 +104,23 @@ def history_rows(index: Index, hist: list[dict[str, Any]], fmt_measurement: Any)
                 "codes": sorted({c for a in tries for c in a["codes"]}),
                 "vals": [values.get(h["id"], {}).get(c, "") for c in columns],
                 "flaky": bool(h.get("flaky")),
+                # ran under emulation (decision 0009): kept out of the native figures below
+                "emulated": any(a.get("emulated") for a in tries),
             }
         )
+    native = [r for r in rows if not r["emulated"]]
+    emulated = [r for r in rows if r["emulated"]]
+    summary = _summary(native)
+    if emulated:
+        e = _summary(emulated)
+        summary["emulated"] = {
+            k: e[k] for k in ("runs", "passed", "failed", "pass_rate", "retried", "median")
+        }
+    return {"rows": rows, "columns": columns, "summary": summary}
 
+
+def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pass rate, retries and durations over these rows (one kind: native, or emulated)."""
     status = Counter(r["status"] for r in rows)
     decided = status["passed"] + status["failed"]
     first_try = sum(1 for r in rows if r["status"] == "passed" and r["attempts"] <= 1)
@@ -142,7 +157,7 @@ def history_rows(index: Index, hist: list[dict[str, Any]], fmt_measurement: Any)
             for sid, c in sorted(by_station.items())
         ],
     }
-    return {"rows": rows, "columns": columns, "summary": summary}
+    return summary
 
 
 # ------------------------------------------------------------------ timeline

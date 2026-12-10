@@ -99,6 +99,7 @@ class Place:
     emulates: frozenset[str] = frozenset()  # architectures it runs under emulation
     access: frozenset[str] = frozenset()
     tools: Callable[[str], bool] | None = None  # None: not probed (a container's image)
+    engine: str | None = None  # a container's: docker or podman
 
     def describe(self) -> str:
         bits = f"{self.os or '?'}/{self.arch or '?'}"
@@ -240,9 +241,9 @@ def container_place(runtime: Any, which: Callable[[str], str | None] | None = No
     name = f"runtime {short}" + (f"@{digest[:19]}" if digest else "")
     which = which or shutil.which
     engine_arch, image_arch = _engine_arch(runtime.engine, which), None
-    cli = next((p for n in _engines(runtime.engine) if (p := which(n))), None)
-    if cli is not None:
-        image_arch = _image_arch(cli, ref)
+    found = next(((n, p) for n in _engines(runtime.engine) if (p := which(n))), None)
+    if found is not None:
+        image_arch = _image_arch(found[1], ref)
     return Place(
         name,
         "container",
@@ -251,6 +252,7 @@ def container_place(runtime: Any, which: Callable[[str], str | None] | None = No
         native_arch=engine_arch,
         access=frozenset({"net_admin", "tun"}),
         tools=None,
+        engine=found[0] if found else runtime.engine,
     )
 
 
@@ -272,9 +274,18 @@ def _engine_arch(engine: str | None, which: Callable[[str], str | None]) -> str 
     return norm_arch(platform.machine())
 
 
-@functools.lru_cache(maxsize=32)
+_IMAGE_ARCH: dict[tuple[str, str], str] = {}
+
+
 def _image_arch(cli: str, ref: str) -> str | None:
-    return norm_arch(_quiet([cli, "image", "inspect", "--format", "{{.Architecture}}", ref]))
+    """The image's architecture if it's here. Only known answers are kept: an image pulled
+    later (a daemon runs for days) is looked at again."""
+    if (cli, ref) not in _IMAGE_ARCH:
+        arch = norm_arch(_quiet([cli, "image", "inspect", "--format", "{{.Architecture}}", ref]))
+        if arch is None:
+            return None
+        _IMAGE_ARCH[cli, ref] = arch
+    return _IMAGE_ARCH[cli, ref]
 
 
 def _quiet(argv: list[str]) -> str | None:
@@ -336,6 +347,17 @@ def place_of(job: Any) -> Place | None:
     if job.kind == "test" and job.provider == "lab":
         return None
     return container_place(job.runtime) if job.runtime is not None else host_place()
+
+
+def record_of(place: Place | None) -> dict[str, Any]:
+    """What a record keeps about where it ran (decision 0009): the place, its OS and
+    architecture, and, when it ran emulated, the machine's own and what emulated it."""
+    if place is None:
+        return {}
+    out: dict[str, Any] = {"kind": place.kind, "os": place.os, "arch": place.arch}
+    if place.emulated:
+        out |= {"emulated": True, "host_arch": place.native_arch, "emulator": place.engine}
+    return out
 
 
 def job_fit(job: Any, plan: Any = None) -> Fit | None:

@@ -11,7 +11,8 @@
     <div><b>{{ sm.broken }}</b><span class="muted">broken (lab)</span></div>
     <div><b>{{ sm.median or '–' }}</b><span class="muted">median pass{% if sm.fastest %} ({{ sm.fastest }}–{{ sm.slowest }}){% endif %}</span></div>
   </div>
-  <div class="muted">Last {{ sm.runs }} runs{% if sm.other %}; {{ sm.other }} not decided (skipped, waiting or running){% endif %}.</div>
+  <div class="muted">Last {{ sm.runs }} {% if sm.emulated %}native {% endif %}runs{% if sm.other %}; {{ sm.other }} not decided (skipped, waiting or running){% endif %}.</div>
+  {% if sm.emulated %}{% set em = sm.emulated %}<div class="muted">Plus {{ em.runs }} emulated run{{ 's' if em.runs != 1 }}, kept out of the figures above: {{ em.passed }} passed{% if em.failed %}, {{ em.failed }} failed{% endif %}{% if em.retried %}, {{ em.retried }} retried{% endif %}{% if em.median %}, median pass {{ em.median }}{% endif %}.</div>{% endif %}
   {% if sm.stations %}<div>{% for st in sm.stations %}<span class="tag"><a href="../stations/{{ slug(st.id) }}.html">{{ st.id }}</a>: {{ st.attempts }} attempts, {{ st.passed }} passed{% if st.failed %}, {{ st.failed }} failed{% endif %}{% if st.broken %}, {{ st.broken }} broken{% endif %}{% if st.median %}, median {{ st.median }}{% endif %}</span>{% endfor %}</div>{% endif %}
   {% if flaky %}<div><span class="tag">flaky</span> <span class="muted">{{ flaky }}</span></div>{% endif %}
   {% if labels %}<div>{% for k, v in labels.items() %}<span class="tag">{{ k }}: {{ v }}</span>{% endfor %}</div>{% endif %}
@@ -22,7 +23,7 @@
 {% for r in th.rows %}<tr><td class="mono"><a href="../runs/{{ r.run_id }}.html">{{ r.run_id[-8:] }}</a></td><td class="muted">{{ r.started }}</td><td class="mono">{{ r.commit }}</td><td>{{ r.event }}</td>
 <td>{% for t in r.tries %}{% if t.station %}<div style="white-space:nowrap">{% if r.tries|length > 1 %}<span class="muted">#{{ t.n }}</span> {% endif %}{{ t.station }}{% if r.tries|length > 1 %} <span class="st st-{{ t.status }}"></span>{% endif %}</div>{% endif %}{% endfor %}</td>
 <td class="num">{{ r.attempts }}</td><td class="num">{{ r.duration }}</td>{% for v in r.vals %}<td class="num">{{ v }}</td>{% endfor %}
-<td class="mono">{{ r.codes | join(', ') }}</td><td>{{ status(r.status) }}{% if r.flaky %} <span class="tag">flaky</span>{% endif %}</td></tr>{% endfor %}
+<td class="mono">{{ r.codes | join(', ') }}</td><td>{{ status(r.status) }}{% if r.flaky %} <span class="tag">flaky</span>{% endif %}{% if r.emulated %} <span class="tag">emulated</span>{% endif %}</td></tr>{% endfor %}
 </table></div>{% endif %}
 {% if latest %}
 <h2>Latest attempt · run <a href="../runs/{{ latest.run_id }}.html" class="mono">{{ latest.run_id }}</a> · attempt {{ latest.attempt }} · {{ status(latest.status) }}</h2>

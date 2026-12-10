@@ -343,7 +343,10 @@ class ReportBuilder:
                             )
 
                         charts.append(line_chart(f"{p.name}.{m.name}", m.name, series, "value", f))
-            flaky = self.flaky_note(hist)
+            th = history_rows(self.index, hist, _fmt_number)
+            # flakiness over native runs: emulation's timing can fail a test natives pass
+            emulated = {r["job_id"] for r in th["rows"] if r["emulated"]}
+            flaky = self.flaky_note([h for h in hist if h["id"] not in emulated])
             label = f"{ident}:{variant}" + (f" @ {target}" if target else "")
             leaves = [leaf for c in latest.cases for leaf in c.leaves()] if latest else []
             repro_path = self.tree.job_dir(last["run_id"], last["id"]) / "repro.sh"
@@ -366,16 +369,18 @@ class ReportBuilder:
                 if latest
                 else []
             )
-            th = history_rows(self.index, hist, _fmt_number)
-            if len(th["rows"]) >= 2:
+            native = [r for r in th["rows"] if not r["emulated"]]
+            if len(native) >= 2:
                 charts.insert(
                     0,
                     line_chart(
-                        "Duration (final attempt)",
+                        "Duration (final attempt, native runs)"
+                        if emulated
+                        else "Duration (final attempt)",
                         "duration",
                         [
                             {"run_id": r["run_id"], "commit": r["commit"], "ms": r["duration_ms"]}
-                            for r in reversed(th["rows"])
+                            for r in reversed(native)
                             if r["status"] == "passed"
                         ],
                         "ms",

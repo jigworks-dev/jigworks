@@ -233,7 +233,10 @@ Progress: step 1 (requirements and the matcher) is in: native_sim, bsim, the `ip
 Zephyr builds and the drivers declare what they need; places are the host and container
 runtimes; `jigworks check` prints each job's place or why it can't run there, and the engine's
 refusal goes through the same matcher (the Linux-only rule is gone). Lab jobs run on their
-station's host, which agents describe in step 3.
+station's host, which agents describe in step 3. Step 2 (emulation in provenance) is in:
+records carry `environment.place`, the index an `emulated` flag, and test pages keep emulated
+runs apart; verified on the Mac with `ip-ping` in the amd64 image (both records say x86_64
+emulated on arm64 by docker).
 
 ### M4d · Environments (3 weeks)
 

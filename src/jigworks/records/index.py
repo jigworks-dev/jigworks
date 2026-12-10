@@ -30,15 +30,19 @@ from sqlalchemy import (
     func,
     insert,
     select,
+    text,
     update,
 )
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import Engine as SAEngine
 
 from jigworks.records.models import CaseRecord, RunRecord, TestRecord
 from jigworks.util.ids import new_id
 from jigworks.util.timefmt import iso
 
-INDEX_SCHEMA_VERSION = 1
+INDEX_SCHEMA_VERSION = 2  # 2: attempt.emulated (decision 0009)
+# columns added after a table was first created: (table, column, SQL type)
+ADDED_COLUMNS = [("attempt", "emulated", "BOOLEAN")]
 
 metadata = MetaData()
 
@@ -100,6 +104,7 @@ attempt_t = Table(
     Column("flaky", Boolean),
     Column("started_at", String),
     Column("duration_ms", Integer),
+    Column("emulated", Boolean),  # ran under emulation: its timing isn't native
 )
 
 measurement_t = Table(
@@ -267,6 +272,11 @@ class Index:
 
         self._lock = threading.RLock()
         metadata.create_all(self.engine)
+        have = sa_inspect(self.engine)
+        with self.engine.begin() as c:
+            for table, column, sql_type in ADDED_COLUMNS:
+                if column not in {col["name"] for col in have.get_columns(table)}:
+                    c.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))
         with self.engine.begin() as c:
             c.execute(delete(meta_t).where(meta_t.c.key == "schema_version"))
             c.execute(insert(meta_t).values(key="schema_version", value=str(INDEX_SCHEMA_VERSION)))
@@ -342,6 +352,7 @@ class Index:
                     flaky=rec.flaky,
                     started_at=rec.started_at,
                     duration_ms=rec.duration_ms,
+                    emulated=bool((rec.environment.get("place") or {}).get("emulated")),
                 )
             )
             ms = []

@@ -33,7 +33,7 @@ artifacts/sha256/<ab>/<hash>  # content-addressed files; a build's artifact id h
 | `phases[].measurements[]` from a monitor | `samples` (count), `summary` (`min`, `max`, `mean`, `p99`, SI), `series` (attachment path of a `t_s,<name>_<unit>` CSV). `value` is empty; `outcome` is `fail` if any sample broke a limit |
 | `cases[]` | Runner results tree: groups → leaves with `status`, `duration_ms`, `message`. For the Jigworks test kit, one group per subtest with its phases as leaves |
 | `diagnoses[]` | `code`, `kind` (station/code/test/info), `message`, `phase` |
-| `labels`, `environment` | Owner/severity; toolchain, host, lab |
+| `labels`, `environment` | Owner/severity; toolchain, host, lab; `place`, where it ran ([decision 0009](decisions/0009-tool-placement.md)): `kind` (`host` or `container`), `os`, `arch`, and for a run under emulation `emulated: true`, `host_arch` and `emulator` (the container engine). A lab test has none: it ran on its station's host |
 
 Status rules: any `station` or `test` diagnosis → `broken`; else any failed phase, measurement or
 `code` diagnosis → `failed`; else `passed`.

@@ -248,11 +248,16 @@ def compare(
         None,
     )
     c = Comparison(job, match)
-    if job.kind == "test" and match is not None:
+    if match is not None:
         a = last_attempt(tree, original.run_id, job.job_id)
         b = last_attempt(tree, rerun.run_id, match.job_id)
-        if a is not None and b is not None and a[0].seed is not None:
+        if job.kind == "test" and a is not None and b is not None and a[0].seed is not None:
             c.replay = replay_differences(a, b)
+        places = [
+            _place(p) for r in (a, b) if r is not None and (p := r[0].environment.get("place"))
+        ]
+        if len(places) == 2 and places[0] != places[1]:
+            c.differences.append(f"ran {places[0]} -> {places[1]}")
     a, b = read_provenance(tree, original.run_id), read_provenance(tree, rerun.run_id)
     if a is None or b is None:
         c.differences.append("provenance missing for one of the runs")
@@ -270,6 +275,14 @@ def compare(
     if a.build_flags != b.build_flags:
         c.differences.append(f"build flags: {a.build_flags} -> {b.build_flags}")
     return c
+
+
+def _place(p: dict[str, Any]) -> str:
+    """Where a record ran, for comparisons (decision 0009)."""
+    where = f"{p.get('os')}/{p.get('arch')}"
+    if p.get("emulated"):
+        return f"emulated ({where} on {p.get('host_arch')}, {p.get('emulator')})"
+    return f"natively ({where})"
 
 
 def checkout_for(home_work: Path, run: RunRecord, name: str) -> tuple[Any, Path]:

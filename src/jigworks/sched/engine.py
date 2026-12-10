@@ -912,6 +912,8 @@ class Engine:
             workspace=p.envs.workspaces.get(build.id),
         )
         record = run_build(ctx, build, js.job.target)
+        # where it ran (decision 0009): after the build, when a runtime's image is surely here
+        record.environment["place"] = placement.record_of(placement.place_of(js.job))
         self.results.write_record(record)
         with self._cv:
             js.attempts.append(record)
@@ -1006,6 +1008,12 @@ class Engine:
                 "lab": js.station_id.split("/")[0]
                 if js.station_id and "/" in js.station_id
                 else None,
+                # where it runs (decision 0009); a lab test: its station's host
+                **(
+                    {"place": placement.record_of(place)}
+                    if (place := placement.place_of(js.job)) is not None
+                    else {}
+                ),
             },
             work_dir=str(self.home.work / "attempts" / f"{js.job_id}-{n}"),
         )
