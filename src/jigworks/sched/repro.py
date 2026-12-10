@@ -136,6 +136,26 @@ def replay_differences(a: tuple[TestRecord, Path], b: tuple[TestRecord, Path]) -
     return out
 
 
+def environment_differences(a: Provenance, b: Provenance) -> list[str]:
+    """How the environments two runs built against differ (decision 0010): per kind, what
+    ``jigworks env diff`` would say. Runs from before environments compare west locks."""
+    from jigworks.build.environments import diff
+
+    out: list[str] = []
+    for kind in sorted(set(a.environments) | set(b.environments)):
+        ea, eb = a.environments.get(kind), b.environments.get(kind)
+        if ea is None or eb is None:
+            out.append(
+                f"{kind} environment: {ea.key if ea else 'none'} -> {eb.key if eb else 'none'}"
+            )
+        elif ea.key != eb.key:
+            out.append(f"{kind} environment: {ea.key} -> {eb.key}")
+            out += [f"  {line}" for line in diff(ea, eb)]
+    if not (a.environments and b.environments) and a.west_lock != b.west_lock:
+        out.append("west.lock: changed")
+    return out
+
+
 @dataclass
 class Comparison:
     original: JobSummary
@@ -216,9 +236,10 @@ def compare(
     for name in sorted(set(a.tools) | set(b.tools)):
         if a.tools.get(name) != b.tools.get(name):
             c.differences.append(f"{name}: {a.tools.get(name)} -> {b.tools.get(name)}")
-    for attr in ("toolchain", "west_lock", "builder", "python"):
+    for attr in ("toolchain", "builder", "python"):
         if getattr(a, attr) != getattr(b, attr):
             c.differences.append(f"{attr}: {getattr(a, attr)} -> {getattr(b, attr)}")
+    c.differences += environment_differences(a, b)
     if a.build_flags != b.build_flags:
         c.differences.append(f"build flags: {a.build_flags} -> {b.build_flags}")
     return c

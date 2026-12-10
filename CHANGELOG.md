@@ -50,6 +50,14 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
   the host needed); derived images get a home any uid can read, with the image's root CMake
   registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.
+* Environments, M4d step 1 ([decision 0010](docs/decisions/0010-environments.md)): a plan
+  can name its framework, `zephyr: v4.5.0`, `zephyr: { version: ..., projects: [...] }`,
+  `zephyr: { manifest: west.yml }` (`defaults.manifest`, previously ignored, now means this)
+  or `esp-idf: v6.1`, at `defaults` or per build. Each run resolves its builds' environments
+  to a lock and key, records them in provenance (and the key on each build record), keeps them
+  under `<home>/envs/locks`, and fails with what it wanted and what's there when the machine's
+  workspace isn't what the plan names. New `jigworks env show | list | diff`; `jigworks repro`
+  shows how the rerun's environment differs instead of dumping both west locks.
 * The examples and `jigworks init`'s template use Zephyr SDK 1.0.1 (Zephyr 4.4 and later);
   verified on Zephyr 4.5.0: `ble-link` and `ip-ping` pass on the Linux host and in containers
   on a Mac, `mcx-ticker` and `zephyr-hil-demo` build. `ip-ping` resolves the server before its

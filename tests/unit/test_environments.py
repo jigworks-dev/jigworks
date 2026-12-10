@@ -1,0 +1,263 @@
+"""Decision 0010, M4d step 1: plans name environments; runs resolve and record them by key."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+from typer.testing import CliRunner
+
+from jigworks.build import environments as envs
+from jigworks.plan.models import Build, Defaults, Plan, ZephyrEnv, zephyr_env
+from jigworks.records.models import EnvironmentRecord, Provenance
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def make_zephyr(path: Path, version=(4, 5, 0), sdk="1.0.1", req="pyelftools\n") -> str:
+    path.mkdir(parents=True)
+    (path / "VERSION").write_text(
+        f"VERSION_MAJOR = {version[0]}\nVERSION_MINOR = {version[1]}\nPATCHLEVEL = {version[2]}\n"
+        "VERSION_TWEAK = 0\nEXTRAVERSION =\n"
+    )
+    (path / "SDK_VERSION").write_text(sdk + "\n")
+    (path / "scripts").mkdir()
+    (path / "scripts" / "requirements-base.txt").write_text(req)
+    git(path, "init", "-q")
+    git(path, "add", ".")
+    git(path, "commit", "-qm", "zephyr")
+    return git(path, "rev-parse", "HEAD")
+
+
+def freeze(zephyr_rev: str, extra: str = "") -> str:
+    return f"""manifest:
+  projects:
+  - name: zephyr
+    url: https://github.com/zephyrproject-rtos/zephyr
+    revision: {zephyr_rev}
+  - name: hal_nordic
+    url: https://github.com/zephyrproject-rtos/hal_nordic
+    revision: {"a" * 40}
+    path: modules/hal/nordic
+  - name: not_cloned
+    url: https://example.com/x
+    revision: {"b" * 40}
+{extra}"""
+
+
+@pytest.fixture
+def workspace(tmp_path: Path):
+    ws = tmp_path / "ws"
+    rev = make_zephyr(ws / "zephyr")
+    (ws / "modules" / "hal" / "nordic").mkdir(parents=True)
+    return ws, rev
+
+
+# ------------------------------------------------------------------------------------ plans
+
+
+def test_plan_names_zephyr_by_version_or_manifest():
+    assert zephyr_env("v4.5.0") == ZephyrEnv(version="v4.5.0")
+    b = Build.model_validate({"id": "a", "targets": ["x"], "zephyr": "v4.5.0", "esp-idf": "v6.1"})
+    assert b.zephyr == "v4.5.0" and b.esp_idf == "v6.1"
+    d = Defaults.model_validate({"zephyr": {"version": "v4.5.0", "projects": ["hal_nordic"]}})
+    assert d.zephyr.describe() == "v4.5.0 (1 projects)"
+    # defaults.manifest is short for zephyr: { manifest: ... } (it used to be ignored)
+    assert Defaults.model_validate({"manifest": "west.yml"}).zephyr == ZephyrEnv(
+        manifest="west.yml"
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"zephyr": {"manifest": "west.yml", "version": "v4.5.0"}},
+        {"zephyr": {}},
+        {"zephyr": {"manifest": "west.yml", "projects": ["x"]}},
+        {"manifest": "west.yml", "zephyr": "v4.5.0"},
+        {"esp_idf": "v6.1"},  # the YAML key is esp-idf
+    ],
+)
+def test_plan_rejects_ambiguous_environments(bad):
+    with pytest.raises(ValidationError):
+        Defaults.model_validate(bad)
+
+
+# ---------------------------------------------------------------------------------- locks
+
+
+def test_zephyr_lock_and_key(workspace):
+    ws, rev = workspace
+    amb = envs.zephyr_ambient(ws, freeze(rev))
+    assert amb.lock["version"] == "4.5.0" and amb.lock["sdk"] == "1.0.1"
+    # only projects checked out count: an inactive one isn't part of what a build sees
+    assert set(amb.lock["projects"]) == {"zephyr", "hal_nordic"}
+    assert amb.key == envs.zephyr_ambient(ws, freeze(rev)).key  # stable
+    (ws / "zephyr" / "scripts" / "requirements-base.txt").write_text("pyelftools\nnew\n")
+    assert envs.zephyr_ambient(ws, freeze(rev)).key != amb.key  # requirements are in it
+
+
+def test_zephyr_as_the_manifest_repository(tmp_path):
+    """west init's default layout: Zephyr is the manifest repo, so not in the frozen projects."""
+    ws = tmp_path / "ws"
+    rev = make_zephyr(ws / "zephyr")
+    amb = envs.zephyr_ambient(ws, "manifest:\n  projects: []\n")
+    assert amb.lock["projects"]["zephyr"]["revision"] == rev
+
+
+def test_version_check(workspace, tmp_path):
+    ws, rev = workspace
+    git(ws / "zephyr", "tag", "v4.5.0")
+    amb = envs.zephyr_ambient(ws, freeze(rev))
+    assert envs.zephyr_problem(ZephyrEnv(version="v4.5.0"), amb, tmp_path) is None
+    assert envs.zephyr_problem(ZephyrEnv(version=rev[:10]), amb, tmp_path) is None
+    (ws / "zephyr" / "x").write_text("x")
+    git(ws / "zephyr", "add", ".")
+    git(ws / "zephyr", "commit", "-qm", "next")
+    git(ws / "zephyr", "tag", "v4.6.0")
+    problem = envs.zephyr_problem(ZephyrEnv(version="v4.6.0"), amb, tmp_path)
+    assert "wants Zephyr v4.6.0" in problem and "has 4.5.0" in problem
+    missing = envs.zephyr_problem(
+        ZephyrEnv(version="v4.5.0", projects=["hal_nordic", "hal_espressif"]), amb, tmp_path
+    )
+    assert "doesn't have hal_espressif" in missing
+
+
+def test_remote_tags_are_cached(tmp_path):
+    """West fetches by commit, so a checkout rarely has tags: the remote is asked, and a tag's
+    commit is kept (tags don't move), so the next run needs no network."""
+    upstream = tmp_path / "upstream"
+    rev = make_zephyr(upstream)
+    git(upstream, "tag", "v4.5.0")
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    git(clone, "init", "-q")
+    cache = tmp_path / "tags.json"
+    assert envs.resolve_ref(clone, str(upstream), "v4.5.0", cache) == rev
+    git(upstream, "tag", "-d", "v4.5.0")  # gone upstream: the cache answers
+    assert envs.resolve_ref(clone, str(upstream), "v4.5.0", cache) == rev
+    assert envs.resolve_ref(clone, str(upstream), "nope", cache) is None
+
+
+def test_manifest_check(workspace, tmp_path, monkeypatch):
+    ws, rev = workspace
+    amb = envs.zephyr_ambient(ws, freeze(rev))
+    project = tmp_path / "app"
+    project.mkdir()
+    (project / "west.yml").write_text("manifest: {}\n")
+    config = {"manifest.path": "../app", "manifest.file": "west.yml"}
+
+    def fake_run_quiet(argv, cwd=None, timeout=30):
+        return config.get(argv[-1]) if argv[1:3] == ["config", argv[-1]] else None
+
+    monkeypatch.setattr("jigworks.build.provenance.run_quiet", fake_run_quiet)
+    config["manifest.path"] = str(project)  # the workspace's manifest repo is the app
+    assert envs.zephyr_problem(ZephyrEnv(manifest="west.yml"), amb, project) is None
+    config["manifest.path"] = "manifest"
+    problem = envs.zephyr_problem(ZephyrEnv(manifest="west.yml"), amb, project)
+    assert "uses" in problem and "west init -l" in problem
+
+
+def test_idf_check(tmp_path):
+    amb = envs.Ambient("esp-idf", tmp_path, {"version": "6.1.1", "commit": "c" * 40})
+    assert envs.idf_problem("v6.1", amb) is None
+    assert envs.idf_problem("v6.1.1", amb) is None
+    assert "wants ESP-IDF v6.0" in envs.idf_problem("v6.0", amb)
+    assert envs.idf_problem("v6.1.10", amb) is not None
+
+
+def plan_with(builds: list[dict], defaults: dict | None = None) -> Plan:
+    return Plan.model_validate(
+        {"schema_version": "1", "name": "p", "defaults": defaults or {}, "builds": builds}
+    )
+
+
+def test_resolve_per_build(workspace, tmp_path):
+    ws, rev = workspace
+    git(ws / "zephyr", "tag", "v4.5.0")
+    plan = plan_with(
+        [
+            {"id": "a", "targets": ["x"]},
+            {"id": "b", "targets": ["x"], "zephyr": "v4.5.0"},
+            {"id": "c", "targets": ["x"], "command": "make"},  # not a framework build
+        ]
+    )
+    res = envs.resolve(
+        plan, plan.builds, tmp_path, zephyr_workspace=ws, west_freeze=freeze(rev), idf_root=None
+    )
+    assert not res.problems
+    assert set(res.by_build) == {"a", "b"} and len(set(res.by_build.values())) == 1
+    assert res.environments["zephyr"].wanted == "v4.5.0"  # the named one is recorded
+
+    plan = plan_with([{"id": "a", "targets": ["x"]}], {"zephyr": "v4.5.0"})
+    res = envs.resolve(
+        plan, plan.builds, tmp_path, zephyr_workspace=None, west_freeze=None, idf_root=None
+    )
+    assert res.problems == ["build a: wants zephyr v4.5.0, but none was found here"]
+
+
+def test_diff(workspace):
+    ws, rev = workspace
+    a = envs.zephyr_ambient(ws, freeze(rev)).record()
+    b = a.model_copy(deep=True)
+    b.lock["version"] = "4.6.0"
+    b.lock["sdk"] = "1.1.0"
+    b.lock["projects"]["hal_nordic"]["revision"] = "c" * 40
+    b.lock["projects"]["cmsis_6"] = {"url": "u", "revision": "d" * 40}
+    del b.lock["projects"]["zephyr"]
+    assert envs.diff(a, b) == [
+        "version: 4.5.0 -> 4.6.0",
+        "SDK: 1.0.1 -> 1.1.0",
+        f"+ cmsis_6 {'d' * 12}",
+        f"~ hal_nordic {'a' * 12} -> {'c' * 12}",
+        f"- zephyr {rev[:12]}",
+    ]
+
+
+def test_repro_compares_environments():
+    from jigworks.sched.repro import environment_differences
+
+    def prov(version: str, key: str) -> Provenance:
+        lock = {"version": version, "projects": {}}
+        return Provenance(
+            environments={"zephyr": EnvironmentRecord(kind="zephyr", key=key, lock=lock)}
+        )
+
+    assert environment_differences(prov("4.5.0", "k1"), prov("4.5.0", "k1")) == []
+    assert environment_differences(prov("4.5.0", "k1"), prov("4.6.0", "k2")) == [
+        "zephyr environment: k1 -> k2",
+        "  version: 4.5.0 -> 4.6.0",
+    ]
+    # runs from before environments: the west lock, without printing all of it
+    assert environment_differences(Provenance(west_lock="a"), Provenance(west_lock="b")) == [
+        "west.lock: changed"
+    ]
+
+
+def test_env_cli_list_and_diff(home, workspace):
+    from jigworks.cli import app
+
+    ws, rev = workspace
+    a = envs.zephyr_ambient(ws, freeze(rev)).record()
+    b = a.model_copy(deep=True)
+    b.lock["version"] = "4.6.0"
+    b.key = envs.key_of("zephyr", b.lock)
+    for e in (a, b):
+        envs.remember(home.envs / "locks", e)
+    run = CliRunner().invoke(app, ["env", "list", "--home", str(home.root)])
+    assert run.exit_code == 0 and a.key in run.output and b.key in run.output
+    run = CliRunner().invoke(app, ["env", "diff", a.key[:6], b.key, "--home", str(home.root)])
+    assert run.exit_code == 1 and "version: 4.5.0 -> 4.6.0" in run.output
+    run = CliRunner().invoke(app, ["env", "diff", a.key, a.key, "--home", str(home.root)])
+    assert run.exit_code == 0 and "same environment" in run.output
+    run = CliRunner().invoke(app, ["env", "diff", "ffff", a.key, "--home", str(home.root)])
+    assert run.exit_code == 2

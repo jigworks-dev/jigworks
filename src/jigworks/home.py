@@ -213,6 +213,11 @@ class Home:
         return self.root / "work"
 
     @property
+    def envs(self) -> Path:
+        """Environments (decision 0010): ``locks/<key>.json`` now, instances later."""
+        return self.root / "envs"
+
+    @property
     def socket(self) -> Path:
         """The daemon's Unix socket. Unix socket paths are limited to ~104 bytes, so long homes
         use a short path under /tmp derived from the home path."""

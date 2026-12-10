@@ -1,4 +1,70 @@
 {
+  "$defs": {
+    "EnvironmentRecord": {
+      "additionalProperties": false,
+      "description": "What a run's builds of one framework resolved to (decision 0010): its key (a hash of the\nlock), where it was found, what the plan asked for, and the lock itself.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "zephyr",
+            "esp-idf",
+            "yocto"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lock": {
+          "additionalProperties": true,
+          "title": "Lock",
+          "type": "object"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "source": {
+          "default": "ambient",
+          "enum": [
+            "ambient",
+            "adopted",
+            "built"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "wanted": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wanted"
+        }
+      },
+      "required": [
+        "kind",
+        "key"
+      ],
+      "title": "EnvironmentRecord",
+      "type": "object"
+    }
+  },
   "$id": "https://jigworks.dev/schemas/v1/provenance.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -41,6 +107,13 @@
       "default": false,
       "title": "Dirty",
       "type": "boolean"
+    },
+    "environments": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EnvironmentRecord"
+      },
+      "title": "Environments",
+      "type": "object"
     },
     "python": {
       "anyOf": [

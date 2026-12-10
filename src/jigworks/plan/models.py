@@ -80,12 +80,55 @@ class ContainerRuntime(StrictModel):
 RuntimeSpec = Literal["host"] | ContainerRuntime
 
 
+class ZephyrEnv(StrictModel):
+    """Which Zephyr a build uses (decision 0010): the project's own west manifest, or a ref of
+    Zephyr's repo (a tag, branch or commit), optionally narrowed to some of its projects."""
+
+    manifest: str | None = None
+    version: str | None = None
+    projects: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> ZephyrEnv:
+        if (self.manifest is None) == (self.version is None):
+            raise ValueError("zephyr: give either manifest (a path) or version (a ref)")
+        if self.projects is not None and self.version is None:
+            raise ValueError("zephyr.projects narrows a version; a manifest lists its own")
+        return self
+
+    def describe(self) -> str:
+        if self.manifest is not None:
+            return f"manifest {self.manifest}"
+        extra = f" ({len(self.projects)} projects)" if self.projects else ""
+        return f"{self.version}{extra}"
+
+
+# ``zephyr: v4.5.0`` is short for ``zephyr: { version: v4.5.0 }``.
+ZephyrSpec = str | ZephyrEnv
+
+
+def zephyr_env(spec: ZephyrSpec | None) -> ZephyrEnv | None:
+    if spec is None or isinstance(spec, ZephyrEnv):
+        return spec
+    return ZephyrEnv(version=spec)
+
+
 class Defaults(StrictModel):
     toolchain: str | None = None
-    manifest: str | None = None
+    manifest: str | None = None  # short for zephyr: { manifest: ... }
+    zephyr: ZephyrSpec | None = None
+    esp_idf: str | None = Field(default=None, alias="esp-idf")
     timeout: Duration = "10m"
     env: dict[str, str] = Field(default_factory=dict)
     runtime: RuntimeSpec = "host"
+
+    @model_validator(mode="after")
+    def _manifest_alias(self) -> Defaults:
+        if self.manifest is not None:
+            if self.zephyr is not None:
+                raise ValueError("set defaults.zephyr or defaults.manifest, not both")
+            self.zephyr = ZephyrEnv(manifest=self.manifest)
+        return self
 
 
 class Build(StrictModel):
@@ -103,6 +146,9 @@ class Build(StrictModel):
     machine: str | None = None
     image: str | None = None
     runtime: RuntimeSpec | None = None  # default: defaults.runtime
+    # the framework it builds against (decision 0010); default: defaults.zephyr / esp-idf
+    zephyr: ZephyrSpec | None = None
+    esp_idf: str | None = Field(default=None, alias="esp-idf")
 
     @model_validator(mode="after")
     def _targets_required(self) -> Build:

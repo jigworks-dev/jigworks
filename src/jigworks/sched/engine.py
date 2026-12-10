@@ -138,6 +138,7 @@ class PreparedRun:
     run: RunRecord
     provenance: Provenance
     jobs: dict[str, JobState]
+    env_keys: dict[str, str] = field(default_factory=dict)  # build id -> environment key
 
 
 Listener = Callable[[str, dict[str, Any]], None]
@@ -299,6 +300,7 @@ class Engine:
                 if problem:
                     raise RunError(problem)
         provenance.build_flags = {b.id: list(b.extra_args) for b in plan.builds}
+        env_keys = self._resolve_environments(lp, plan, graph, provenance)
 
         run_id = req.run_id or new_id("run")
         run = RunRecord(
@@ -341,7 +343,7 @@ class Engine:
                 broken_retries_left=self.config.health.retry_budget,
             )
             run.jobs.append(summary)
-        prepared = PreparedRun(req, lp, plan, graph, run, provenance, jobs)
+        prepared = PreparedRun(req, lp, plan, graph, run, provenance, jobs, env_keys)
         self.results.write_run(run)
         self.results.write_provenance(run_id, provenance)
         for js in jobs.values():
@@ -349,6 +351,35 @@ class Engine:
         if self.index is not None:
             self.index.upsert_run(run)
         return prepared
+
+    def _resolve_environments(
+        self, lp: Any, plan: Plan, graph: Any, provenance: Provenance
+    ) -> dict[str, str]:
+        """Decision 0010: the environments the selected builds use, checked against the plan's
+        ``zephyr:`` / ``esp-idf:``, recorded with their locks (and kept by key under
+        ``<home>/envs/locks``). Returns build id -> key."""
+        from jigworks.build import environments as envs
+        from jigworks.build.systems import idf_path
+
+        selected = {j.build_id for j in graph.jobs if j.kind == "build"}
+        builds = [b for b in plan.builds if b.id in selected]
+        if not any(envs.wanted(b, plan) for b in builds):
+            return {}
+        res = envs.resolve(
+            plan,
+            builds,
+            lp.root,
+            zephyr_workspace=prov.west_workspace(lp.root),
+            west_freeze=provenance.west_lock,
+            idf_root=idf_path(),
+            ref_cache=self.home.envs / "tags.json",
+        )
+        if res.problems:
+            raise RunError("environment check failed: " + "; ".join(res.problems))
+        provenance.environments = res.environments
+        for env in res.environments.values():
+            envs.remember(self.home.envs / "locks", env)
+        return res.by_build
 
     def _write_repro(self, p: PreparedRun, js: JobState) -> None:
         argv = ["jigworks", "run", "--event", p.run.event]
@@ -744,6 +775,7 @@ class Engine:
             environment={
                 "toolchain": p.plan.defaults.toolchain or "",
                 **{f"tool.{k}": v for k, v in p.provenance.tools.items()},
+                **({"env": p.env_keys[build.id]} if build.id in p.env_keys else {}),
             },
             timeout_s=js.job.timeout_s,
             base_env=self.env(p),

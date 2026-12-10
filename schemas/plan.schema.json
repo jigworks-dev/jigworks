@@ -36,6 +36,18 @@
           "default": null,
           "title": "Command"
         },
+        "esp-idf": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Esp-Idf"
+        },
         "extra_args": {
           "items": {
             "type": "string"
@@ -129,6 +141,21 @@
           },
           "title": "Targets",
           "type": "array"
+        },
+        "zephyr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ZephyrEnv"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Zephyr"
         }
       },
       "required": [
@@ -178,6 +205,18 @@
           "title": "Env",
           "type": "object"
         },
+        "esp-idf": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Esp-Idf"
+        },
         "manifest": {
           "anyOf": [
             {
@@ -226,6 +265,21 @@
           ],
           "default": null,
           "title": "Toolchain"
+        },
+        "zephyr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ZephyrEnv"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Zephyr"
         }
       },
       "title": "Defaults",
@@ -1077,6 +1131,53 @@
         "provider"
       ],
       "title": "Variant",
+      "type": "object"
+    },
+    "ZephyrEnv": {
+      "additionalProperties": false,
+      "description": "Which Zephyr a build uses (decision 0010): the project's own west manifest, or a ref of\nZephyr's repo (a tag, branch or commit), optionally narrowed to some of its projects.",
+      "properties": {
+        "manifest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Manifest"
+        },
+        "projects": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Projects"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "title": "ZephyrEnv",
       "type": "object"
     }
   },

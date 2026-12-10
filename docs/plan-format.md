@@ -18,7 +18,7 @@ YAML 1.2, safe loader. Anchors and aliases are rejected. Unquoted `yes`, `no`, `
 | `schema_version` | `"1"` (required, quoted) |
 | `name` | Project name (letters, digits, `.`, `_`, `-`) |
 | `include` | Local YAML fragments merged into the plan (`builds`, `topologies`, `tests`, `gates`, `events`, `defaults`). Git refs: not yet |
-| `defaults` | `toolchain`, `manifest`, `timeout` (default `10m`), `env` |
+| `defaults` | `toolchain`, `zephyr`, `esp-idf`, `manifest`, `timeout` (default `10m`), `env`, `runtime` |
 | `builds`, `topologies`, `tests`, `gates`, `events` | Below |
 
 `runtime` is where builds and simulated tests run ([decision 0008](decisions/0008-runtimes.md)):
@@ -45,6 +45,36 @@ from it once per (image, requirements) and records both.
 match the ESP-IDF in `$IDF_PATH` (default `~/esp/esp-idf`). `image@sha256:...` is recorded
 (container builds: later).
 
+### Environments
+
+`zephyr` and `esp-idf` name the framework a build uses ([decision
+0010](decisions/0010-environments.md)), at `defaults` or on a build (the build's wins):
+
+| Value | Meaning |
+| --- | --- |
+| `zephyr: v4.5.0` | A ref of Zephyr's repository: a tag, a branch (resolved each run) or a commit. Short for `{ version: v4.5.0 }` |
+| `zephyr: { version: v4.5.0, projects: [hal_nordic, cmsis_6] }` | The same, and these projects must be in the workspace |
+| `zephyr: { manifest: west.yml }` | The project's own west manifest (`defaults.manifest: west.yml` is short for this) |
+| `esp-idf: v6.1` | An ESP-IDF release (`v6.1`) or patch (`v6.1.1`) |
+
+Each run resolves what its Zephyr and ESP-IDF builds use to a **lock**:
+- Zephyr: every project of the west workspace at its commit, Zephyr's version, the SDK it
+  asks for (its `SDK_VERSION`), and its Python requirements.
+- ESP-IDF: its version and commit, `tools.json` and its Python requirements.
+
+The lock's hash is the environment's **key**. The run's provenance records each environment
+(key, lock, where it was found, what the plan named); each build record carries its key as
+`environment.env`. `jigworks env show` resolves a project without running it, `env diff`
+compares two environments (keys, or run ids), and `jigworks repro` reports how the rerun's
+environment differs.
+
+For now Jigworks uses the environment it finds (the workspace `west` finds, or `$ZEPHYR_BASE`'s;
+`$IDF_PATH`): a plan that names something else fails the run with what it wanted and what's
+there. Several environments per machine, built by Jigworks, come later in M4d. A tag's commit
+is asked of the remote once (west checks out commits, without tags) and kept in
+`<home>/envs/tags.json`; a branch is asked each run. A plan that names nothing gets the ambient
+environment, recorded the same way.
+
 ## `builds[]`
 
 One build job per target. Built-in measurements of phase `build`: `rom_bytes`, `ram_bytes`,
@@ -66,6 +96,7 @@ devices whose `chip` label matches the target: the label defaults to the esptool
 | `extra_args` | Zephyr: passed to CMake (`west build -- ...`). ESP-IDF: passed to `idf.py` before `build`, e.g. `-DSDKCONFIG_DEFAULTS=sdkconfig.ci` |
 | `snippets` | Zephyr only: `west build -S ...` |
 | `artifacts` | Globs relative to the build dir. Default: Zephyr `zephyr/zephyr.{elf,hex,bin}`; ESP-IDF `flasher_args.json`, `*.elf`, `*.bin`, and every image `flasher_args.json` names |
+| `zephyr`, `esp-idf` | The framework this build uses, if not `defaults`' ([Environments](#environments)) |
 | `command` | Replace the build system's command with a shell command. It gets `JIGWORKS_TARGET`, `JIGWORKS_BUILD_DIR`, `JIGWORKS_SOURCE`. It may write `qemu-command.json` (argv with `{kernel}`/`{workdir}`) for the QEMU provider |
 
 Rebuilding the same source gives the same artifact, wherever it's checked out or built: a

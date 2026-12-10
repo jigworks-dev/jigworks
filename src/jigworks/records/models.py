@@ -136,6 +136,18 @@ class TestRecord(_Model):
         return None
 
 
+class EnvironmentRecord(_Model):
+    """What a run's builds of one framework resolved to (decision 0010): its key (a hash of the
+    lock), where it was found, what the plan asked for, and the lock itself."""
+
+    kind: Literal["zephyr", "esp-idf", "yocto"]
+    key: str
+    source: Literal["ambient", "adopted", "built"] = "ambient"
+    path: str | None = None
+    wanted: str | None = None  # the plan's zephyr: / esp-idf:, None when it names nothing
+    lock: dict[str, Any] = Field(default_factory=dict)
+
+
 class Provenance(_Model):
     commit: str | None = None
     ref: str | None = None
@@ -146,6 +158,7 @@ class Provenance(_Model):
     build_flags: dict[str, list[str]] = Field(default_factory=dict)
     builder: str | None = None
     python: str | None = None
+    environments: dict[str, EnvironmentRecord] = Field(default_factory=dict)  # kind -> env
 
 
 class GateRecord(_Model):

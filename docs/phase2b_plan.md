@@ -237,6 +237,10 @@ kept side by side on each machine.
   build locks; 90-day retention, the free-space floor, `env list` and `env prune`; `repro`
   rebuilds a missing environment.
 
+Progress: step 1 (keys and locks) is in: plans name `zephyr:` / `esp-idf:`, runs record each
+environment's key and lock and check the plan against the machine's workspace, `jigworks env
+show | list | diff`, and `repro` reports environment changes.
+
 **Done when:** on the Lenovo, one run builds and tests `ble-link` on Zephyr 4.2 / SDK 0.17 and
 on 4.5 / SDK 1.0.1 side by side, each from an instance Jigworks built; both records carry their
 keys; `env diff` between them lists the changed projects and SDK; and `repro` of a run whose

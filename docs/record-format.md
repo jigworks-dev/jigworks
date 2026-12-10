@@ -7,7 +7,8 @@ Results are files; the SQLite index (`index.db`) is rebuilt from them with
 results/
   runs/<run-id>/
     run.json                 # RunRecord: trigger, commit, plan hash, jobs, gates, outcome
-    provenance.json          # commit, west manifest lock, SDK and tool versions, flags, builder
+    provenance.json          # commit, west manifest lock, SDK and tool versions, flags, builder,
+                             # environments (kind -> key, lock, source, what the plan named)
     jobs/<job-id>/
       repro.sh               # the equivalent `jigworks run` invocation
       attempts/<n>/
