@@ -407,6 +407,7 @@ class Engine:
             sdk_dirs=[self.home.toolchains],
             maker=maker,
             pins=pins,
+            image_sdks=self._declared_image_sdks(graph),
         )
         if res.problems:
             raise RunError("environment check failed: " + "; ".join(res.problems))
@@ -415,12 +416,33 @@ class Engine:
             envs.remember(self.home.envs / "locks", env)
         return res
 
+    def _declared_image_sdks(self, graph: Any) -> dict[str, tuple[str, str]]:
+        """What each container build's image declares about its Zephyr SDK, read from its
+        config (no container started, nothing pulled): for refusing a mismatch before an
+        environment is built. Images that declare nothing are checked after resolution."""
+        from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+
+        out: dict[str, tuple[str, str]] = {}
+        seen: dict[str, tuple[str, str] | None] = {}
+        for j in graph.jobs:
+            if j.kind != "build" or j.runtime is None or j.build_id is None:
+                continue
+            image = j.runtime.image
+            if image not in seen:
+                try:
+                    seen[image] = ContainerEngine(j.runtime).declared_sdk()
+                except RuntimeUnavailable:
+                    seen[image] = None
+            if seen[image] is not None:
+                out[j.build_id] = (seen[image][0], image)  # type: ignore[index]
+        return out
+
     def _check_image_sdks(self, plan: Plan, graph: Any, res: Resolution) -> None:
         """Decision 0010: a container build gets its sources from the chosen environment and
         its toolchain from the image, so the two must agree. The image's SDK against the one
         that Zephyr asks for (same major) and the plan's ``zephyr-sdk@`` pin, refused before
         anything builds; the build's record names the image's SDK."""
-        from jigworks.build.environments import _vtuple
+        from jigworks.build.environments import image_sdk_problem
         from jigworks.station.container import ContainerEngine, RuntimeUnavailable
 
         pin = (plan.defaults.toolchain or "").partition("@")
@@ -437,21 +459,15 @@ class Engine:
             except RuntimeUnavailable as e:
                 raise RunError(str(e)) from e
             image = j.runtime.image
-            if has is None:
-                problem = f"the image {image} has no Zephyr SDK"
-            elif _vtuple(has)[:1] != _vtuple(wants)[:1]:
-                problem = (
-                    f"Zephyr {env.lock.get('version') or '?'} asks for SDK {wants} and the "
-                    f"image {image} carries SDK {has}: use an image with SDK "
-                    f"{_vtuple(wants)[0]}.x, or name a Zephyr that takes SDK {has}"
-                )
-            elif pin[0] == "zephyr-sdk" and pin[2] and pin[2] != has:
+            problem = image_sdk_problem(env.lock.get("version"), wants, has, image)
+            if problem is None and pin[0] == "zephyr-sdk" and pin[2] and pin[2] != has:
                 problem = (
                     f"toolchain zephyr-sdk@{pin[2]} pinned, but the image {image} carries SDK {has}"
                 )
-            else:
+            if problem is None and has is not None:
                 res.sdks[j.build_id] = has
                 continue
+            problem = problem or f"the image {image} has no Zephyr SDK"
             if j.build_id not in problems.setdefault(problem, []):
                 problems[problem].append(j.build_id)
         if problems:

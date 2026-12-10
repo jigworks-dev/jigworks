@@ -710,6 +710,26 @@ class Maker:
             spec = spec_for_version(commit, want.version, want.projects, bsim)
         return self._as_instance("zephyr", self.builder.zephyr(spec, bsim, _seed(seeds)))
 
+    def wanted_sdk(self, want: Any) -> str | None:
+        """The SDK the Zephyr a plan names asks for (its ``SDK_VERSION``), read from the git
+        store before anything is built; None when it can't be known yet (no store, a plan's
+        own manifest, a commit the store hasn't got)."""
+        from jigworks.build.environments import resolve_ref
+
+        store = self.builder.envs_dir / "git" / "zephyr"
+        if want.manifest is not None or not (store / "HEAD").is_file():
+            return None
+        commit = resolve_ref(None, ZEPHYR_URL, want.version, self.ref_cache)
+        if commit is None:
+            return None
+        res = subprocess.run(
+            ["git", "-C", str(store), "show", f"{commit}:SDK_VERSION"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return (res.stdout.strip() or None) if res.returncode == 0 else None
+
     def zephyr_lock(self, rec: Any, bsim: bool, seeds: list[Path]) -> Any:
         spec = spec_for_lock(rec.lock, rec.key)
         return self._as_instance("zephyr", self.builder.zephyr(spec, bsim, _seed(seeds)))

@@ -358,6 +358,20 @@ def _vtuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
+def image_sdk_problem(zephyr: str | None, wants: str, has: str | None, image: str) -> str | None:
+    """Why a container image's SDK can't build a Zephyr that asks for ``wants`` (decision 0010:
+    the image supplies the toolchain), or None: the same major version will do."""
+    if has is None:
+        return f"the image {image} has no Zephyr SDK"
+    if _vtuple(has)[:1] != _vtuple(wants)[:1]:
+        return (
+            f"Zephyr {zephyr or '?'} asks for SDK {wants} and the image {image} carries SDK "
+            f"{has}: use an image with SDK {_vtuple(wants)[0]}.x, or name a Zephyr that takes "
+            f"SDK {has}"
+        )
+    return None
+
+
 def zephyr_sdks(extra: list[Path] | None = None) -> list[tuple[str, Path]]:
     """Every Zephyr SDK this machine has: ``(version, dir)``, ``extra`` directories first
     (``<home>/toolchains``), then where the SDK's own setup puts them."""
@@ -478,6 +492,7 @@ def resolve(
     sdk_dirs: list[Path] | None = None,
     maker: Maker | None = None,
     pins: dict[str, EnvironmentRecord] | None = None,
+    image_sdks: dict[str, tuple[str, str]] | None = None,
 ) -> Resolution:
     """Choose each selected build's environment.
 
@@ -487,11 +502,23 @@ def resolve(
     - ``pins`` (repro): exactly that environment, by key; rebuilt from its lock if it's gone.
 
     A host build of a named Zephyr gets the SDK that Zephyr asks for (``sdk_dirs`` first;
-    installed by the ``maker`` if none of that major is there); a container build its image's."""
+    installed by the ``maker`` if none of that major is there); a container build its image's.
+    ``image_sdks`` (build id -> the SDK its image declares, and the image): a Zephyr that asks
+    for another SDK is refused before the ``maker`` builds it, when the SDK it asks for is
+    known beforehand (a pin's lock, or the git store)."""
     from jigworks.build.instances import InstanceError
 
     res = Resolution({}, {}, [])
     problems: dict[str, list[str]] = {}  # problem -> builds
+    image_sdks = image_sdks or {}
+
+    def _refuse_early(build_id: str, zephyr: str | None, wants: str | None) -> None:
+        if build_id in image_sdks and wants:
+            has, image = image_sdks[build_id]
+            problem = image_sdk_problem(zephyr, wants, has, image)
+            if problem is not None:
+                raise InstanceError(problem + " (found before building the environment)")
+
     pools: dict[str, list[Ambient]] = {}
     sdks: list[tuple[str, Path]] | None = None
     pin = (plan.defaults.toolchain or "").partition("@")
@@ -547,6 +574,7 @@ def resolve(
                 if chosen is None:
                     if maker is None or kind != "zephyr":
                         raise InstanceError(f"environment {key} isn't on this machine")
+                    _refuse_early(b.id, pins[b.id].lock.get("version"), pins[b.id].lock.get("sdk"))
                     chosen = maker.zephyr_lock(pins[b.id], bsim, [c.path for c in cands])
                     cands.append(chosen)
                     if chosen.key != key:
@@ -569,6 +597,9 @@ def resolve(
                         break
                     why.append(problem)
                 if chosen is None and maker is not None:
+                    if isinstance(want, ZephyrEnv) and b.id in image_sdks:
+                        wanted_sdk = getattr(maker, "wanted_sdk", None)
+                        _refuse_early(b.id, want.version, wanted_sdk(want) if wanted_sdk else None)
                     made = (
                         maker.zephyr(want, project_root, bsim, [c.path for c in cands])
                         if isinstance(want, ZephyrEnv)

@@ -31,14 +31,33 @@ project, build directory and west workspace mounted at their host paths), and so
 test-kit `native_sim` tests: one container per attempt, its nodes run in it, removed at
 teardown; with an `ip` medium the container is the network (Jigworks adds `iproute2`,
 `ping` and `nc` to the image). `bsim` tests run there too: Jigworks builds BabbleSim in the
-image from the workspace's `tools/bsim/components` (once, into `<home>/work/bsim`) and gives
-it to `*_bsim` builds and the simulation. BabbleSim builds only on x86-64, so on Apple
+image from the workspace's `tools/bsim/components` (once per image and sources, into the
+environment when Jigworks built it, else `<home>/work/bsim`) and gives it to `*_bsim` builds
+and the simulation. BabbleSim builds only on x86-64, so on Apple
 silicon give `bsim` tests an amd64 image: Docker Desktop runs it under emulation
 (`examples/ble-link` takes about 7 minutes there, BabbleSim's build included). Not yet (M4b): twister and command tests in one;
 a run refuses them. On arm64 (Apple silicon), build `native_sim/native/64`: the default `native_sim` is a
 32-bit x86 build. A Zephyr build adds the workspace's Python packages
 (`scripts/requirements-base.txt`) to the image: Jigworks derives `jigworks-runtime:<hash>`
 from it once per (image, requirements) and records both.
+
+In a container the Zephyr sources come from the build's environment and the SDK from the
+image ([decision 0010](decisions/0010-environments.md)), so the two must agree: the image's
+SDK and the one Zephyr's `SDK_VERSION` asks for have the same major version (and match a
+`zephyr-sdk@` pin). Jigworks reads the image's SDK from its config, without starting it: the
+label `org.zephyrproject.sdk.version` (embeddedcontainers images), else `ZSDK_VERSION` in its
+environment (Zephyr's own CI images), else the version in `ZEPHYR_SDK_INSTALL_DIR`
+(`/opt/toolchains/zephyr-sdk-1.0.1`), from the local image or, before it's pulled, the
+registry. An image of your own declares it with one line:
+
+```dockerfile
+LABEL org.zephyrproject.sdk.version="1.0.1"
+```
+
+With a declaration, a mismatch is refused before the environment is built, when the SDK the
+Zephyr asks for is already known (in `<home>/envs/git`, or a repro's lock); in any case it's
+refused before building the app. An image that declares nothing is looked into (where
+`ZEPHYR_SDK_INSTALL_DIR`, CMake's package registry or `/opt/toolchains` point).
 
 ### Where jobs run
 

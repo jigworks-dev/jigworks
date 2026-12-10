@@ -36,6 +36,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   image, and the two are now checked before anything builds: the image's Zephyr SDK against
   the one that Zephyr asks for (same major) and against a `zephyr-sdk@` pin. The build's record
   names the image's SDK. (Zephyr 4.2 with an SDK 1.0.1 image used to fail inside CMake.)
+  The image's SDK is read from its config without starting it: the label
+  `org.zephyrproject.sdk.version`, else `ZSDK_VERSION` (Zephyr's CI images), else
+  `ZEPHYR_SDK_INSTALL_DIR`'s directory name; from the local image, or the registry before it's
+  pulled; an image that declares none is looked into. With a declaration, a mismatch is
+  refused before the environment is even built, when the SDK that Zephyr asks for is known
+  (`SDK_VERSION` at its commit in the git store, or a repro's lock).
 * BabbleSim built inside a runtime for an environment Jigworks built lives in that
   environment (`.jigworks/bsim/<key>`), so it's removed with it; for adopted and ambient
   workspaces it stays in `<home>/work/bsim`.

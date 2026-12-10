@@ -394,3 +394,42 @@ def test_check_warns_about_lab_hosts_only_when_an_agent_described_them():
 
     assert codes(agent=False) == []
     assert codes(agent=True)  # nrfutil, uhubctl and esptool missing on the agent's host
+
+
+def test_what_an_image_declares_about_its_sdk(monkeypatch):
+    """Read from the image's config without running it: the label, Zephyr CI's ZSDK_VERSION,
+    or the version in ZEPHYR_SDK_INSTALL_DIR, in that order."""
+    import json
+    import subprocess
+    from types import SimpleNamespace as NS
+
+    from jigworks.station.container import ContainerEngine, sdk_from_config
+
+    label = {"org.zephyrproject.sdk.version": "1.0.1"}
+    assert sdk_from_config({"Labels": label, "Env": ["ZSDK_VERSION=0.17.0"]}) == (
+        "1.0.1", "label org.zephyrproject.sdk.version",
+    )  # fmt: skip
+    assert sdk_from_config({"Env": ["ZSDK_VERSION=1.0.1"]}) == ("1.0.1", "ZSDK_VERSION")
+    assert sdk_from_config(
+        {"Env": ["ZEPHYR_SDK_INSTALL_DIR=/opt/toolchains/zephyr-sdk-0.17.2"]}
+    ) == ("0.17.2", "ZEPHYR_SDK_INSTALL_DIR")
+    assert sdk_from_config({"Env": ["VIRTUAL_ENV=/opt/venv"], "Labels": None}) is None
+
+    # not pulled: the registry's config for this machine's platform
+    index = {
+        "linux/amd64": {"config": {"Env": ["ZSDK_VERSION=1.0.1"]}},
+        "linux/arm64": {"config": {"Env": ["ZSDK_VERSION=0.17.4"]}},
+    }
+
+    def run(argv, **kw):
+        if argv[1:3] == ["image", "inspect"]:
+            return NS(returncode=1, stdout="")
+        return NS(returncode=0, stdout=json.dumps(index))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr("platform.machine", lambda: "aarch64")
+    eng = object.__new__(ContainerEngine)
+    eng.name, eng.cli, eng.image = "docker", "docker", "img"
+    assert eng.declared_sdk() == ("0.17.4", "ZSDK_VERSION")
+    monkeypatch.setattr("platform.machine", lambda: "x86_64")
+    assert eng.declared_sdk() == ("1.0.1", "ZSDK_VERSION")

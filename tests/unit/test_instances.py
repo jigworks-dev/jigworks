@@ -483,3 +483,41 @@ def test_the_git_store_shares_objects_and_forgets_pruned_environments(tmp_path, 
     assert refs() == ["refs/jigworks/k1", "refs/jigworks/k2"]
     instances.forget(store, ["k1"])
     assert refs() == ["refs/jigworks/k2"]
+
+
+def test_a_mismatched_image_is_refused_before_the_environment_is_built(maker, tmp_path):
+    """The image declares SDK 1.0.1; Zephyr 4.2 asks for 0.17.2 (from the git store, here
+    faked): refused without building. Without a declaration, or matching, it's built."""
+    plan = plan_with([{"id": "a", "targets": ["qemu_cortex_m3"], "zephyr": "v4.2.0"}])
+    maker.wanted_sdk = lambda want: "0.17.2"
+
+    def resolve(image_sdks):
+        return envs.resolve(
+            plan, plan.builds, tmp_path, zephyr_workspace=None, west_freeze=None,
+            idf_root=None, maker=maker, host_builds=set(), image_sdks=image_sdks,
+        )  # fmt: skip
+
+    res = resolve({"a": ("1.0.1", "img:sdk1")})
+    assert maker.calls == []  # nothing built
+    assert (
+        len(res.problems) == 1 and "asks for SDK 0.17.2 and the image img:sdk1" in (res.problems[0])
+    )
+    assert "before building the environment" in res.problems[0]
+    assert not resolve({"a": ("0.17.4", "img:sdk0")}).problems  # same major: built
+    assert maker.calls[0][0] == "zephyr"
+
+
+def test_the_sdk_a_zephyr_wants_is_read_from_the_git_store(maker, tmp_path, monkeypatch):
+    import subprocess
+
+    m = instances.Maker(builder(tmp_path))
+    want = envs.zephyr_env("v4.2.0")
+    assert m.wanted_sdk(want) is None  # no store yet
+    store = tmp_path / "home" / "envs" / "git" / "zephyr"
+    subprocess.run(
+        ["git", "clone", "-q", "--bare", str(maker.ws / "zephyr"), str(store)], check=True
+    )
+    monkeypatch.setattr(envs, "resolve_ref", lambda *a: maker.rev)
+    assert m.wanted_sdk(want) == "0.17.2"
+    monkeypatch.setattr(envs, "resolve_ref", lambda *a: "f" * 40)  # not in the store
+    assert m.wanted_sdk(want) is None

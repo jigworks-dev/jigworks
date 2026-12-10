@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 from jigworks.plan.models import ContainerRuntime
 
@@ -279,11 +281,54 @@ class ContainerEngine:
             done.write_text(self.base_image + "\n")
         return out
 
+    def declared_sdk(self) -> tuple[str, str] | None:
+        """The Zephyr SDK the image's config declares, ``(version, where)``, without running
+        it: the local image's config, else the registry's (no layers pulled). None when the
+        image declares none (``sdk_from_config``) or neither can be read."""
+        cfg = self._local_config() or self._registry_config()
+        return sdk_from_config(cfg) if cfg else None
+
+    def _local_config(self) -> dict[str, Any] | None:
+        res = subprocess.run(
+            [self.cli, "image", "inspect", "--format", "{{json .Config}}", self.image],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return _json_dict(res.stdout) if res.returncode == 0 else None
+
+    def _registry_config(self) -> dict[str, Any] | None:
+        if self.name != "docker":
+            return None  # podman: read from the local image once pulled
+        try:
+            res = subprocess.run(
+                [self.cli, "buildx", "imagetools", "inspect", self.image, "--format",
+                 "{{json .Image}}"],
+                capture_output=True, text=True, timeout=60, check=False,
+            )  # fmt: skip
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        doc = _json_dict(res.stdout) if res.returncode == 0 else None
+        if doc is None:
+            return None
+        if "config" not in doc:  # an index: one image per platform
+            import platform  # the engine runs the host's platform unless the ref names another
+
+            machine = platform.machine().lower()
+            arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+            doc = doc.get(f"linux/{arch}") if isinstance(doc.get(f"linux/{arch}"), dict) else None
+        cfg = doc.get("config") if doc else None
+        return cfg if isinstance(cfg, dict) else None
+
     def zephyr_sdk(self) -> str | None:
         """The Zephyr SDK version this runtime's image carries (decision 0010: for a container
-        build the image supplies the toolchain), or None if it has none. Looked up once per
-        image: where ``$ZEPHYR_SDK_INSTALL_DIR`` points, CMake's package registry (where the
-        SDK's setup registers it), then ``/opt/toolchains`` and ``/opt``."""
+        build the image supplies the toolchain), or None if it has none. What its config
+        declares (``declared_sdk``), else looked up inside it once per image: where
+        ``$ZEPHYR_SDK_INSTALL_DIR`` points, CMake's package registry (where the SDK's setup
+        registers it), then ``/opt/toolchains`` and ``/opt``."""
+        declared = self.declared_sdk()
+        if declared is not None:
+            return declared[0]
         key = self._image_id(self.image) or self.image
         if key in _IMAGE_SDK:
             return _IMAGE_SDK[key]
@@ -365,6 +410,36 @@ class ContainerEngine:
 
 
 _IMAGE_SDK: dict[str, str | None] = {}  # image id -> its Zephyr SDK version
+
+SDK_LABEL = "org.zephyrproject.sdk.version"
+_SDK_DIR = re.compile(r"zephyr-sdk-(\d+\.\d+\.\d+[^/]*)/?$")
+
+
+def sdk_from_config(cfg: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The Zephyr SDK an image's config declares, ``(version, where)``: the label
+    ``org.zephyrproject.sdk.version`` (embeddedcontainers), else ``ZSDK_VERSION`` in its
+    environment (Zephyr's own CI images), else the version in ``ZEPHYR_SDK_INSTALL_DIR``'s
+    directory name (``/opt/toolchains/zephyr-sdk-1.0.1``)."""
+    labels = cfg.get("Labels") or {}
+    env = dict(e.partition("=")[::2] for e in cfg.get("Env") or [])
+    if labels.get(SDK_LABEL):
+        return labels[SDK_LABEL].strip(), f"label {SDK_LABEL}"
+    if env.get("ZSDK_VERSION"):
+        return env["ZSDK_VERSION"].strip(), "ZSDK_VERSION"
+    m = _SDK_DIR.search(env.get("ZEPHYR_SDK_INSTALL_DIR", ""))
+    if m:
+        return m.group(1), "ZEPHYR_SDK_INSTALL_DIR"
+    return None
+
+
+def _json_dict(text: str) -> dict[str, Any] | None:
+    import json
+
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return None
+    return doc if isinstance(doc, dict) else None
 
 
 def owner_labels() -> dict[str, str]:
