@@ -371,6 +371,7 @@ Body: `AgentRegistration`
 | `key` | string | yes |  |  |
 | `leases` | object |  | `{}` |  |
 | `name` | string | yes |  |  |
+| `profile` | object |  | `{}` |  |
 | `protocol` | integer |  | `1` |  |
 | `stations` | list of object |  | `[]` |  |
 | `url` | string | yes |  |  |

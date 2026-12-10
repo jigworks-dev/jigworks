@@ -578,3 +578,30 @@ def test_console_response_time_through_an_agent_is_the_boards(local_lab, tmp_pat
                 assert 0 <= board < 0.2, board  # without the 0.25 s playout (wall has it)
         finally:
             h.close()
+
+
+def test_agents_send_their_host_profile(home, local_lab, tmp_path, monkeypatch):
+    """Decision 0009, step 3: the coordinator keeps each agent's host profile (for status and
+    for check) and writes it down only when it changes."""
+    from jigworks import placement
+    from jigworks.remote.registry import read_profiles
+
+    pi = {"os": "linux", "arch": "aarch64", "emulates": [], "access": ["usb"], "tools": {}}
+    monkeypatch.setattr(placement, "probe_profile", lambda tools=(): dict(pi))
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        assert lb.agent.info()["profile"]["arch"] == "aarch64"
+        d = Daemon(home, no_idle_canary(), None, poll=False)
+        try:
+            from fastapi.testclient import TestClient
+
+            from jigworks.api.app import create_app
+
+            api = TestClient(create_app(d, tcp=False))  # through the API, as an agent does
+            body = {**_registration(lb, local_lab), "profile": lb.agent.profile()}
+            assert api.post("/agents/register", json=body).status_code == 200
+            assert d.agents["bench1"].to_json()["profile"]["arch"] == "aarch64"
+            assert read_profiles(home.root / "agents") == {"bench1": pi}
+            d.register_agent(_registration(lb, local_lab))  # an older agent: kept as it was
+            assert d.agents["bench1"].profile == pi
+        finally:
+            d.stop()

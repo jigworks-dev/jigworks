@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import shutil
+from typing import Any
 
 from jigworks.placement import Requirement
 from jigworks.station.drivers._flashcommon import ToolFlash
@@ -160,15 +161,20 @@ class WestFlash(ToolFlash):
             )
         return None
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict[str, Any]) -> list[Requirement]:
         """What flashing with this runner needs on the station's host (decision 0009)."""
-        reqs = [Requirement("access", "probe", f"west flash (runner {self.runner})")]
-        if self.runner not in DIRECT_RUNNERS:
-            reqs.append(Requirement("tool", "west", f"runner {self.runner}"))
-        tool = RUNNER_TOOLS.get(self.runner)
+        runner = settings.get("runner") or "nrfutil"
+        reqs = [Requirement("access", "probe", f"west flash (runner {runner})")]
+        if runner not in DIRECT_RUNNERS:
+            reqs.append(Requirement("tool", "west", f"runner {runner}"))
+        tool = RUNNER_TOOLS.get(runner)
         if tool:
-            reqs.append(Requirement("tool", tool, f"runner {self.runner}"))
+            reqs.append(Requirement("tool", tool, f"runner {runner}"))
         return reqs
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires({"runner": self.runner})
 
     def self_check(self) -> list[tuple[bool, str]]:
         found = which("west") is not None

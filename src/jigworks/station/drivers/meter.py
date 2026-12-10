@@ -296,8 +296,12 @@ class Ppk2Meter(_Meter):
                 pass
             self._api = None
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict | None = None) -> list[Requirement]:
         return [Requirement("access", "usb", "the PPK2")]
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires()
 
     def self_check(self) -> list[tuple[bool, str]]:
         try:
@@ -492,8 +496,12 @@ class Ina219Meter(_Meter):
                 self._smbus.close()
             self._smbus = None
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict | None = None) -> list[Requirement]:
         return [Requirement("access", "i2c", "the INA219")]
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires()
 
     def self_check(self) -> list[tuple[bool, str]]:
         try:

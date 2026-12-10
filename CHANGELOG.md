@@ -21,6 +21,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (an existing index gains the column when opened). A test's report page keeps emulated runs
   out of its pass rate, retries, durations, duration chart and flakiness note, and summarizes
   them on their own; `jigworks repro` says when one side ran emulated and the other didn't.
+* Agents describe their hosts (step 3): each registration carries a profile (OS, architecture,
+  device access, tools found where the drivers would look, with versions), probed again every
+  10 minutes. `jigworks status` shows it under the agent; the coordinator keeps it in
+  `<home>/agents/<agent>.profile.json`. `jigworks check` places lab jobs on the stations they
+  could get, against their host's profile (or this machine, for its own stations), names them,
+  and warns when none has what the drivers need. Drivers declare their requirements from
+  configuration alone, without opening anything.
 
 ## 0.9.0 (Phase 2b, M4b and M4d)
 

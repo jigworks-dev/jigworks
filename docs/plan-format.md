@@ -55,7 +55,15 @@ the image is here; else unknown until it's pulled).
 `linux_only` (the place isn't Linux), `placement` (another requirement isn't met, e.g.
 BabbleSim in an arm64 image) and `emulated` (an amd64 image on an arm64 engine: it runs, slower,
 and its timing less steady). A run refuses a simulated test that can't run where it would, with
-the same reasons, before building anything. A lab test runs on its station's host.
+the same reasons, before building anything.
+
+A lab test runs on its station's host, so it's placed on the stations it could get: what their
+drivers need (a probe, serial access, `nrfutil`, `uhubctl`...) against that host. A station an
+agent serves is checked against the profile the agent sent when it registered (OS,
+architecture, device access such as membership of `dialout`, and which tools it has, with
+versions); a station this machine serves, against this machine. `check` prints the stations a
+job can run on and their host, and warns (`placement`) when none can, with what's missing. An
+agent that hasn't sent a profile yet (an older version) isn't held against the job.
 
 `toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
 `sdk_version`, or the run fails. `esp-idf@v6.1` (a release) or `esp-idf@v6.1.1` (a patch) must

@@ -37,6 +37,17 @@ jigworks agent -i lab/ --coordinator http://ci-host:8780 --advertise http://benc
 ```
 
 `jigworks status` and `jigworks lab list` on the coordinator then show the agent and its stations.
+`status` also shows the agent's host profile, sent with each registration and probed again every
+10 minutes, so a tool installed or a user added to `dialout` shows up without a restart:
+
+```
+  agent   pi        ok   http://rpi4.local:8790  seen 2s ago  4 stations
+          linux/arm64; reaches gpio, i2c, probe, serial, usb; has nrfutil 9.0.0, JLinkExe, pyocd 0.46.1, esptool, uhubctl 2.6.0; no west, nrfjprog, openocd
+```
+
+The coordinator keeps the last profile in `<home>/agents/<agent>.profile.json`; `jigworks check`
+uses it to say which stations a lab job can run on ([decision
+0009](decisions/0009-tool-placement.md)).
 `jigworks lab lease`, `lab requalify`, `run` and `repro` on the coordinator use remote stations too.
 
 The agent keeps its key in `<home>/agent/key` (0600) across restarts; the coordinator keeps each

@@ -17,6 +17,7 @@ steady); the others can't.
 from __future__ import annotations
 
 import functools
+import importlib.util
 import os
 import platform
 import shutil
@@ -97,8 +98,9 @@ class Place:
     arch: str | None  # None: unknown (an image not pulled yet)
     native_arch: str | None = None  # the machine's own, when the place emulates (a container)
     emulates: frozenset[str] = frozenset()  # architectures it runs under emulation
-    access: frozenset[str] = frozenset()
-    tools: Callable[[str], bool] | None = None  # None: not probed (a container's image)
+    access: frozenset[str] | None = frozenset()  # None: not known (an agent with no profile)
+    # True/False: has it or not; None (or no callable): not probed (a container's image)
+    tools: Callable[[str], bool | None] | None = None
     engine: str | None = None  # a container's: docker or podman
 
     def describe(self) -> str:
@@ -175,12 +177,15 @@ def fit(reqs: list[Requirement], place: Place) -> Fit:
             else:
                 out.unmet.append(r)
         elif r.axis == "access":
-            if r.value not in place.access:
+            if place.access is None:
+                out.unknown.append(r)
+            elif r.value not in place.access:
                 out.unmet.append(r)
         elif r.axis == "tool":
-            if place.tools is None:
+            has = place.tools(r.value) if place.tools is not None else None
+            if has is None:
                 out.unknown.append(r)
-            elif not place.tools(r.value):
+            elif not has:
                 out.unmet.append(r)
     return out
 
@@ -225,8 +230,140 @@ def host_place() -> Place:
         arch,
         emulates=_host_emulates(os_, arch),
         access=frozenset(access),
-        tools=lambda name: shutil.which(name) is not None,
+        tools=lambda name: _find_tool(name) is not None,
     )
+
+
+# ------------------------------------------------------------------------ agents' profiles
+
+# tools a bench host may need (drivers' flashers, power): probed on every agent, with the ones
+# its stations' drivers declare
+BENCH_TOOLS = ("west", "nrfutil", "nrfjprog", "JLinkExe", "pyocd", "openocd", "esptool", "uhubctl")
+_NO_VERSION_FLAG = {"JLinkExe"}  # interactive without a script: don't run it
+
+
+def probe_profile(tools: tuple[str, ...] | list[str] = ()) -> dict[str, Any]:
+    """This machine's profile, as an agent sends it when it registers (decision 0009): OS,
+    architecture, emulators, what it reaches (device nodes; whether a given board's is there is
+    checked at lease time) and tools with their versions."""
+    host = host_place()
+    found: dict[str, str | None] = {}
+    for name in dict.fromkeys([*BENCH_TOOLS, *tools]):
+        argv = _find_tool(name)
+        if argv is None:
+            found[name] = None
+            continue
+        version = "" if name in _NO_VERSION_FLAG else (_quiet([*argv, "--version"]) or "")
+        found[name] = (version.splitlines() or [""])[0][:80]
+    return {
+        "os": host.os,
+        "arch": host.arch,
+        "emulates": sorted(host.emulates),
+        "access": sorted(_device_access(host.os or "")),
+        "tools": found,
+    }
+
+
+def _find_tool(name: str) -> list[str] | None:
+    """Where the drivers would find ``name``: PATH, the venv's bin, sbin for uhubctl, and
+    esptool as a module of this Python."""
+    from jigworks.station.drivers.uhubctl import uhubctl_path
+    from jigworks.util.tools import which
+
+    if name == "uhubctl":
+        path = uhubctl_path()
+        return [path] if path else None
+    if name == "esptool":
+        from jigworks.station.drivers.esptool import esptool_argv
+
+        argv = esptool_argv()
+        if len(argv) > 1 and importlib.util.find_spec("esptool") is None:
+            return None  # the module fallback, and no module
+        return argv
+    path = which(name)
+    return [path] if path else None
+
+
+def _device_access(os_: str) -> set[str]:
+    """What this host can reach, not what's plugged in now (that's checked at lease time)."""
+    import glob
+
+    if os_ == "linux":
+        out = {"usb", "probe"}  # libusb, given udev rules: not checkable without a device
+        if _can_open_ttys():
+            out.add("serial")
+        if glob.glob("/dev/gpiochip*"):
+            out.add("gpio")
+        if glob.glob("/dev/i2c-*"):
+            out.add("i2c")
+        return out
+    if os_ == "darwin":
+        return {"usb", "probe", "serial"}
+    return set()
+
+
+def _can_open_ttys() -> bool:
+    """Root, or a member of the group that owns serial devices (dialout, uucp)."""
+    import grp
+
+    if os.geteuid() == 0:
+        return True
+    groups = {grp.getgrgid(g).gr_name for g in os.getgroups()}
+    return bool(groups & {"dialout", "uucp", "tty"})
+
+
+def place_from_profile(name: str, profile: dict[str, Any]) -> Place:
+    """An agent's host, as its profile describes it."""
+    tools = profile.get("tools") or {}
+    return Place(
+        name,
+        "host",
+        profile.get("os"),
+        profile.get("arch"),
+        emulates=frozenset(profile.get("emulates") or ()),
+        access=frozenset(profile.get("access") or ()),
+        tools=lambda t: None if t not in tools else tools[t] is not None,
+    )
+
+
+def describe_profile(profile: dict[str, Any]) -> str:
+    """One line for ``jigworks status``."""
+    tools = profile.get("tools") or {}
+    have = [f"{t} {_short_version(v)}".strip() for t, v in tools.items() if v is not None]
+    missing = [t for t, v in tools.items() if v is None]
+    out = f"{profile.get('os')}/{profile.get('arch')}"
+    if profile.get("access"):
+        out += f"; reaches {', '.join(profile['access'])}"
+    if have:
+        out += f"; has {', '.join(have)}"
+    if missing:
+        out += f"; no {', '.join(missing)}"
+    return out
+
+
+def _short_version(v: str) -> str:
+    import re
+
+    m = re.search(r"\d+(\.\d+)+", v or "")
+    return m.group(0) if m else ""
+
+
+def station_fit(station: Any, profiles: dict[str, dict[str, Any]]) -> Fit:
+    """A lab station's host against its drivers' requirements: an agent's host by the profile
+    it sent, this machine's (probed) for a station it serves itself."""
+    from jigworks.station.drivers import station_requirements
+
+    agent = station.agent.name if station.agent is not None else None
+    if agent is None:
+        place = host_place()
+        place.name = "this host"
+        place.access = frozenset(_device_access(place.os or ""))
+    elif agent in profiles:
+        place = place_from_profile(f"agent {agent}", profiles[agent])
+    else:
+        place = Place(f"agent {agent}", "host", None, None, access=None)  # no profile yet
+    place.name = f"{station.qualified_id} ({place.name})"
+    return fit(station_requirements(station), place)
 
 
 def container_place(runtime: Any, which: Callable[[str], str | None] | None = None) -> Place:
@@ -363,3 +500,44 @@ def record_of(place: Place | None) -> dict[str, Any]:
 def job_fit(job: Any, plan: Any = None) -> Fit | None:
     place = place_of(job)
     return None if place is None else fit(job_requirements(job, plan), place)
+
+
+def lab_fits(job: Any, plan: Any, inventory: Any, profiles: dict[str, dict[str, Any]]) -> list[Fit]:
+    """A lab job's candidate stations (every role's), each against its host."""
+    from jigworks.sched.matcher import role_candidates
+
+    test = next((t for t in plan.tests if t.id == job.test_id), None)
+    roles = [n.role for n in plan.topology_for(test)[1].nodes] if test is not None else ["dut"]
+    seen: dict[str, Fit] = {}
+    for cands in role_candidates(inventory, job.requires, job.target, roles).values():
+        for c in cands:
+            sid = c.station.qualified_id
+            if sid not in seen:
+                seen[sid] = station_fit(c.station, profiles)
+    return list(seen.values())
+
+
+def explain_lab(fits: list[Fit]) -> str:
+    """Where a lab job can run, in one line."""
+    if not fits:
+        return "no station matches"
+    ok = [f for f in fits if f.ok]
+    if ok:
+        unknown = [f for f in ok if f.place.os is None]
+        by_host: dict[str, list[str]] = {}
+        for f in ok:
+            sid, _, host = f.place.name.partition(" (")
+            by_host.setdefault(host.rstrip(")"), []).append(sid)
+        out = "runs on " + "; ".join(
+            f"{', '.join(sids)} ({host})" if host else ", ".join(sids)
+            for host, sids in by_host.items()
+        )
+        if unknown:
+            out += f" ({len(unknown)} on agents that haven't sent a profile yet)"
+        return out
+    by_reason: dict[str, list[str]] = {}
+    for f in fits:
+        by_reason.setdefault(f.reasons(), []).append(f.place.name)
+    return "can't run on any station: " + "; ".join(
+        f"{', '.join(names)}: {why}" for why, names in by_reason.items()
+    )

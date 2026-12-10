@@ -361,6 +361,12 @@ class Daemon:
                 )
             assert a is not None
             a.busy = list(body.get("busy") or [])
+            profile = body.get("profile") or {}
+            if profile and profile != a.profile:
+                from jigworks.remote.registry import write_profile
+
+                write_profile(self.agents_dir, name, profile)
+                a.profile = profile
             a.key = body["key"]
             a.version = body.get("version", "")
             a.last_seen = now

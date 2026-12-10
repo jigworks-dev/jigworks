@@ -48,11 +48,15 @@ class PyocdFlash(ToolFlash):
     def device_id(self) -> str | None:
         return f"probe:{self.serial}" if self.serial else None
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict | None = None) -> list[Requirement]:
         return [
             Requirement("access", "probe", "pyocd"),
             Requirement("tool", "pyocd", "pyocd", hint="pip install pyocd"),
         ]
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires()
 
     def self_check(self) -> list[tuple[bool, str]]:
         ok = shutil.which("pyocd") is not None

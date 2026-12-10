@@ -73,6 +73,9 @@ class Lease:
             self._idle.wait_for(lambda: self._inflight == 0, timeout)
 
 
+PROFILE_S = 600.0  # how often an agent probes its host again
+
+
 class AgentError(Exception):
     def __init__(self, status: int, message: str, error: dict[str, Any] | None = None):
         super().__init__(message)
@@ -104,6 +107,8 @@ class Agent:
         self.artifacts = home / "artifacts"
         self.artifacts.mkdir(parents=True, exist_ok=True)
         self.started_at = time.time()
+        self._profile: dict[str, Any] | None = None
+        self._profiled_at = 0.0
 
     # ------------------------------------------------------------------ auth
     def check_key(self, presented: str | None) -> None:
@@ -133,7 +138,29 @@ class Agent:
             "stations": [station_json(s) for s in self.inventory.stations],
             "leases": {lid: lz.station.qualified_id for lid, lz in self.leases.items()},
             "busy": self.busy(),
+            "profile": self.profile(),
         }
+
+    def profile(self) -> dict[str, Any]:
+        """What this host has (decision 0009): probed at start and every PROFILE_S, so a tool
+        installed or a probe plugged in shows up without a restart."""
+        if self._profile is None or time.monotonic() - self._profiled_at > PROFILE_S:
+            from jigworks import placement
+            from jigworks.station.drivers import station_requirements
+
+            tools = [
+                r.value
+                for st in self.inventory.stations
+                for r in station_requirements(st)
+                if r.axis == "tool"
+            ]
+            try:
+                self._profile = placement.probe_profile(tools)
+            except Exception as e:  # a probe must never stop registration
+                log.warning("can't probe this host's profile: %s", e)
+                self._profile = self._profile or {}
+            self._profiled_at = time.monotonic()
+        return self._profile
 
     def busy(self) -> list[str]:
         """Stations locked by something else on this host (its own daemon, `lab lease`)."""

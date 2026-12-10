@@ -116,11 +116,15 @@ class UhubctlPower:
     def describe(self) -> str:
         return f"hub {self.hub} port {self.port}"
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict | None = None) -> list[Requirement]:
         return [
             Requirement("access", "usb", "uhubctl"),
             Requirement("tool", "uhubctl", "uhubctl", hint="apt install uhubctl"),
         ]
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires()
 
     def self_check(self) -> list[tuple[bool, str]]:
         if uhubctl_path() is None:

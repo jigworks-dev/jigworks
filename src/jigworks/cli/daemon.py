@@ -156,6 +156,10 @@ def status(
             f"  agent   {n:<28} {ag['link']:<11} {ag['url']}  seen {ag['last_seen_s']:g}s ago"
             f"  {len(ag['stations'])} stations"
         )
+        if ag.get("profile"):
+            from jigworks.placement import describe_profile
+
+            typer.echo(f"          {describe_profile(ag['profile'])}")
     for r in data.get("recent", []):
         typer.echo(
             f"  {r['id']}  {r['project']:<16} {r['event']:<8} {(r['ref'] or ''):<12} {r['outcome']}"

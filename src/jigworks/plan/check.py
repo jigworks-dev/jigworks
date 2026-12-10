@@ -68,7 +68,12 @@ def _runtime_name(rt: ContainerRuntime | None) -> str:
 SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
 
 
-def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
+def check_plan(
+    lp: LoadedPlan,
+    inventory: Inventory | None = None,
+    *,
+    profiles: dict[str, Any] | None = None,
+) -> None:
     """Append diagnostics to ``lp.diagnostics``."""
     plan = lp.plan
     if plan is None:
@@ -102,10 +107,16 @@ def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
                 continue
             for j in graph.jobs:
                 jobs.setdefault(j.key, j)
-        _check_placement(lp, plan, list(jobs.values()))
+        _check_placement(lp, plan, list(jobs.values()), inventory, profiles or {})
 
 
-def _check_placement(lp: LoadedPlan, plan: Plan, jobs: list[Any]) -> None:
+def _check_placement(
+    lp: LoadedPlan,
+    plan: Plan,
+    jobs: list[Any],
+    inventory: Inventory | None = None,
+    profiles: dict[str, Any] | None = None,
+) -> None:
     """Where each job runs, against what its tools need (decision 0009): a warning, since the
     plan may run on another coordinator; the engine refuses a test that can't run."""
     from jigworks import placement
@@ -114,6 +125,20 @@ def _check_placement(lp: LoadedPlan, plan: Plan, jobs: list[Any]) -> None:
     for j in jobs:
         f = placement.job_fit(j, plan)
         if f is None:
+            # a lab job: no station whose host has what its drivers need
+            if inventory is not None and j.kind == "test":
+                fits = placement.lab_fits(j, plan, inventory, profiles or {})
+                if fits and not any(x.ok for x in fits):
+                    i = next(i for i, t in enumerate(plan.tests) if t.id == j.test_id)
+                    lp.diag(
+                        "warning",
+                        "placement",
+                        f"{j.test_id}:{j.variant} @ {j.target}: {placement.explain_lab(fits)}",
+                        "tests",
+                        i,
+                        "variants",
+                        j.variant,
+                    )
             continue
         if j.kind == "build":
             i = next(i for i, b in enumerate(plan.builds) if b.id == j.build_id)

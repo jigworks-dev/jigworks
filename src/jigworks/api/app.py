@@ -52,6 +52,7 @@ class AgentRegistration(BaseModel):
     stations: list[dict[str, Any]] = []
     leases: dict[str, str] = {}
     busy: list[str] = []
+    profile: dict[str, Any] = {}  # its host (decision 0009); older agents send none
 
 
 class SubmitRequest(BaseModel):

@@ -236,7 +236,13 @@ refusal goes through the same matcher (the Linux-only rule is gone). Lab jobs ru
 station's host, which agents describe in step 3. Step 2 (emulation in provenance) is in:
 records carry `environment.place`, the index an `emulated` flag, and test pages keep emulated
 runs apart; verified on the Mac with `ip-ping` in the amd64 image (both records say x86_64
-emulated on arm64 by docker).
+emulated on arm64 by docker). Step 3 (agent profiles) is in: agents send their host's profile
+with each registration, `jigworks status` shows it, and `check` places lab jobs on stations by
+their host. Verified Dec 10 on the Lenovo with the `pi` (linux/arm64) and `beelink`
+(linux/x86_64) agents: both profiles show in `status`, and `jigworks-demo-zephyr`,
+`esp-idf-demo` and `zephyr-hil-demo` check clean with each lab job naming its stations and agent.
+On the Mac, `zephyr-hil-demo`'s own inventory warns that this machine lacks `nrfutil` and
+`uhubctl`.
 
 ### M4d · Environments (3 weeks)
 

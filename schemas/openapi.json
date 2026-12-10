@@ -30,6 +30,12 @@
             "title": "Name",
             "type": "string"
           },
+          "profile": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Profile",
+            "type": "object"
+          },
           "protocol": {
             "default": 1,
             "title": "Protocol",

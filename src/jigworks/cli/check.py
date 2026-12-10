@@ -16,7 +16,12 @@ from jigworks.plan.compile import CompileError, JobGraph, compile_plan
 from jigworks.plan.loader import load_plan
 
 
-def format_graph(graph: JobGraph, plan: Any = None) -> str:
+def format_graph(
+    graph: JobGraph,
+    plan: Any = None,
+    inventory: Any = None,
+    profiles: dict[str, Any] | None = None,
+) -> str:
     """The jobs in order, each with where it runs when ``plan`` is given (decision 0009)."""
     from jigworks import placement
 
@@ -32,7 +37,13 @@ def format_graph(graph: JobGraph, plan: Any = None) -> str:
         lines.append(f"  {label}")
         if plan is not None:
             f = placement.job_fit(job, plan)
-            lines.append(f"      {f.explain() if f else 'runs on its station host'}")
+            if f is not None:
+                lines.append(f"      {f.explain()}")
+            elif inventory is not None:
+                fits = placement.lab_fits(job, plan, inventory, profiles or {})
+                lines.append(f"      {placement.explain_lab(fits)}")
+            else:
+                lines.append("      runs on its station's host (no inventory given)")
         for dep in job.depends_on:
             tag = "needs" if dep in job.needs else "after"
             lines.append(f"      {tag} {dep}")
@@ -54,7 +65,10 @@ def check(
     """Validate the plan and print the job graph per event."""
     lp = load_plan(path)
     inv = resolve_inventory(inventory, Home.resolve(home), lp.root) if lp.plan else None
-    check_plan(lp, inv)
+    from jigworks.remote.registry import read_profiles
+
+    profiles = read_profiles(Home.resolve(home).root / "agents")
+    check_plan(lp, inv, profiles=profiles)
     if lp.plan is not None and any(b.command is None for b in lp.plan.builds):
         from jigworks.build.systems import SYSTEMS
 
@@ -78,7 +92,7 @@ def check(
         for d in lp.diagnostics:
             typer.echo(str(d), err=True)
         for g in graphs:
-            typer.echo(format_graph(g, lp.plan))
+            typer.echo(format_graph(g, lp.plan, inv, profiles))
         if lp.ok:
             n_warn = sum(d.severity == "warning" for d in lp.diagnostics)
             typer.echo(f"plan ok ({n_warn} warning{'s' if n_warn != 1 else ''})")

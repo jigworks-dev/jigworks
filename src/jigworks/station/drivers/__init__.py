@@ -121,3 +121,39 @@ def make_console(
 
         return FakeConsole(log_path=log_path, actions=actions, **s)
     raise DriverError(f"unknown console driver {cfg.driver!r}", code="unknown_driver")
+
+
+# driver name -> (module, class) of the drivers that declare requirements (decision 0009)
+_REQUIRES = {
+    ("flash", "west"): ("west", "WestFlash"),
+    ("flash", "esptool"): ("esptool", "EsptoolFlash"),
+    ("flash", "pyocd"): ("pyocd", "PyocdFlash"),
+    ("console", "serial"): ("serial", "SerialConsole"),
+    ("power", "uhubctl"): ("uhubctl", "UhubctlPower"),
+    ("gpio", "gpiod"): ("gpio", "GpiodGpio"),
+    ("meter", "ppk2"): ("meter", "Ppk2Meter"),
+    ("meter", "ina219"): ("meter", "Ina219Meter"),
+}
+
+
+def station_requirements(station: Station) -> list[Any]:
+    """What the station's drivers need from its host, from its configuration alone: nothing is
+    opened (decision 0009)."""
+    import importlib
+
+    def of(kind: str, driver: str | None, settings: dict[str, Any]) -> list[Any]:
+        where = _REQUIRES.get((kind, driver or ""))
+        if where is None:
+            return []
+        cls = getattr(importlib.import_module(f"jigworks.station.drivers.{where[0]}"), where[1])
+        return cls.requires(settings)
+
+    out: list[Any] = []
+    for d in station.devices:
+        for kind in ("flash", "console", "power", "gpio"):
+            cfg = getattr(d, kind)
+            if cfg is not None:
+                out += of(kind, cfg.driver, dict(cfg.settings))
+    for inst in station.instruments:
+        out += of("meter", inst.driver, dict(inst.model_extra or {}))
+    return list(dict.fromkeys(out))  # Requirement is frozen: duplicates go

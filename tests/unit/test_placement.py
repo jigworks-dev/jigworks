@@ -237,3 +237,77 @@ def test_records_carry_their_place(tmp_path, home, fake_lab):
     places = {r.kind: r.environment.get("place") for r in records(home, record.run_id)}
     assert places["build"]["kind"] == "host" and "emulated" not in places["build"]
     assert places["build"]["arch"] == placement.host_place().arch
+
+
+# ------------------------------------------------------------------------------- step 3
+
+
+def _station(agent: str | None = None):
+    from jigworks.station.inventory import InventoryFile
+
+    doc: dict = {
+        "schema_version": "1",
+        "lab": "bench",
+        "stations": [
+            {
+                "id": "nrf-a",
+                "devices": [
+                    {
+                        "role": "dut",
+                        "target": "nrf52840dk/nrf52840",
+                        "flash": {"driver": "west", "runner": "jlink"},
+                        "console": {"driver": "serial", "port": "/dev/ttyACM0"},
+                        "power": {"driver": "uhubctl", "hub": "1-1", "port": 2},
+                    }
+                ],
+            }
+        ],
+    }
+    if agent is not None:
+        doc["agent"] = {"name": agent, "url": "http://x", "key": "k"}
+    parsed = InventoryFile.model_validate(doc)
+    st = parsed.stations[0]
+    st.lab, st._agent = parsed.lab, parsed.agent
+    return st
+
+
+def test_station_requirements_come_from_its_configuration():
+    from jigworks.station.drivers import station_requirements
+
+    got = {(r.axis, r.value) for r in station_requirements(_station())}
+    assert got == {
+        ("access", "probe"), ("tool", "JLinkExe"),  # jlink flashes directly: no west
+        ("access", "serial"), ("access", "usb"), ("tool", "uhubctl"),
+    }  # fmt: skip
+
+
+def test_a_station_against_its_agents_profile():
+    pi = {
+        "os": "linux",
+        "arch": "aarch64",
+        "access": ["usb", "probe"],  # not in dialout
+        "tools": {"west": "v1.5.0", "JLinkExe": "", "uhubctl": None},
+    }
+    st = _station("pi")
+    f = placement.station_fit(st, {"pi": pi})
+    assert sorted(r.value for r in f.unmet) == ["serial", "uhubctl"]
+    assert placement.station_fit(st, {}).ok  # no profile yet: not refused
+    assert placement.describe_profile(pi) == (
+        "linux/aarch64; reaches usb, probe; has west 1.5.0, JLinkExe; no uhubctl"
+    )
+    msg = placement.explain_lab([f])
+    assert msg.startswith("can't run on any station: bench/nrf-a (agent pi):") and "uhubctl" in msg
+    pi["access"].append("serial")
+    pi["tools"]["uhubctl"] = "uhubctl 2.5.0"
+    assert (
+        placement.explain_lab([placement.station_fit(st, {"pi": pi})])
+        == "runs on bench/nrf-a (agent pi)"
+    )
+
+
+def test_probe_profile_is_plain_data():
+    import json
+
+    pr = placement.probe_profile(["no-such-tool-here"])
+    assert pr["os"] and pr["arch"] and pr["tools"]["no-such-tool-here"] is None
+    json.dumps(pr)

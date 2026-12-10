@@ -115,11 +115,15 @@ class EsptoolFlash(ToolFlash):
         m = re.search(r"MAC:\s*([0-9a-fA-F:]{17})", out)
         return f"efuse_mac:{m.group(1).lower()}" if m else None
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict | None = None) -> list[Requirement]:
         return [
             Requirement("access", "serial", "esptool"),
             Requirement("tool", "esptool", "esptool", hint="pip install esptool"),
         ]
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires()
 
     def self_check(self) -> list[tuple[bool, str]]:
 

@@ -132,8 +132,12 @@ class SerialConsole(Console):
         if self._thread is not None:
             self._thread.join(timeout=1)
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict | None = None) -> list[Requirement]:
         return [Requirement("access", "serial", "the serial console")]
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires()
 
     def self_check(self) -> list[tuple[bool, str]]:
         import sys

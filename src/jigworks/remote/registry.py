@@ -34,6 +34,7 @@ class AgentState:
     registered_at: float = field(default_factory=time.time)
     last_seen: float = field(default_factory=time.monotonic)
     lost: bool = False
+    profile: dict[str, Any] = field(default_factory=dict)  # its host (decision 0009)
 
     def link(self, now: float | None = None) -> str:
         age = (now or time.monotonic()) - self.last_seen
@@ -48,6 +49,7 @@ class AgentState:
             "busy": self.busy,
             "link": self.link(),
             "last_seen_s": round(time.monotonic() - self.last_seen, 1),
+            "profile": self.profile,
         }
 
 
@@ -89,3 +91,25 @@ def write_agent_inventory(directory: Path, body: dict[str, Any]) -> tuple[list[P
         if stale not in files:
             stale.unlink()
     return files, ids
+
+
+def write_profile(directory: Path, name: str, profile: dict[str, Any]) -> None:
+    """Keep an agent's host profile next to its stations, for ``jigworks check``."""
+    if not NAME.match(name):
+        raise ValueError(f"bad agent name {name!r}")
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{name}.profile.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(profile, indent=1, sort_keys=True))
+    tmp.replace(path)
+
+
+def read_profiles(directory: Path) -> dict[str, dict[str, Any]]:
+    """Every registered agent's last profile, by agent name."""
+    out = {}
+    for f in sorted(directory.glob("*.profile.json")) if directory.is_dir() else []:
+        try:
+            out[f.name.removesuffix(".profile.json")] = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+    return out

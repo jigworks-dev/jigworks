@@ -327,8 +327,12 @@ class GpiodGpio(_Gpio):
                 self._req.release()  # outputs go back to the kernel's default
             self._req = None
 
-    def requirements(self) -> list[Requirement]:
+    @staticmethod
+    def requires(settings: dict | None = None) -> list[Requirement]:
         return [Requirement("access", "gpio", "gpiod")]
+
+    def requirements(self) -> list[Requirement]:
+        return self.requires()
 
     def self_check(self) -> list[tuple[bool, str]]:
         if not Path(self.chip).exists():
