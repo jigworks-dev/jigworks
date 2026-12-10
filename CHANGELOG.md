@@ -2,7 +2,7 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased
+## 0.10.0 (Phase 2b, M4c)
 
 ### Tool placement ([decision 0009](https://jigworks-dev.github.io/jigworks/decisions/0009-tool-placement/), M4c)
 
