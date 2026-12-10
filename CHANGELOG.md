@@ -50,7 +50,7 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
   the host needed); derived images get a home any uid can read, with the image's root CMake
   registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.
-* Environments, M4d step 1 ([decision 0010](docs/decisions/0010-environments.md)): a plan
+* Environments, M4d step 1 ([decision 0010](https://jigworks-dev.github.io/jigworks/decisions/0010-environments/)): a plan
   can name its framework, `zephyr: v4.5.0`, `zephyr: { version: ..., projects: [...] }`,
   `zephyr: { manifest: west.yml }` (`defaults.manifest`, previously ignored, now means this)
   or `esp-idf: v6.1`, at `defaults` or per build. Each run resolves its builds' environments

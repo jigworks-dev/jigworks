@@ -596,7 +596,10 @@ def resolve(
                     ).append(b.id)
                     continue
             if kind == "esp-idf" and chosen.source == "built" and maker is not None:
-                maker.esp_idf(want or chosen.lock.get("version") or "", set(b.targets))
+                maker.esp_idf(
+                    want if isinstance(want, str) else str(chosen.lock.get("version") or ""),
+                    set(b.targets),
+                )
             sdk_dir: Path | None = None
             if (
                 kind == "zephyr"

@@ -181,8 +181,9 @@ def plan_with(builds: list[dict], defaults: dict | None = None) -> Plan:
     )
 
 
-def test_resolve_per_build(workspace, tmp_path):
+def test_resolve_per_build(workspace, tmp_path, monkeypatch):
     ws, rev = workspace
+    monkeypatch.setattr(envs, "zephyr_sdks", lambda dirs: [("1.0.1", tmp_path / "sdk")])
     git(ws / "zephyr", "tag", "v4.5.0")
     plan = plan_with(
         [

@@ -288,7 +288,9 @@ class Engine:
         provenance = prov.collect(lp.root, plan.defaults.toolchain, plan.defaults.manifest)
         # The host's toolchain matters to the builds that run on the host; a container
         # build's is the image's (its digest is in the record).
-        host_builds = {j.build_id for j in graph.jobs if j.kind == "build" and j.runtime is None}
+        host_builds = {
+            j.build_id for j in graph.jobs if j.kind == "build" and j.runtime is None and j.build_id
+        }
         resolution = self._resolve_environments(lp, plan, graph, provenance, host_builds, req)
         # a host build of a named Zephyr got the SDK that Zephyr asks for, checked against the
         # pin already; the others use whatever SDK is found, as before environments
