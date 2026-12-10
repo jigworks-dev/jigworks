@@ -33,6 +33,7 @@ def host_reaches_both(t):
 def node_to_node(t):
     console = t.node("client").console
     server = t.network.address("server")
+    resolve(console, server)
     console.send(f"net ping -c {COUNT} -i 200 {server}\n")
     rtts = []
     for _ in range(COUNT):
@@ -45,6 +46,18 @@ def node_to_node(t):
     if rtts:
         t.measure("rtt_avg", sum(rtts) / len(rtts) / 1000)
     assert rtts, "no ping replies between the nodes"
+
+
+def resolve(console, server, tries=10):
+    """Ping once until the server answers, so the client has the server's MAC before the
+    measured pings: on a lossy link the ARP exchange itself is lost a third of the time, and a
+    measurement whose 20 pings all wait on a failed ARP says nothing about the link."""
+    for _ in range(tries):
+        console.send(f"net ping -c 1 {server}\n")
+        m = console.expect(rf"bytes from {re.escape(server)}|Ping timeout", timeout="5s")
+        if m.group(0) != "Ping timeout":
+            return
+    raise AssertionError(f"the client never reached {server} ({tries} single pings)")
 
 
 @phase(kind="teardown")
