@@ -241,7 +241,10 @@ Progress: step 1 (keys and locks) is in: plans name `zephyr:` / `esp-idf:`, runs
 environment's key and lock and check the plan against the machine's workspace, `jigworks env
 show | list | diff`, and `repro` reports environment changes. Step 2 (several environments
 chosen by key) is in: `env adopt`, the build's workspace, `ZEPHYR_BASE`, BabbleSim, `IDF_PATH`
-and SDK follow the chosen environment.
+and SDK follow the chosen environment. Verified on the Lenovo (Dec 10): one run of
+`ble-link`'s HR link on Zephyr 4.2 (an adopted workspace, SDK 0.17.4, its own BabbleSim) next
+to the whole example on 4.5 (SDK 1.0.1), all passing; the records carry both keys and `env
+diff` lists the changes. Step 3 (Jigworks building the 4.2 workspace itself) is what's left.
 
 **Done when:** on the Lenovo, one run builds and tests `ble-link` on Zephyr 4.2 / SDK 0.17 and
 on 4.5 / SDK 1.0.1 side by side, each from an instance Jigworks built; both records carry their

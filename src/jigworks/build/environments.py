@@ -314,6 +314,10 @@ def adopt(envs_dir: Path, path: Path) -> Ambient:
         raise ValueError(f"{path} is neither a west workspace (.west/) nor an ESP-IDF checkout")
     inst = instance(kind, path)
     if inst is None:
+        import shutil
+
+        if kind == "zephyr" and shutil.which(tool("west")) is None:
+            raise ValueError("west isn't on PATH: it reads the workspace (west manifest --freeze)")
         raise ValueError(f"couldn't read the {kind} environment at {path} (west manifest --freeze)")
     entries = [e for e in adopted(envs_dir) if Path(e["path"]) != path]
     _save_adopted(envs_dir, [*entries, {"kind": kind, "path": str(path)}])
