@@ -121,8 +121,12 @@ def _check_placement(lp: LoadedPlan, plan: Plan, jobs: list[Any]) -> None:
         else:
             i = next(i for i, t in enumerate(plan.tests) if t.id == j.test_id)
             subject, loc = f"{j.test_id}:{j.variant}", ("tests", i, "variants", j.variant)
-        if j.kind == "build" and any(r.axis == "os" for r in f.unmet):
-            continue  # the test that runs it says so (a build alone was never refused for it)
+        if j.kind == "build":
+            # its OS: the test that runs it says so; a missing tool: the build reports it (and
+            # check's preflight). What's left is what only placement knows: the architecture.
+            if any(r.axis == "os" for r in f.unmet):
+                continue
+            f.unmet = [r for r in f.unmet if r.axis != "tool"]
         if f.unmet:
             code = "linux_only" if any(r.axis == "os" for r in f.unmet) else "placement"
             lp.diag("warning", code, f"{subject}: {f.explain()}", *loc)

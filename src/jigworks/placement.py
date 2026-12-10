@@ -228,7 +228,7 @@ def host_place() -> Place:
     )
 
 
-def container_place(runtime: Any, which: Callable[[str], str | None] = shutil.which) -> Place:
+def container_place(runtime: Any, which: Callable[[str], str | None] | None = None) -> Place:
     """A container runtime: Linux (decision 0008), the image's architecture if the image is
     here (else unknown until it's pulled), on its engine's. The attempt grants the container
     ``NET_ADMIN`` and ``/dev/net/tun`` when its test has a network. Its tools are the image's:
@@ -238,6 +238,7 @@ def container_place(runtime: Any, which: Callable[[str], str | None] = shutil.wh
         ref = f"{ref}@{runtime.digest}"
     short, _, digest = ref.partition("@")
     name = f"runtime {short}" + (f"@{digest[:19]}" if digest else "")
+    which = which or shutil.which
     engine_arch, image_arch = _engine_arch(runtime.engine, which), None
     cli = next((p for n in _engines(runtime.engine) if (p := which(n))), None)
     if cli is not None:
