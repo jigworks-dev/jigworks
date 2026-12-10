@@ -264,6 +264,13 @@ class ContainerEngine:
             )
             if res.returncode != 0 or not (out / "bin" / "bs_2G4_phy_v1").exists():
                 (out_root / f"{key}.log").write_text(res.stdout + res.stderr)
+                if "'-m32'" in res.stdout + res.stderr:
+                    raise RuntimeUnavailable(
+                        f"BabbleSim doesn't build in {self.image}: it builds only on x86-64 (each "
+                        "library is also built 32-bit, -m32, and its crypto library is OpenSSL "
+                        "for i386). Use an amd64 image; on Apple silicon, Docker Desktop runs "
+                        f"one under emulation (the whole log: {out_root / f'{key}.log'})"
+                    )
                 raise RuntimeUnavailable(
                     f"could not build BabbleSim from {components} in {self.image}: "
                     f"{_make_error(res.stdout + res.stderr)} "

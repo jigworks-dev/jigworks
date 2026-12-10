@@ -174,3 +174,15 @@ def test_babblesim_is_rebuilt_for_new_sources_and_a_failure_says_why(tmp_path):
     makefile.write_text("everything:\n\t@echo 'gcc: error: no 32-bit libc' >&2; false\n")
     with pytest.raises(RuntimeUnavailable, match=r"could not build BabbleSim.*no 32-bit libc"):
         engine().babblesim(components, tmp_path / "bsim")
+
+
+def test_babblesim_on_arm64_says_it_needs_x86_64(tmp_path):
+    exe = install(tmp_path / "bin")
+    components = tmp_path / "ws" / "tools" / "bsim" / "components"
+    (components / "common").mkdir(parents=True)
+    (components / "common" / "Makefile").write_text(
+        "everything:\n\t@echo \"gcc: error: unrecognized command-line option '-m32'\" >&2\n"
+    )
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+    with pytest.raises(RuntimeUnavailable, match=r"only on x86-64.*amd64 image"):
+        eng.babblesim(components, tmp_path / "bsim")
