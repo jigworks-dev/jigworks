@@ -142,15 +142,16 @@ def environment_differences(a: Provenance, b: Provenance) -> list[str]:
     from jigworks.build.environments import diff
 
     out: list[str] = []
-    for kind in sorted(set(a.environments) | set(b.environments)):
-        ea, eb = a.environments.get(kind), b.environments.get(kind)
-        if ea is None or eb is None:
-            out.append(
-                f"{kind} environment: {ea.key if ea else 'none'} -> {eb.key if eb else 'none'}"
-            )
-        elif ea.key != eb.key:
-            out.append(f"{kind} environment: {ea.key} -> {eb.key}")
-            out += [f"  {line}" for line in diff(ea, eb)]
+    kinds = sorted({e.kind for e in [*a.environments.values(), *b.environments.values()]})
+    for kind in kinds:
+        ea = [e for e in a.environments.values() if e.kind == kind]
+        eb = [e for e in b.environments.values() if e.kind == kind]
+        ka, kb = sorted(e.key for e in ea), sorted(e.key for e in eb)
+        if ka == kb:
+            continue
+        out.append(f"{kind} environment: {', '.join(ka) or 'none'} -> {', '.join(kb) or 'none'}")
+        if len(ea) == 1 and len(eb) == 1:
+            out += [f"  {line}" for line in diff(ea[0], eb[0])]
     if not (a.environments and b.environments) and a.west_lock != b.west_lock:
         out.append("west.lock: changed")
     return out

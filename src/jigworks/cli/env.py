@@ -48,6 +48,8 @@ def show(
         west_freeze=west_lock(ws) if ws is not None else None,
         idf_root=idf_path(),
         ref_cache=h.envs / "tags.json",
+        envs_dir=h.envs,
+        sdk_dirs=[h.toolchains],
     )
     for env in res.environments.values():
         envs.remember(h.envs / "locks", env)
@@ -76,7 +78,10 @@ def show(
             typer.echo(f"{env.kind} {env.key}  {envs.summary(env)}")
             typer.echo(f"  {env.source} at {env.path}{wanted}")
             builds = sorted(b for b, k in res.by_build.items() if k == env.key)
-            typer.echo(f"  builds: {', '.join(builds)}")
+            sdks = sorted({res.sdks[b] for b in builds if b in res.sdks})
+            typer.echo(
+                f"  builds: {', '.join(builds)}" + (f"; SDK {', '.join(sdks)}" if sdks else "")
+            )
         for p in res.problems:
             typer.echo(f"MISMATCH {p}")
     raise typer.Exit(1 if res.problems else 0)
@@ -84,18 +89,87 @@ def show(
 
 @env_app.command("list")
 def list_(home: HomeOpt = None, json_out: JsonOpt = False) -> None:
-    """Environments this home has seen (most recently first)."""
+    """Environments on this machine (the ambient ones and those adopted), then the others this
+    home has seen in runs (most recent first)."""
+    from jigworks.build import environments as envs
+    from jigworks.build.provenance import west_lock, west_workspace
+    from jigworks.build.systems import idf_path
+
+    h = Home.resolve(home).ensure()
+    here: list[envs.Ambient] = []
+    ws = west_workspace(Path.cwd())
+    if ws is not None:
+        amb = envs.zephyr_ambient(ws, west_lock(ws))
+        here += [amb] if amb else []
+    idf = idf_path()
+    if idf is not None:
+        here.append(envs.idf_ambient(idf))
+    for e in envs.adopted(h.envs):
+        p = Path(e["path"])
+        if p.resolve() in {a.path.resolve() for a in here}:
+            continue
+        inst = envs.instance(e["kind"], p) if p.exists() else None
+        if inst is None:
+            typer.echo(f"{'-' * 16}  {e['kind']:<8} {'missing or unreadable':<44} adopted {p}")
+            continue
+        here.append(inst)
+    keys = {a.key for a in here}
+    seen = [e for e in envs.known(h.envs / "locks") if e.key not in keys]
+    if json_out:
+        emit_json(
+            "env.list",
+            {
+                "here": [a.record().model_dump(exclude={"lock"}) for a in here],
+                "seen": [e.model_dump(exclude={"lock"}) for e in seen],
+            },
+        )
+        return
+    for a in here:
+        r = a.record()
+        typer.echo(f"{r.key}  {r.kind:<8} {envs.summary(r):<44} {r.source} {r.path}")
+    if seen:
+        typer.echo("seen in runs, not here:")
+        for e in seen:
+            typer.echo(f"{e.key}  {e.kind:<8} {envs.summary(e):<44} {e.source} {e.path or ''}")
+    if not here and not seen:
+        typer.echo("no environments: set ZEPHYR_BASE or IDF_PATH, or jigworks env adopt <path>")
+
+
+@env_app.command("adopt")
+def adopt(
+    path: Annotated[Path, typer.Argument(help="A west workspace or an ESP-IDF checkout.")],
+    home: HomeOpt = None,
+) -> None:
+    """Let runs use this environment when a plan names it. Jigworks never changes or deletes
+    an adopted environment; its key is read again on each use."""
     from jigworks.build import environments as envs
 
     h = Home.resolve(home).ensure()
-    found = envs.known(h.envs / "locks")
-    if json_out:
-        emit_json("env.list", [e.model_dump(exclude={"lock"}) for e in found])
-        return
-    if not found:
-        typer.echo("no environments yet: a run or `jigworks env show` records them")
-    for e in found:
-        typer.echo(f"{e.key}  {e.kind:<8} {envs.summary(e):<44} {e.source} {e.path or ''}")
+    try:
+        inst = envs.adopt(h.envs, path)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    rec = inst.record()
+    envs.remember(h.envs / "locks", rec)
+    typer.echo(f"adopted {rec.kind} {rec.key}  {envs.summary(rec)}  {inst.path}")
+
+
+@env_app.command("forget")
+def forget(
+    what: Annotated[str, typer.Argument(help="An adopted environment's path or key.")],
+    home: HomeOpt = None,
+) -> None:
+    """Stop using an adopted environment (its files stay)."""
+    from jigworks.build import environments as envs
+
+    h = Home.resolve(home).ensure()
+    gone = envs.forget(h.envs, what)
+    if not gone:
+        typer.echo(f"no adopted environment {what!r}", err=True)
+        raise typer.Exit(2)
+    for p in gone:
+        typer.echo(f"forgot {p}")
 
 
 def _lookup(h: Home, what: str):  # type: ignore[no-untyped-def]
@@ -110,17 +184,14 @@ def _lookup(h: Home, what: str):  # type: ignore[no-untyped-def]
         prov = read_provenance(ResultsTree(h.results), ref)
         if prov is None:
             raise ValueError(f"no provenance for run {ref}")
-        if not prov.environments:
-            raise ValueError(f"run {ref} recorded no environment (a run from before 0.9?)")
-        if kind:
-            if kind not in prov.environments:
-                raise ValueError(f"run {ref} has no {kind} environment")
-            return prov.environments[kind]
-        if len(prov.environments) > 1:
-            raise ValueError(
-                f"run {ref} used {', '.join(prov.environments)}: say which, e.g. {ref}:zephyr"
-            )
-        return next(iter(prov.environments.values()))
+        found = [e for e in prov.environments.values() if not kind or e.kind == kind]
+        if not found:
+            what_ = f"a {kind} environment" if kind else "an environment"
+            raise ValueError(f"run {ref} recorded no {what_} (a run from before 0.9?)")
+        if len(found) > 1:
+            keys = ", ".join(e.key for e in found)
+            raise ValueError(f"run {ref} used {keys}: give a key instead")
+        return found[0]
     matches = envs.find(h.envs / "locks", ref)
     if not matches:
         raise ValueError(f"no environment {ref!r} (see `jigworks env list`)")

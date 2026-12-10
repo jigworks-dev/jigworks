@@ -239,7 +239,9 @@ kept side by side on each machine.
 
 Progress: step 1 (keys and locks) is in: plans name `zephyr:` / `esp-idf:`, runs record each
 environment's key and lock and check the plan against the machine's workspace, `jigworks env
-show | list | diff`, and `repro` reports environment changes.
+show | list | diff`, and `repro` reports environment changes. Step 2 (several environments
+chosen by key) is in: `env adopt`, the build's workspace, `ZEPHYR_BASE`, BabbleSim, `IDF_PATH`
+and SDK follow the chosen environment.
 
 **Done when:** on the Lenovo, one run builds and tests `ble-link` on Zephyr 4.2 / SDK 0.17 and
 on 4.5 / SDK 1.0.1 side by side, each from an instance Jigworks built; both records carry their

@@ -271,7 +271,7 @@ become **diagnoses** (`flash_failed`, `device_gone`, `console_silent`, ...) that
 | `jigworks lab drain \| undrain <station>` | Take a station out of scheduling (after its current job), or return it |
 | `jigworks lab lease <station\|labels> [--for 30m]` | A Python shell with a station's handle; it's reflashed with its canary afterwards |
 | `jigworks repro <job-id> [--station S]` | Rebuild a job's commit, rerun it on the same station, compare outcome, toolchain and environment |
-| `jigworks env show \| list \| diff A B` | The Zephyr or ESP-IDF a project's builds resolve to here, by key; what changed between two (keys or run ids) |
+| `jigworks env show \| list \| diff A B \| adopt PATH \| forget PATH` | Environments: what a project's builds resolve to here, by key; what changed between two (keys or run ids); register a workspace so plans naming it can use it |
 | `jigworks approve <sha>` | Let a fork PR's commit run on hardware (after you've reviewed it) |
 | `jigworks token create \| list \| revoke` | API tokens for the daemon's TCP listener |
 | `jigworks override <run-id> --reason R` | Publish a run the lab blocked as success (station failures only) |

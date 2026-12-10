@@ -213,6 +213,11 @@ class Home:
         return self.root / "work"
 
     @property
+    def toolchains(self) -> Path:
+        """Toolchains Jigworks finds first (``zephyr-sdk-<version>``; decision 0010)."""
+        return self.root / "toolchains"
+
+    @property
     def envs(self) -> Path:
         """Environments (decision 0010): ``locks/<key>.json`` now, instances later."""
         return self.root / "envs"

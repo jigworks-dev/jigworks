@@ -158,7 +158,7 @@ class Provenance(_Model):
     build_flags: dict[str, list[str]] = Field(default_factory=dict)
     builder: str | None = None
     python: str | None = None
-    environments: dict[str, EnvironmentRecord] = Field(default_factory=dict)  # kind -> env
+    environments: dict[str, EnvironmentRecord] = Field(default_factory=dict)  # key -> env
 
 
 class GateRecord(_Model):

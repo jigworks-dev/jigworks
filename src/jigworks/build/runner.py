@@ -43,6 +43,7 @@ class BuildContext:
     timeout_s: float
     base_env: dict[str, str] | None = None  # util/env.run_env; None: this process's environment
     runtime: ContainerRuntime | None = None  # None: on the host (decision 0008)
+    workspace: Path | None = None  # Zephyr: the chosen environment's west workspace (0010)
 
 
 def build_command(
@@ -194,6 +195,8 @@ def _run_build(
     record.phases.append(phase)
 
     cwd = ctx.plan_root if build.command is not None else system.cwd(ctx.plan_root, source)
+    if build.command is None and system.name == "zephyr" and ctx.workspace is not None:
+        cwd = ctx.workspace  # west runs in the chosen environment's workspace
     container = None
     if ctx.runtime is not None:
         from jigworks.station.container import ContainerEngine, RuntimeUnavailable, owner_labels

@@ -58,6 +58,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   under `<home>/envs/locks`, and fails with what it wanted and what's there when the machine's
   workspace isn't what the plan names. New `jigworks env show | list | diff`; `jigworks repro`
   shows how the rerun's environment differs instead of dumping both west locks.
+* Environments side by side, M4d step 2: `jigworks env adopt <workspace>` registers a west
+  workspace (or ESP-IDF checkout); a build that names an environment gets the first match among
+  the ambient and adopted ones, and runs in it: west in that workspace, its `ZEPHYR_BASE`, its
+  BabbleSim (for its tests too), `IDF_PATH`, and on the host the SDK its Zephyr asks for
+  (`<home>/toolchains` first). So Zephyr 4.2 and 4.5 projects can share a machine.
+  `env list` shows what's here; `env forget` unregisters.
 * The examples and `jigworks init`'s template use Zephyr SDK 1.0.1 (Zephyr 4.4 and later);
   verified on Zephyr 4.5.0: `ble-link` and `ip-ping` pass on the Linux host and in containers
   on a Mac, `mcx-ticker` and `zephyr-hil-demo` build. `ip-ping` resolves the server before its

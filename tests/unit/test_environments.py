@@ -164,7 +164,7 @@ def test_manifest_check(workspace, tmp_path, monkeypatch):
     assert envs.zephyr_problem(ZephyrEnv(manifest="west.yml"), amb, project) is None
     config["manifest.path"] = "manifest"
     problem = envs.zephyr_problem(ZephyrEnv(manifest="west.yml"), amb, project)
-    assert "uses" in problem and "west init -l" in problem
+    assert "uses" in problem and "manifest" in problem
 
 
 def test_idf_check(tmp_path):
@@ -196,7 +196,9 @@ def test_resolve_per_build(workspace, tmp_path):
     )
     assert not res.problems
     assert set(res.by_build) == {"a", "b"} and len(set(res.by_build.values())) == 1
-    assert res.environments["zephyr"].wanted == "v4.5.0"  # the named one is recorded
+    (env,) = res.environments.values()
+    assert env.wanted == "v4.5.0"  # the named one is recorded
+    assert "b" in res.env_vars and "a" not in res.env_vars  # a keeps the ambient one as is
 
     plan = plan_with(
         [{"id": "a", "targets": ["x"]}, {"id": "b", "targets": ["y"]}], {"zephyr": "v9.9"}
@@ -205,12 +207,16 @@ def test_resolve_per_build(workspace, tmp_path):
         plan, plan.builds, tmp_path, zephyr_workspace=ws, west_freeze=freeze(rev), idf_root=None
     )
     assert len(res.problems) == 1 and res.problems[0].startswith("builds a, b: can't resolve")
+    assert "jigworks env adopt" in res.problems[0]
 
     plan = plan_with([{"id": "a", "targets": ["x"]}], {"zephyr": "v4.5.0"})
     res = envs.resolve(
         plan, plan.builds, tmp_path, zephyr_workspace=None, west_freeze=None, idf_root=None
     )
-    assert res.problems == ["build a: wants zephyr v4.5.0, but none was found here"]
+    assert res.problems == [
+        "build a: wants zephyr v4.5.0, but none was found here; adopt one that does: "
+        "jigworks env adopt <path>"
+    ]
 
 
 def test_diff(workspace):
@@ -236,9 +242,7 @@ def test_repro_compares_environments():
 
     def prov(version: str, key: str) -> Provenance:
         lock = {"version": version, "projects": {}}
-        return Provenance(
-            environments={"zephyr": EnvironmentRecord(kind="zephyr", key=key, lock=lock)}
-        )
+        return Provenance(environments={key: EnvironmentRecord(kind="zephyr", key=key, lock=lock)})
 
     assert environment_differences(prov("4.5.0", "k1"), prov("4.5.0", "k1")) == []
     assert environment_differences(prov("4.5.0", "k1"), prov("4.6.0", "k2")) == [
@@ -269,3 +273,142 @@ def test_env_cli_list_and_diff(home, workspace):
     assert run.exit_code == 0 and "same environment" in run.output
     run = CliRunner().invoke(app, ["env", "diff", "ffff", a.key, "--home", str(home.root)])
     assert run.exit_code == 2
+
+
+# ------------------------------------------------------------------- step 2: side by side
+
+
+def second_workspace(tmp_path: Path, version=(4, 2, 0), sdk="0.17.4"):
+    ws = tmp_path / "ws42"
+    (ws / ".west").mkdir(parents=True)
+    (ws / ".west" / "config").write_text("[manifest]\npath = manifest\n")
+    rev = make_zephyr(ws / "zephyr", version=version, sdk=sdk)
+    git(ws / "zephyr", "tag", f"v{'.'.join(map(str, version))}")
+    (ws / "tools" / "bsim" / "components" / "common").mkdir(parents=True)
+    (ws / "tools" / "bsim" / "components" / "common" / "Makefile").write_text("")
+    return ws, rev
+
+
+@pytest.fixture
+def two(workspace, tmp_path, monkeypatch):
+    """The ambient 4.5 workspace, an adopted 4.2 one, and SDKs 1.0.1 and 0.17.4."""
+    ws45, rev45 = workspace
+    git(ws45 / "zephyr", "tag", "v4.5.0")
+    ws42, rev42 = second_workspace(tmp_path)
+    freezes = {ws45: freeze(rev45), ws42: freeze(rev42)}
+    monkeypatch.setattr("jigworks.build.provenance.west_lock", lambda ws: freezes.get(Path(ws)))
+    toolchains = tmp_path / "toolchains"
+    for v in ("1.0.1", "0.17.4", "0.16.8"):
+        (toolchains / f"zephyr-sdk-{v}").mkdir(parents=True)
+        (toolchains / f"zephyr-sdk-{v}" / "sdk_version").write_text(v)
+    envs_dir = tmp_path / "envs"
+    envs.adopt(envs_dir, ws42)
+    return ws45, ws42, envs_dir, toolchains, freezes
+
+
+def resolve_two(plan, two, tmp_path, **kw):
+    ws45, _, envs_dir, toolchains, freezes = two
+    return envs.resolve(
+        plan,
+        plan.builds,
+        tmp_path,
+        zephyr_workspace=ws45,
+        west_freeze=freezes[ws45],
+        idf_root=None,
+        envs_dir=envs_dir,
+        sdk_dirs=[toolchains],
+        **kw,
+    )
+
+
+def test_two_zephyrs_side_by_side(two, tmp_path):
+    ws45, ws42, *_ = two
+    plan = plan_with(
+        [
+            {"id": "new", "targets": ["x"], "zephyr": "v4.5.0"},
+            {"id": "old", "targets": ["x"], "zephyr": "v4.2.0"},
+            {"id": "any", "targets": ["x"]},  # names nothing: the ambient one, untouched
+        ]
+    )
+    res = resolve_two(plan, two, tmp_path)
+    assert not res.problems, res.problems
+    assert res.by_build["new"] == res.by_build["any"] != res.by_build["old"]
+    assert len(res.environments) == 2
+    assert res.workspaces == {"new": ws45, "old": ws42}
+    assert res.sdks == {"new": "1.0.1", "old": "0.17.4"}  # what each Zephyr asks for
+    old = res.env_vars["old"]
+    assert old["ZEPHYR_BASE"] == str(ws42 / "zephyr")
+    assert old["ZEPHYR_SDK_INSTALL_DIR"].endswith("zephyr-sdk-0.17.4")
+    assert old["BSIM_OUT_PATH"] == str(ws42 / "tools" / "bsim")  # its own BabbleSim
+    assert "BSIM_OUT_PATH" not in res.env_vars["new"]  # this one has no BabbleSim sources
+    assert "any" not in res.env_vars
+    recs = {e.key: e for e in res.environments.values()}
+    assert recs[res.by_build["old"]].source == "adopted"
+
+
+def test_container_builds_use_the_image_sdk(two, tmp_path):
+    plan = plan_with([{"id": "old", "targets": ["x"], "zephyr": "v4.2.0"}])
+    res = resolve_two(plan, two, tmp_path, host_builds=set())
+    assert not res.problems and res.sdks == {}
+    assert "ZEPHYR_SDK_INSTALL_DIR" not in res.env_vars["old"]
+
+
+def test_sdk_problems(two, tmp_path):
+    toolchains = two[3]
+    plan = plan_with(
+        [{"id": "old", "targets": ["x"], "zephyr": "v4.2.0"}], {"toolchain": "zephyr-sdk@1.0.1"}
+    )
+    res = resolve_two(plan, two, tmp_path)
+    assert "toolchain zephyr-sdk@1.0.1 pinned, but Zephyr 4.2.0 gets SDK 0.17.4" in res.problems[0]
+    import shutil
+
+    for v in ("0.17.4", "0.16.8"):
+        shutil.rmtree(toolchains / f"zephyr-sdk-{v}")
+    plan = plan_with([{"id": "old", "targets": ["x"], "zephyr": "v4.2.0"}])
+    res = resolve_two(plan, two, tmp_path)
+    assert "asks for SDK 0.17.4 and no SDK of that major version" in res.problems[0]
+
+
+def test_no_match_anywhere(two, tmp_path):
+    plan = plan_with([{"id": "a", "targets": ["x"], "zephyr": "v4.6.0"}])
+    res = resolve_two(plan, two, tmp_path)
+    assert "can't resolve Zephyr 'v4.6.0'" in res.problems[0]
+    assert "(and 1 adopted ones don't match either)" in res.problems[0]
+
+
+def test_pick_sdk():
+    sdks = [("1.0.1", Path("a")), ("0.17.4", Path("b")), ("0.17.0", Path("c"))]
+    assert envs.pick_sdk("0.17.0", sdks) == ("0.17.0", Path("c"))  # exact first
+    assert envs.pick_sdk("0.17.2", sdks) == ("0.17.4", Path("b"))  # else newest, same major
+    assert envs.pick_sdk("1.0.0", sdks) == ("1.0.1", Path("a"))
+    assert envs.pick_sdk("2.0.0", sdks) is None
+    assert envs.pick_sdk(None, sdks) is None
+
+
+def test_adopt_and_forget(two, tmp_path):
+    _, ws42, envs_dir, *_ = two
+    assert [e["path"] for e in envs.adopted(envs_dir)] == [str(ws42.resolve())]
+    envs.adopt(envs_dir, ws42)  # again: no duplicate
+    assert len(envs.adopted(envs_dir)) == 1
+    with pytest.raises(ValueError, match="neither a west workspace"):
+        envs.adopt(envs_dir, tmp_path)
+    key = envs.instance("zephyr", ws42).key
+    assert envs.forget(envs_dir, key[:8]) == [str(ws42.resolve())]
+    assert envs.adopted(envs_dir) == [] and ws42.exists()  # its files stay
+    envs.adopt(envs_dir, ws42)
+    assert envs.forget(envs_dir, str(ws42)) == [str(ws42.resolve())]
+
+
+def test_a_test_gets_its_builds_environment(two, tmp_path):
+    """BabbleSim's phy for a bsim test comes from its builds' environment."""
+    from jigworks.home import Home
+    from jigworks.sched.engine import Engine, PreparedRun
+
+    plan = plan_with([{"id": "old", "targets": ["x"], "zephyr": "v4.2.0"}])
+    res = resolve_two(plan, two, tmp_path)
+    engine = Engine(Home.resolve(tmp_path / "home"))
+    p = PreparedRun.__new__(PreparedRun)
+    p.envs = res
+    p.request = type("R", (), {"trust": "trusted"})()
+    env = engine._build_env(p, ["old"])
+    assert env["BSIM_OUT_PATH"] == res.env_vars["old"]["BSIM_OUT_PATH"]

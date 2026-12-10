@@ -68,12 +68,26 @@ The lock's hash is the environment's **key**. The run's provenance records each 
 compares two environments (keys, or run ids), and `jigworks repro` reports how the rerun's
 environment differs.
 
-For now Jigworks uses the environment it finds (the workspace `west` finds, or `$ZEPHYR_BASE`'s;
-`$IDF_PATH`): a plan that names something else fails the run with what it wanted and what's
-there. Several environments per machine, built by Jigworks, come later in M4d. A tag's commit
-is asked of the remote once (west checks out commits, without tags) and kept in
-`<home>/envs/tags.json`; a branch is asked each run. A plan that names nothing gets the ambient
-environment, recorded the same way.
+Which environment a build gets:
+
+- A build whose plan names nothing uses the one Jigworks finds (the workspace `west` finds, or
+  `$ZEPHYR_BASE`'s; `$IDF_PATH`), as before environments; it's recorded the same way.
+- A build that names one gets the first match among that one and the environments **adopted**
+  on this machine (`jigworks env adopt <path>`: a west workspace or an ESP-IDF checkout).
+  West runs in that workspace, with `ZEPHYR_BASE` set to its Zephyr and, if it has BabbleSim
+  (`tools/bsim`), `BSIM_OUT_PATH` and `BSIM_COMPONENTS_PATH` set to its own; a test gets its
+  builds' (a `bsim` test runs that BabbleSim). ESP-IDF builds get `IDF_PATH`.
+- A host build of a named Zephyr gets the SDK that Zephyr asks for (its `SDK_VERSION`): that
+  version, else the newest installed with the same major, looked for in `<home>/toolchains`
+  first, then where the SDK installs itself (`~/zephyr-sdk-*`, `/opt`, CMake's registry). A
+  `toolchain: zephyr-sdk@X` pin must then be the one picked. A container build uses its image's.
+- No match fails the run with what the plan wanted and what's there.
+
+Several Zephyr versions can so share a machine: adopt a workspace per version. Jigworks never
+changes an adopted workspace; its key is read again on each use, so a workspace updated by
+hand is simply a different environment. Jigworks building environments itself comes later in
+M4d. A tag's commit is asked of the remote once (west checks out commits, without tags) and kept
+in `<home>/envs/tags.json`; a branch is asked each run.
 
 ## `builds[]`
 

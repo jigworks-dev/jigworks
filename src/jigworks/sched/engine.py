@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 from jigworks.build import provenance as prov
 from jigworks.build.artifacts import ArtifactStore
+from jigworks.build.environments import Resolution
 from jigworks.build.runner import BuildContext, prune_build_dirs, run_build
 from jigworks.home import Config, Home
 from jigworks.plan import check
@@ -32,7 +33,7 @@ from jigworks.plan.compile import (
     parse_selection,
 )
 from jigworks.plan.loader import LoadedPlan, load_plan
-from jigworks.plan.models import Plan
+from jigworks.plan.models import Build, Plan
 from jigworks.records.models import (
     DiagnosisRecord,
     JobSummary,
@@ -138,7 +139,8 @@ class PreparedRun:
     run: RunRecord
     provenance: Provenance
     jobs: dict[str, JobState]
-    env_keys: dict[str, str] = field(default_factory=dict)  # build id -> environment key
+    # decision 0010: each build's environment (key, variables, workspace, SDK)
+    envs: Resolution = field(default_factory=lambda: Resolution({}, {}, []))
 
 
 Listener = Callable[[str, dict[str, Any]], None]
@@ -284,23 +286,31 @@ class Engine:
         # The host's toolchain matters to the builds that run on the host; a container
         # build's is the image's (its digest is in the record).
         host_builds = {j.build_id for j in graph.jobs if j.kind == "build" and j.runtime is None}
-        if any(b.command is None and b.id in host_builds for b in plan.builds):
+        resolution = self._resolve_environments(lp, plan, graph, provenance, host_builds)
+        # a host build of a named Zephyr got the SDK that Zephyr asks for, checked against the
+        # pin already; the others use whatever SDK is found, as before environments
+        if any(
+            b.command is None and b.id in host_builds and b.id not in resolution.sdks
+            for b in plan.builds
+        ):
             tc = prov.check_toolchain(plan.defaults.toolchain, provenance.tools)
             if not tc.ok:
                 raise RunError(f"toolchain check failed: {tc.message}")
-        if any(j.kind == "build" for j in graph.jobs) and any(
-            b.command is None for b in plan.builds
-        ):
+        selected = {j.build_id for j in graph.jobs if j.kind == "build"}
+        if selected and any(b.command is None for b in plan.builds):
             from jigworks.build.systems import system_for
 
-            for system in {
-                system_for(b).name: system_for(b) for b in plan.builds if b.command is None
-            }.values():
-                problem = system.preflight(lp.root)
+            systems: dict[str, list[Build]] = {}
+            for b in plan.builds:
+                if b.command is None and b.id in selected:
+                    systems.setdefault(system_for(b).name, []).append(b)
+            for builds in systems.values():
+                if all(b.id in resolution.env_vars for b in builds):
+                    continue  # an environment was chosen for each: nothing to find
+                problem = system_for(builds[0]).preflight(lp.root)
                 if problem:
                     raise RunError(problem)
         provenance.build_flags = {b.id: list(b.extra_args) for b in plan.builds}
-        env_keys = self._resolve_environments(lp, plan, graph, provenance)
 
         run_id = req.run_id or new_id("run")
         run = RunRecord(
@@ -343,7 +353,7 @@ class Engine:
                 broken_retries_left=self.config.health.retry_budget,
             )
             run.jobs.append(summary)
-        prepared = PreparedRun(req, lp, plan, graph, run, provenance, jobs, env_keys)
+        prepared = PreparedRun(req, lp, plan, graph, run, provenance, jobs, resolution)
         self.results.write_run(run)
         self.results.write_provenance(run_id, provenance)
         for js in jobs.values():
@@ -353,18 +363,18 @@ class Engine:
         return prepared
 
     def _resolve_environments(
-        self, lp: Any, plan: Plan, graph: Any, provenance: Provenance
-    ) -> dict[str, str]:
-        """Decision 0010: the environments the selected builds use, checked against the plan's
-        ``zephyr:`` / ``esp-idf:``, recorded with their locks (and kept by key under
-        ``<home>/envs/locks``). Returns build id -> key."""
+        self, lp: Any, plan: Plan, graph: Any, provenance: Provenance, host_builds: set[str]
+    ) -> Resolution:
+        """Decision 0010: choose the environment of each selected build (the ambient one, or
+        an adopted one when the plan names an environment), record them with their locks
+        (kept by key under ``<home>/envs/locks``)."""
         from jigworks.build import environments as envs
         from jigworks.build.systems import idf_path
 
         selected = {j.build_id for j in graph.jobs if j.kind == "build"}
         builds = [b for b in plan.builds if b.id in selected]
         if not any(envs.wanted(b, plan) for b in builds):
-            return {}
+            return Resolution({}, {}, [])
         res = envs.resolve(
             plan,
             builds,
@@ -373,13 +383,35 @@ class Engine:
             west_freeze=provenance.west_lock,
             idf_root=idf_path(),
             ref_cache=self.home.envs / "tags.json",
+            envs_dir=self.home.envs,
+            host_builds=host_builds,
+            sdk_dirs=[self.home.toolchains],
         )
         if res.problems:
             raise RunError("environment check failed: " + "; ".join(res.problems))
         provenance.environments = res.environments
         for env in res.environments.values():
             envs.remember(self.home.envs / "locks", env)
-        return res.by_build
+        return res
+
+    def _build_env(self, p: PreparedRun, build_ids: list[str]) -> dict[str, str]:
+        """The base environment, with the variables of these builds' environments (a test gets
+        its builds': BabbleSim's, say)."""
+        env = self.env(p)
+        added: dict[str, str] = {}
+        for b in build_ids:
+            for k, v in p.envs.env_vars.get(b, {}).items():
+                added.setdefault(k, v)  # the first build's wins (a test's builds normally agree)
+        return env | added
+
+    def _test_builds(self, p: PreparedRun, js: JobState) -> list[str]:
+        return [
+            dep.job.build_id
+            for key in js.job.depends_on
+            if (dep := p.jobs.get(key)) is not None
+            and dep.job.kind == "build"
+            and dep.job.build_id is not None
+        ]
 
     def _write_repro(self, p: PreparedRun, js: JobState) -> None:
         argv = ["jigworks", "run", "--event", p.run.event]
@@ -775,11 +807,13 @@ class Engine:
             environment={
                 "toolchain": p.plan.defaults.toolchain or "",
                 **{f"tool.{k}": v for k, v in p.provenance.tools.items()},
-                **({"env": p.env_keys[build.id]} if build.id in p.env_keys else {}),
+                **({"env": p.envs.by_build[build.id]} if build.id in p.envs.by_build else {}),
+                **({"zephyr-sdk": p.envs.sdks[build.id]} if build.id in p.envs.sdks else {}),
             },
             timeout_s=js.job.timeout_s,
-            base_env=self.env(p),
+            base_env=self._build_env(p, [build.id]),
             runtime=js.job.runtime,
+            workspace=p.envs.workspaces.get(build.id),
         )
         record = run_build(ctx, build, js.job.target)
         self.results.write_record(record)
@@ -932,7 +966,7 @@ class Engine:
                 self.results,
                 station=leased if len(leased) > 1 else (leased[0] if leased else None),
                 env=env,
-                base_env=self.env(p),
+                base_env=self._build_env(p, self._test_builds(p, js)),
                 heartbeat=heartbeat,
                 cancelled=self._cancel,
             )

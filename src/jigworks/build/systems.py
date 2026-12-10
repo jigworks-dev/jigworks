@@ -23,6 +23,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -202,9 +203,14 @@ class Zephyr:
 # ---------------------------------------------------------------------------------------- ESP-IDF
 
 
-def idf_path() -> Path | None:
-    """The ESP-IDF to build with: ``$IDF_PATH``, else the install guide's ``~/esp/esp-idf``."""
-    for candidate in (os.environ.get("IDF_PATH"), str(Path.home() / "esp" / "esp-idf")):
+def idf_path(env: Mapping[str, str] | None = None) -> Path | None:
+    """The ESP-IDF to build with: ``env``'s ``IDF_PATH`` (a chosen environment, decision 0010),
+    else this process's, else the install guide's ``~/esp/esp-idf``."""
+    for candidate in (
+        (env or {}).get("IDF_PATH"),
+        os.environ.get("IDF_PATH"),
+        str(Path.home() / "esp" / "esp-idf"),
+    ):
         if candidate and (Path(candidate) / "tools" / "idf.py").is_file():
             return Path(candidate)
     return None
@@ -331,7 +337,7 @@ class EspIdf:
         return source
 
     def environment(self, env: dict[str, str]) -> dict[str, str]:
-        root = idf_path()
+        root = idf_path(env)  # the chosen environment's IDF_PATH (decision 0010), if any
         if root is None:
             return env
         extra, _ = idf_environment(root)
