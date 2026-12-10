@@ -7,6 +7,7 @@ import shutil
 import time
 from pathlib import Path
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers.base import ActionLog, DriverError, Exec, default_exec
 
 
@@ -114,6 +115,12 @@ class UhubctlPower:
 
     def describe(self) -> str:
         return f"hub {self.hub} port {self.port}"
+
+    def requirements(self) -> list[Requirement]:
+        return [
+            Requirement("access", "usb", "uhubctl"),
+            Requirement("tool", "uhubctl", "uhubctl", hint="apt install uhubctl"),
+        ]
 
     def self_check(self) -> list[tuple[bool, str]]:
         if uhubctl_path() is None:

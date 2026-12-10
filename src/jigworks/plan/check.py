@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import sys
 from collections import defaultdict
+from typing import Any
 
 from jigworks.plan.compile import CompileError, compile_plan, parse_selection, variant_targets
 from jigworks.plan.loader import LoadedPlan
@@ -14,24 +14,9 @@ from jigworks.station.inventory import Inventory
 
 # What this version can execute. Everything else in the v1 schema is accepted but reported.
 SUPPORTED_PROVIDERS = {"lab", "qemu", "native_sim", "bsim"}
-# Simulators Jigworks starts itself that exist only for Linux (Zephyr's POSIX architecture
-# builds and runs on a Linux host; BabbleSim too). A runner other than jigworks only runs a
-# command, so a plan may still label such a variant native_sim anywhere.
-LINUX_ONLY_PROVIDERS = {"native_sim", "bsim"}
-HOST_PLATFORM = sys.platform
-
-
-def host_cannot_run(
-    provider: str | None, runner: str | None, runtime: ContainerRuntime | None = None
-) -> bool:
-    """Whether this host can't run a ``runner: jigworks`` test on this provider: it needs a
-    Linux runtime, which a container always is (decision 0008)."""
-    return (
-        runner == "jigworks"
-        and provider in LINUX_ONLY_PROVIDERS
-        and runtime is None
-        and not HOST_PLATFORM.startswith("linux")
-    )
+# Simulators that run the binary their build made: in the runtime it was built in. (What each
+# needs from where it runs, Linux and an architecture, the providers declare: decision 0009.)
+BUILT_BINARY_PROVIDERS = {"native_sim", "bsim"}
 
 
 def _check_runtimes(lp: LoadedPlan, plan: Plan) -> None:
@@ -57,7 +42,7 @@ def _check_runtimes(lp: LoadedPlan, plan: Plan) -> None:
             )
     for i, t in enumerate(plan.tests):
         for name, v in t.variants.items():
-            if t.runner != "jigworks" or v.provider not in LINUX_ONLY_PROVIDERS:
+            if t.runner != "jigworks" or v.provider not in BUILT_BINARY_PROVIDERS:
                 continue
             here = plan.variant_runtime(v)
             for bid in plan.test_builds(t):
@@ -108,11 +93,49 @@ def check_plan(lp: LoadedPlan, inventory: Inventory | None = None) -> None:
             )
     check_limits(lp)
     if not any(d.severity == "error" for d in lp.diagnostics):
+        jobs: dict[str, Any] = {}
         for name in _event_names(plan):
             try:
-                compile_plan(plan, name, inventory)
+                graph = compile_plan(plan, name, inventory)
             except (CompileError, ValueError) as e:
                 lp.diag("error", "compile", f"event {name!r}: {e}", "events", name)
+                continue
+            for j in graph.jobs:
+                jobs.setdefault(j.key, j)
+        _check_placement(lp, plan, list(jobs.values()))
+
+
+def _check_placement(lp: LoadedPlan, plan: Plan, jobs: list[Any]) -> None:
+    """Where each job runs, against what its tools need (decision 0009): a warning, since the
+    plan may run on another coordinator; the engine refuses a test that can't run."""
+    from jigworks import placement
+
+    emulated: dict[str, list[str]] = {}  # place -> jobs
+    for j in jobs:
+        f = placement.job_fit(j, plan)
+        if f is None:
+            continue
+        if j.kind == "build":
+            i = next(i for i, b in enumerate(plan.builds) if b.id == j.build_id)
+            subject, loc = f"build {j.build_id} @ {j.target}", ("builds", i)
+        else:
+            i = next(i for i, t in enumerate(plan.tests) if t.id == j.test_id)
+            subject, loc = f"{j.test_id}:{j.variant}", ("tests", i, "variants", j.variant)
+        if j.kind == "build" and any(r.axis == "os" for r in f.unmet):
+            continue  # the test that runs it says so (a build alone was never refused for it)
+        if f.unmet:
+            code = "linux_only" if any(r.axis == "os" for r in f.unmet) else "placement"
+            lp.diag("warning", code, f"{subject}: {f.explain()}", *loc)
+        elif f.runs_emulated:
+            emulated.setdefault(f.place.describe(), []).append(subject)
+    for where, subjects in emulated.items():
+        n = len(subjects)
+        lp.diag(
+            "warning",
+            "emulated",
+            f"{n} job{'s' if n != 1 else ''} run in {where} ({', '.join(subjects[:3])}"
+            f"{', ...' if n > 3 else ''}): slower under emulation, and their timing less steady",
+        )
 
 
 def _event_names(plan: Plan) -> list[str]:
@@ -274,15 +297,6 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
             )
         for vname, v in t.variants.items():
             loc = ("tests", i, "variants", vname)
-            if host_cannot_run(v.provider, t.runner, plan.variant_runtime(v)):
-                lp.diag(
-                    "warning",
-                    "linux_only",
-                    f"{t.id}:{vname}: {v.provider} needs a Linux runtime; this host "
-                    f"({HOST_PLATFORM}) can't run it on the host (a container runtime or a "
-                    "Linux coordinator can)",
-                    *loc,
-                )
             if v.provider not in SUPPORTED_PROVIDERS:
                 lp.diag(
                     "error",

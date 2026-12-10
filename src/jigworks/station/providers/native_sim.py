@@ -21,11 +21,36 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from jigworks.placement import Requirement
 from jigworks.station.container import PID_WRAPPER, ContainerEngine, kill_inside
 from jigworks.station.drivers.base import ActionLog, DriverError, FlashImage
 from jigworks.station.handle import Node, StationHandle
 from jigworks.station.network import NetNode, SimNetwork, TestNetwork
 from jigworks.station.providers.qemu import QemuConsole, QemuFlash, QemuInstance, QemuPower
+
+
+def requirements(target: str | None) -> list[Requirement]:
+    """native_sim builds and runs on Linux (Zephyr's POSIX architecture), 32-bit unless the
+    target is ``native_sim/native/64`` (decision 0009)."""
+    reqs = [
+        Requirement(
+            "os",
+            "linux",
+            "native_sim",
+            hint="a container runtime (runtime: { image: ... }) or a Linux coordinator runs it",
+        )
+    ]
+    if not (target or "native_sim").endswith("/64"):
+        reqs.append(
+            Requirement(
+                "arch",
+                "x86",
+                "native_sim",
+                why="it's built 32-bit",
+                hint="build native_sim/native/64, or use an amd64 image (emulated elsewhere)",
+            )
+        )
+    return reqs
 
 
 class NativeSimInstance(QemuInstance):

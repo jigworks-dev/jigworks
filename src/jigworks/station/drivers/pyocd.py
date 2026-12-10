@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import sys
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers._flashcommon import ToolFlash
 from jigworks.station.drivers.base import ActionLog, DriverError, Exec, FlashImage, default_exec
 
@@ -46,6 +47,12 @@ class PyocdFlash(ToolFlash):
 
     def device_id(self) -> str | None:
         return f"probe:{self.serial}" if self.serial else None
+
+    def requirements(self) -> list[Requirement]:
+        return [
+            Requirement("access", "probe", "pyocd"),
+            Requirement("tool", "pyocd", "pyocd", hint="pip install pyocd"),
+        ]
 
     def self_check(self) -> list[tuple[bool, str]]:
         ok = shutil.which("pyocd") is not None

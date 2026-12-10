@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from jigworks.plan import check
+from jigworks import placement
 from jigworks.plan.check import check_plan
 from jigworks.plan.compile import Filters
 from jigworks.plan.loader import load_plan
@@ -53,7 +53,8 @@ def _sim_project(root: Path) -> Path:
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_linux_only_simulators_are_refused_elsewhere(tmp_path, home, monkeypatch, platform):
-    monkeypatch.setattr(check, "HOST_PLATFORM", platform)
+    monkeypatch.setattr(placement, "HOST_PLATFORM", platform)
+    monkeypatch.setattr(placement, "HOST_MACHINE", "x86_64")
     root = _sim_project(tmp_path / "proj")
     lp = load_plan(root)
     check_plan(lp)
@@ -65,7 +66,9 @@ def test_linux_only_simulators_are_refused_elsewhere(tmp_path, home, monkeypatch
         return
     # only the test Jigworks runs on native_sim itself; a command is the plan's own business
     assert [d.severity for d in warned] == ["warning"] and "pair:sim" in str(warned[0])
-    with pytest.raises(RunError, match=r"pair:sim: native_sim and bsim need a Linux runtime"):
+    with pytest.raises(
+        RunError, match=r"pair:sim can't run on the host \(darwin/x86_64\): native_sim needs Linux"
+    ):
         engine.prepare(RunRequest(plan_root=root))
     engine.prepare(RunRequest(plan_root=root, filters=Filters(tests=["unit"])))
 
@@ -76,7 +79,7 @@ IMAGE = "ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:" + "0" * 64
 def test_a_container_runtime_satisfies_linux_only_simulators(tmp_path, home, monkeypatch):
     """Decision 0008: a container is a Linux runtime, so check doesn't warn on a Mac. A
     command test in one is refused, for now (only test-kit native_sim tests run there)."""
-    monkeypatch.setattr(check, "HOST_PLATFORM", "darwin")
+    monkeypatch.setattr(placement, "HOST_PLATFORM", "darwin")
     root = _sim_project(tmp_path / "proj")
     plan = root / "jigworks.yaml"
     plan.write_text(
@@ -165,7 +168,7 @@ def test_native_sim_nodes_in_a_container_runtime(project, home, fake_lab, monkey
 
     exe = install(project.parent / "bin")
     monkeypatch.setenv("PATH", f"{exe.parent}:{os.environ['PATH']}")
-    monkeypatch.setattr(check, "HOST_PLATFORM", "darwin")  # a container is Linux anywhere
+    monkeypatch.setattr(placement, "HOST_PLATFORM", "darwin")  # a container is Linux anywhere
     test_native_sim._project(project)
     plan = project / "jigworks.yaml"
     image = "sha256:" + "e" * 64
@@ -205,7 +208,7 @@ def test_bsim_devices_in_a_container_runtime(project, home, fake_lab, monkeypatc
 
     exe = install(project.parent / "bin")
     monkeypatch.setenv("PATH", f"{exe.parent}:{os.environ['PATH']}")
-    monkeypatch.setattr(check, "HOST_PLATFORM", "darwin")
+    monkeypatch.setattr(placement, "HOST_PLATFORM", "darwin")
     monkeypatch.delenv("BSIM_OUT_PATH", raising=False)
     monkeypatch.setenv("USER", getpass.getuser())
     components = tmp_path / "ws" / "tools" / "bsim" / "components"

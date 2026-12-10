@@ -24,6 +24,7 @@ import threading
 import time
 from pathlib import Path
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers.base import ActionLog, Console, DriverError, FlashImage
 from jigworks.station.handle import Node, StationHandle
 
@@ -96,6 +97,12 @@ BUILTIN_COMMANDS: dict[str, list[str]] = {
         "{kernel}",
     ],
 }
+
+
+def requirements(target: str | None = None) -> list[Requirement]:
+    """QEMU runs wherever it's installed; which ``qemu-system-*`` a build runs is in its
+    build (often the Zephyr SDK's own), so there's nothing to require before it's built."""
+    return []
 
 
 def capture_qemu_command(build_dir: Path) -> list[str] | None:

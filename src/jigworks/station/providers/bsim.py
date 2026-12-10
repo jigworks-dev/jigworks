@@ -30,6 +30,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from jigworks.placement import Requirement
 from jigworks.station.children import register
 from jigworks.station.container import PID_WRAPPER, ContainerEngine, kill_inside
 from jigworks.station.drivers.base import ActionLog, DriverError, FlashImage
@@ -38,6 +39,25 @@ from jigworks.station.providers.qemu import QemuConsole, QemuFlash, QemuInstance
 
 PHY = "bs_2G4_phy_v1"
 DEFAULT_SIM_LENGTH_S = 60.0
+
+
+def requirements(target: str | None = None) -> list[Requirement]:
+    """BabbleSim builds and runs only on x86-64 Linux (decision 0009)."""
+    return [
+        Requirement(
+            "os",
+            "linux",
+            "bsim",
+            hint="a container runtime (runtime: { image: ... }) or a Linux coordinator runs it",
+        ),
+        Requirement(
+            "arch",
+            "x86_64",
+            "BabbleSim",
+            why="each library is also built 32-bit, and its crypto library is OpenSSL for i386",
+            hint="use an amd64 image; on Apple silicon, Docker Desktop runs one under emulation",
+        ),
+    ]
 
 
 def bsim_out_path() -> Path:

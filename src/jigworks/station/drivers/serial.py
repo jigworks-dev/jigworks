@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers.base import ActionLog, Console, DeviceGone, DriverError
 
 
@@ -130,6 +131,9 @@ class SerialConsole(Console):
                 self._serial.close()
         if self._thread is not None:
             self._thread.join(timeout=1)
+
+    def requirements(self) -> list[Requirement]:
+        return [Requirement("access", "serial", "the serial console")]
 
     def self_check(self) -> list[tuple[bool, str]]:
         import sys

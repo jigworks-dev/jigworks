@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import shutil
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers._flashcommon import ToolFlash
 from jigworks.station.drivers.base import (
     ActionLog,
@@ -26,6 +27,16 @@ NRF_FICR_DEVICEID = "0x10000060"
 
 
 DIRECT_RUNNERS = ("nrfutil", "jlink", "nrfjprog", "pyocd", "openocd")  # see _direct_program
+
+
+# the program each west runner flashes with
+RUNNER_TOOLS = {
+    "nrfutil": "nrfutil",
+    "jlink": "JLinkExe",
+    "nrfjprog": "nrfjprog",
+    "pyocd": "pyocd",
+    "openocd": "openocd",
+}
 
 
 class WestFlash(ToolFlash):
@@ -149,6 +160,16 @@ class WestFlash(ToolFlash):
             )
         return None
 
+    def requirements(self) -> list[Requirement]:
+        """What flashing with this runner needs on the station's host (decision 0009)."""
+        reqs = [Requirement("access", "probe", f"west flash (runner {self.runner})")]
+        if self.runner not in DIRECT_RUNNERS:
+            reqs.append(Requirement("tool", "west", f"runner {self.runner}"))
+        tool = RUNNER_TOOLS.get(self.runner)
+        if tool:
+            reqs.append(Requirement("tool", tool, f"runner {self.runner}"))
+        return reqs
+
     def self_check(self) -> list[tuple[bool, str]]:
         found = which("west") is not None
         if found:
@@ -157,13 +178,7 @@ class WestFlash(ToolFlash):
             checks = [(True, f"west not found: .hex images are flashed with runner {self.runner}")]
         else:
             checks = [(False, f"west is not on PATH (runner {self.runner} needs it)")]
-        tool = {
-            "nrfutil": "nrfutil",
-            "jlink": "JLinkExe",
-            "nrfjprog": "nrfjprog",
-            "pyocd": "pyocd",
-            "openocd": "openocd",
-        }.get(self.runner)
+        tool = RUNNER_TOOLS.get(self.runner)
         if tool:
             checks.append(
                 (shutil.which(tool) is not None, f"{tool} on PATH (runner {self.runner})")

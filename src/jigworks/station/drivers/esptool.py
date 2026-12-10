@@ -8,6 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers._flashcommon import ToolFlash
 from jigworks.station.drivers.base import (
     ActionLog,
@@ -113,6 +114,12 @@ class EsptoolFlash(ToolFlash):
             return None
         m = re.search(r"MAC:\s*([0-9a-fA-F:]{17})", out)
         return f"efuse_mac:{m.group(1).lower()}" if m else None
+
+    def requirements(self) -> list[Requirement]:
+        return [
+            Requirement("access", "serial", "esptool"),
+            Requirement("tool", "esptool", "esptool", hint="pip install esptool"),
+        ]
 
     def self_check(self) -> list[tuple[bool, str]]:
 

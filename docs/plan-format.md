@@ -40,6 +40,23 @@ a run refuses them. On arm64 (Apple silicon), build `native_sim/native/64`: the 
 (`scripts/requirements-base.txt`) to the image: Jigworks derives `jigworks-runtime:<hash>`
 from it once per (image, requirements) and records both.
 
+### Where jobs run
+
+Each tool says what it needs from where it runs ([decision
+0009](decisions/0009-tool-placement.md)): an OS, an architecture, access (`NET_ADMIN`,
+`/dev/net/tun`, a probe, a serial port) or a program on `PATH`. `native_sim` needs Linux, and
+x86 unless the target is `native_sim/native/64` (the default build is 32-bit); `bsim` needs
+Linux and x86-64 (BabbleSim); the `ip` medium needs network namespaces (in a container, the
+attempt gets them; on the host, Linux with `nsenter`, `ip` and `tc`); a Zephyr build on the host
+needs `west`. A place is the host, or a container runtime: Linux, the image's architecture (if
+the image is here; else unknown until it's pulled).
+
+`jigworks check` prints, under each job, where it runs or why it can't, and warns:
+`linux_only` (the place isn't Linux), `placement` (another requirement isn't met, e.g.
+BabbleSim in an arm64 image) and `emulated` (an amd64 image on an arm64 engine: it runs, slower,
+and its timing less steady). A run refuses a simulated test that can't run where it would, with
+the same reasons, before building anything. A lab test runs on its station's host.
+
 `toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
 `sdk_version`, or the run fails. `esp-idf@v6.1` (a release) or `esp-idf@v6.1.1` (a patch) must
 match the ESP-IDF in `$IDF_PATH` (default `~/esp/esp-idf`). `image@sha256:...` is recorded
@@ -209,7 +226,7 @@ project's own `conftest.py` and pytest configuration load as usual.
 
 | Key | Meaning |
 | --- | --- |
-| `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (a Zephyr `native_sim` build run as a process on the host; every runner), `bsim` (BabbleSim, below). `native_sim` and `bsim` run on a Linux host only: elsewhere (macOS) a run refuses a `jigworks`-runner test on them before building, and `jigworks check` warns |
+| `provider` | `lab` (hardware), `qemu` (emulated), `native_sim` (a Zephyr `native_sim` build run as a process on the host; every runner), `bsim` (BabbleSim, below). `native_sim` and `bsim` need Linux (a Linux host or a container runtime; [where jobs run](#where-jobs-run)): elsewhere a run refuses a `jigworks`-runner test on them before building, and `jigworks check` warns |
 | `target` | For `qemu`/`native_sim`, the target to run. For `lab`, narrows the expansion |
 | `requires` | `lab` only: a selector (below), or a list with one selector per topology role (`- { role: client, board: nrf52840dk }`) |
 | `impairments` | Replaces the topology medium's impairments for this variant (a clean `sim` and a lossy `sim-lossy`, picked by different events) |

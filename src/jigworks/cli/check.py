@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -16,7 +16,10 @@ from jigworks.plan.compile import CompileError, JobGraph, compile_plan
 from jigworks.plan.loader import load_plan
 
 
-def format_graph(graph: JobGraph) -> str:
+def format_graph(graph: JobGraph, plan: Any = None) -> str:
+    """The jobs in order, each with where it runs when ``plan`` is given (decision 0009)."""
+    from jigworks import placement
+
     lines = [f"event {graph.event}: {len(graph.jobs)} jobs"]
     for job in graph.topo_order():
         if job.kind == "build":
@@ -27,6 +30,9 @@ def format_graph(graph: JobGraph) -> str:
                 f"test   {job.test_id}:{job.variant} [{job.variant_kind}/{job.provider}] @ {target}"
             )
         lines.append(f"  {label}")
+        if plan is not None:
+            f = placement.job_fit(job, plan)
+            lines.append(f"      {f.explain() if f else 'runs on its station host'}")
         for dep in job.depends_on:
             tag = "needs" if dep in job.needs else "after"
             lines.append(f"      {tag} {dep}")
@@ -72,7 +78,7 @@ def check(
         for d in lp.diagnostics:
             typer.echo(str(d), err=True)
         for g in graphs:
-            typer.echo(format_graph(g))
+            typer.echo(format_graph(g, lp.plan))
         if lp.ok:
             n_warn = sum(d.severity == "warning" for d in lp.diagnostics)
             typer.echo(f"plan ok ({n_warn} warning{'s' if n_warn != 1 else ''})")

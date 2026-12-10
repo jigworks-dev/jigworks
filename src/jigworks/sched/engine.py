@@ -18,12 +18,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from jigworks import placement
 from jigworks.build import provenance as prov
 from jigworks.build.artifacts import ArtifactStore
 from jigworks.build.environments import Resolution
 from jigworks.build.runner import BuildContext, prune_build_dirs, run_build
 from jigworks.home import Config, Home
-from jigworks.plan import check
 from jigworks.plan.check import check_plan
 from jigworks.plan.compile import (
     CompileError,
@@ -253,17 +253,17 @@ class Engine:
             raise RunError("plan has errors:\n" + "\n".join(str(d) for d in blocking))
         for d in per_variant:
             self.listener("warning", {"message": f"{d} (not selected by this run)"})
-        linux_only = sorted(
-            f"{j.test_id}:{j.variant}"
-            for j in graph.jobs
-            if j.kind == "test" and check.host_cannot_run(j.provider, j.runner, j.runtime)
-        )
-        if linux_only:
+        # where each simulated test runs, against what its simulator needs (decision 0009)
+        cannot = []
+        for j in graph.jobs:
+            if j.kind != "test" or j.runner != "jigworks":
+                continue
+            f = placement.job_fit(j, plan)
+            if f is not None and f.unmet:
+                cannot.append(f"{j.test_id}:{j.variant} {f.explain()}")
+        if cannot:
             raise RunError(
-                f"{', '.join(linux_only)}: native_sim and bsim need a Linux runtime, and this "
-                f"host is {check.HOST_PLATFORM}; give them a container runtime (runtime: "
-                "{ image: ... }), run them on a Linux coordinator, or leave those variants out "
-                "(--variant)"
+                "\n".join(sorted(set(cannot))) + "\n(or leave those variants out: --variant)"
             )
         # M4b in progress: in a container runtime, builds run and test-kit native_sim tests
         # do; the rest doesn't yet.

@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers.base import ActionLog, DriverError
 
 INSTALLED_HELPER = Path("/usr/local/libexec/jigworks/jigworks-netns")
@@ -84,6 +85,30 @@ class NetNode:
             if "-ipv4-nm" in options:
                 args.append("-ipv4-nm=255.255.255.0")
         return args
+
+
+def requirements(in_container: bool) -> list[Requirement]:
+    """The ip medium's (decision 0009): network namespaces and TUN devices. A container
+    runtime's attempt is granted NET_ADMIN and /dev/net/tun; on the host, Linux with
+    util-linux and iproute2."""
+    reqs = [
+        Requirement("access", "net_admin", "the ip medium"),
+        Requirement("access", "tun", "the ip medium"),
+    ]
+    if in_container:
+        return reqs
+    return [
+        Requirement(
+            "os",
+            "linux",
+            "the ip medium",
+            hint="a container runtime (runtime: { image: ... }) or a Linux coordinator runs it",
+        ),
+        *reqs,
+        Requirement("tool", "nsenter", "the ip medium", hint="install util-linux"),
+        Requirement("tool", "ip", "the ip medium", hint="install iproute2"),
+        Requirement("tool", "tc", "the ip medium", hint="install iproute2"),
+    ]
 
 
 @dataclass

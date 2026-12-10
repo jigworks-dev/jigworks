@@ -35,6 +35,7 @@ from array import array
 from dataclasses import dataclass, field
 from typing import Any
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers.base import ActionLog, DriverError
 from jigworks.util.quantity import parse_quantity
 from jigworks.util.timefmt import parse_duration
@@ -295,6 +296,9 @@ class Ppk2Meter(_Meter):
                 pass
             self._api = None
 
+    def requirements(self) -> list[Requirement]:
+        return [Requirement("access", "usb", "the PPK2")]
+
     def self_check(self) -> list[tuple[bool, str]]:
         try:
             port = self._resolve_port()
@@ -487,6 +491,9 @@ class Ina219Meter(_Meter):
             with contextlib.suppress(OSError):
                 self._smbus.close()
             self._smbus = None
+
+    def requirements(self) -> list[Requirement]:
+        return [Requirement("access", "i2c", "the INA219")]
 
     def self_check(self) -> list[tuple[bool, str]]:
         try:

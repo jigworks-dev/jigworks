@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from jigworks.build import size
+from jigworks.placement import Requirement
 from jigworks.util.tools import tool
 
 if TYPE_CHECKING:
@@ -63,6 +64,7 @@ class BuildSystem(Protocol):
     def check_toolchain(self, name: str, want: str, versions: dict[str, str]) -> ToolchainCheck: ...
     def toolchain_names(self) -> tuple[str, ...]: ...
     def preflight(self, plan_root: Path) -> str | None: ...
+    def requirements(self, target: str | None, in_container: bool) -> list[Requirement]: ...
 
 
 def _elf_sizes(log_text: str, files: dict[str, Path]) -> tuple[int | None, int | None, str]:
@@ -196,6 +198,25 @@ class Zephyr:
                 False, f"toolchain {spec} required but zephyr-sdk {found} is installed", spec, found
             )
         return ToolchainCheck(True, f"zephyr-sdk {found}", spec, found)
+
+    def requirements(self, target: str | None, in_container: bool) -> list[Requirement]:
+        """west on the host (a container runtime's image has its own), and what the target's
+        simulator needs to be built: a native_sim or ``*_bsim`` build is one (decision 0009)."""
+        reqs = (
+            []
+            if in_container
+            else [Requirement("tool", "west", "a Zephyr build", hint="pip install west")]
+        )
+        board = (target or "").split("/")[0]
+        if board.endswith("_bsim"):
+            from jigworks.station.providers.bsim import requirements as bsim
+
+            reqs += bsim(target)
+        elif board in ("native_sim", "native_posix"):
+            from jigworks.station.providers.native_sim import requirements as native_sim
+
+            reqs += native_sim(target)
+        return reqs
 
     def preflight(self, plan_root: Path) -> str | None:
         from jigworks.build.provenance import NO_WORKSPACE_HELP, west_workspace
@@ -405,6 +426,10 @@ class EspIdf:
                 False, f"toolchain {spec} required but ESP-IDF {found} is installed", spec, found
             )
         return ToolchainCheck(True, f"esp-idf {found}", spec, found)
+
+    def requirements(self, target: str | None, in_container: bool) -> list[Requirement]:
+        """ESP-IDF finds its tools through ``IDF_PATH`` (its preflight checks that)."""
+        return []
 
     def preflight(self, plan_root: Path) -> str | None:
         root = idf_path()

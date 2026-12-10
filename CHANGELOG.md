@@ -2,6 +2,20 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+### Tool placement ([decision 0009](https://jigworks-dev.github.io/jigworks/decisions/0009-tool-placement/), M4c)
+
+* Tools declare what they need from where they run, next to their use: `native_sim` (Linux;
+  x86 unless `native_sim/native/64`), `bsim` (Linux, x86-64), the `ip` medium (network
+  namespaces; `nsenter`, `ip`, `tc` on the host), a Zephyr build (`west` on the host), and the
+  drivers (a probe, a serial port, `nrfutil`, `esptool`, `pyocd`, `uhubctl`...). One matcher
+  checks a job against its place, the host (probed) or a container runtime (Linux, the image's
+  architecture), and replaces the Linux-only rule. `jigworks check` prints where each job runs
+  or why it can't, and warns `linux_only`, `placement` (BabbleSim in an arm64 image, now found
+  before building instead of from its build log) or `emulated` (an amd64 image on an arm64
+  engine); a run refuses a simulated test that can't run where it would, with the same reasons.
+
 ## 0.9.0 (Phase 2b, M4b and M4d)
 
 ### Runtimes ([decision 0008](https://jigworks-dev.github.io/jigworks/decisions/0008-runtimes/), M4b)

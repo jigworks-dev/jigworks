@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from jigworks.placement import Requirement
 from jigworks.station.drivers.base import ActionLog, DriverError
 from jigworks.util.timefmt import parse_duration
 
@@ -325,6 +326,9 @@ class GpiodGpio(_Gpio):
             with contextlib.suppress(OSError):
                 self._req.release()  # outputs go back to the kernel's default
             self._req = None
+
+    def requirements(self) -> list[Requirement]:
+        return [Requirement("access", "gpio", "gpiod")]
 
     def self_check(self) -> list[tuple[bool, str]]:
         if not Path(self.chip).exists():

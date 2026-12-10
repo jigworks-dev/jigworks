@@ -229,6 +229,12 @@ the Mac, the Lenovo and the bench agents, or why it can't anywhere; and an emula
 record says so. The Windows tool shim (the decision's step 4) waits for a real Windows-only
 tool and isn't part of M4c.
 
+Progress: step 1 (requirements and the matcher) is in: native_sim, bsim, the `ip` medium,
+Zephyr builds and the drivers declare what they need; places are the host and container
+runtimes; `jigworks check` prints each job's place or why it can't run there, and the engine's
+refusal goes through the same matcher (the Linux-only rule is gone). Lab jobs run on their
+station's host, which agents describe in step 3.
+
 ### M4d · Environments (3 weeks)
 
 [Decision 0010](decisions/0010-environments.md), D36. Framework versions pinned by the project,
