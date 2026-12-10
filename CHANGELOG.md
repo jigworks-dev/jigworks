@@ -26,7 +26,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   10 minutes. `jigworks status` shows it under the agent; the coordinator keeps it in
   `<home>/agents/<agent>.profile.json`. `jigworks check` places lab jobs on the stations they
   could get, against their host's profile (or this machine, for its own stations), names them,
-  and warns when none has what the drivers need. Drivers declare their requirements from
+  and warns when no agent's host among them has what the drivers need (not for stations this
+  machine serves: `check` often runs elsewhere, in CI or on a laptop). Drivers declare their requirements from
   configuration alone, without opening anything.
 
 ### Environments in containers and a shared git store ([decision 0010](https://jigworks-dev.github.io/jigworks/decisions/0010-environments/), M4d step 4)

@@ -102,6 +102,7 @@ class Place:
     # True/False: has it or not; None (or no callable): not probed (a container's image)
     tools: Callable[[str], bool | None] | None = None
     engine: str | None = None  # a container's: docker or podman
+    agent: str | None = None  # a lab station's host, when an agent serves it
 
     def describe(self) -> str:
         bits = f"{self.os or '?'}/{self.arch or '?'}"
@@ -360,8 +361,9 @@ def station_fit(station: Any, profiles: dict[str, dict[str, Any]]) -> Fit:
         place.access = frozenset(_device_access(place.os or ""))
     elif agent in profiles:
         place = place_from_profile(f"agent {agent}", profiles[agent])
+        place.agent = agent
     else:
-        place = Place(f"agent {agent}", "host", None, None, access=None)  # no profile yet
+        place = Place(f"agent {agent}", "host", None, None, access=None, agent=agent)
     place.name = f"{station.qualified_id} ({place.name})"
     return fit(station_requirements(station), place)
 

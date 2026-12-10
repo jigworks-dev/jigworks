@@ -128,7 +128,9 @@ def _check_placement(
             # a lab job: no station whose host has what its drivers need
             if inventory is not None and j.kind == "test":
                 fits = placement.lab_fits(j, plan, inventory, profiles or {})
-                if fits and not any(x.ok for x in fits):
+                # only against hosts agents described: a station this machine is said to serve
+                # is often checked elsewhere (CI, a laptop), where its tools mean nothing
+                if fits and all(x.place.agent for x in fits) and not any(x.ok for x in fits):
                     i = next(i for i, t in enumerate(plan.tests) if t.id == j.test_id)
                     lp.diag(
                         "warning",

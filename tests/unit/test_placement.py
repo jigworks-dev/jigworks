@@ -370,3 +370,27 @@ def test_babblesim_built_in_a_runtime_lives_with_a_built_environment(tmp_path):
     (ws / MARKER).parent.mkdir()
     (ws / MARKER).write_text("{}")
     assert bsim_runtime_root(comps, work) == ws / ".jigworks" / "bsim"  # pruned with it
+
+
+def test_check_warns_about_lab_hosts_only_when_an_agent_described_them():
+    """A station this machine is said to serve is often checked elsewhere (CI, a laptop): its
+    placement is shown, not warned about. An agent's profile is its host, so that one warns."""
+    from pathlib import Path
+
+    from jigworks.station.inventory import AgentRef, Inventory
+
+    root = Path(__file__).parents[2] / "examples" / "zephyr-hil-demo"
+
+    def codes(agent: bool) -> list[str]:
+        inv = Inventory.load(root / "lab")
+        if agent:
+            for st in inv.stations:
+                st._agent = AgentRef(name="pi", url="http://pi:8790", key="k" * 16)
+        lp = load_plan(root)
+        bare = {"os": "linux", "arch": "arm64", "access": ["usb", "probe", "serial"], "tools": {}}
+        tools = {t: None for t in ("nrfutil", "uhubctl", "esptool", "west", "JLinkExe")}
+        check_plan(lp, inv, profiles={"pi": {**bare, "tools": tools}})
+        return [d.code for d in lp.diagnostics if d.code == "placement"]
+
+    assert codes(agent=False) == []
+    assert codes(agent=True)  # nrfutil, uhubctl and esptool missing on the agent's host
