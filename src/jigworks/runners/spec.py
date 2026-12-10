@@ -47,6 +47,10 @@ class AttemptSpec(BaseModel):
     environment: dict[str, Any] = Field(default_factory=dict)
     seed: int | None = None
     sim_length_s: float | None = None  # bsim: simulated time
+    # A container runtime (decision 0008): the simulated nodes run in one container of this
+    # image, through this engine (None: the host).
+    runtime_image: str | None = None
+    runtime_engine: str | None = None
     work_dir: str | None = None
 
 

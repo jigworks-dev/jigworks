@@ -62,3 +62,21 @@ def test_an_attempt_container_runs_execs_and_is_found_by_label(tmp_path):
         "NET_ADMIN",
     ]
     assert started[-2:] == [IMAGE, "infinity"]
+
+
+def test_the_ledger_sweep_removes_a_container(tmp_path, monkeypatch):
+    """A killed attempt never runs its teardown: the ledger's sweep removes its container,
+    since killing the engine's client leaves the container running."""
+    from jigworks.station import children
+
+    exe = install(tmp_path / "bin")
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+    ledger = tmp_path / children.LEDGER
+    monkeypatch.setenv(children.ENV, str(ledger))
+    children.register_container("jw-killed-1", eng.cli)
+    eng.start("jw-killed-1", labels={"attempt": "killed-1"})
+    assert children.sweep(ledger) == ["container:jw-killed-1"]
+    assert eng.labelled() == [] and not ledger.exists()
+    # registered but never started (killed in between): nothing to remove, nothing reported
+    children.register_container("jw-never", eng.cli)
+    assert children.sweep(ledger) == []

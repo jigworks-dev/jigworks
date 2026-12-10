@@ -48,6 +48,38 @@ def process_start(pid: int) -> str | None:
     return out or None
 
 
+def register_container(name: str, engine_cli: str) -> None:
+    """Note a container this attempt started (decision 0008): the sweep removes it, since
+    killing the engine's client leaves the container running."""
+    ledger = os.environ.get(ENV)
+    if not ledger:
+        return
+    entry = {
+        "container": name,
+        "engine": engine_cli,
+        "kind": "container",
+        "owner": os.getpid(),
+        "owner_start": process_start(os.getpid()),
+    }
+    with open(ledger, "a") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
+def _remove_container(e: dict) -> bool:
+    """Remove a ledger's container; True if it was there."""
+    try:
+        res = subprocess.run(
+            [e["engine"], "rm", "-f", e["container"]],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return res.returncode == 0 and "no such" not in res.stderr.lower()
+
+
 def register(pid: int, kind: str, paths: list[Path] | None = None) -> None:
     """Note a child of this attempt (no-op outside an attempt)."""
     ledger = os.environ.get(ENV)
@@ -90,6 +122,10 @@ def sweep(ledger: Path) -> list[str]:
     Returns what was still running (``kind:pid``), for the record."""
     killed = []
     entries = _entries(ledger)
+    for e in [e for e in entries if "container" in e]:
+        if _remove_container(e):
+            killed.append(f"container:{e['container']}")
+    entries = [e for e in entries if "pid" in e]
     for e in entries:
         pid = int(e["pid"])
         if _alive(pid, e.get("start")):

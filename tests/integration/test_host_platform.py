@@ -74,8 +74,8 @@ IMAGE = "ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:" + "0" * 64
 
 
 def test_a_container_runtime_satisfies_linux_only_simulators(tmp_path, home, monkeypatch):
-    """Decision 0008: a container is a Linux runtime, so check doesn't warn on a Mac. Runs are
-    refused until M4b executes containers."""
+    """Decision 0008: a container is a Linux runtime, so check doesn't warn on a Mac. A
+    command test in one is refused, for now (only test-kit native_sim tests run there)."""
     monkeypatch.setattr(check, "HOST_PLATFORM", "darwin")
     root = _sim_project(tmp_path / "proj")
     plan = root / "jigworks.yaml"
@@ -88,7 +88,9 @@ def test_a_container_runtime_satisfies_linux_only_simulators(tmp_path, home, mon
     check_plan(lp)
     assert not [d for d in lp.diagnostics if d.severity == "error"], lp.diagnostics
     assert not [d for d in lp.diagnostics if d.code == "linux_only"]
-    with pytest.raises(RunError, match="tests in a container runtime are not executed yet"):
+    with pytest.raises(
+        RunError, match="in a container runtime, only test-kit native_sim tests run yet"
+    ):
         Engine(home).prepare(RunRequest(plan_root=root))
 
 
@@ -152,3 +154,40 @@ def test_a_killed_attempt_leaves_no_emulator(project, home, fake_lab, monkeypatc
         ["pgrep", "-f", str(project / "fake_qemu.py")], capture_output=True, text=True
     ).stdout.split()
     assert not left, left
+
+
+def test_native_sim_nodes_in_a_container_runtime(project, home, fake_lab, monkeypatch):
+    """Decision 0008: with a container runtime, native_sim runs on any host (here macOS too):
+    its build runs in the image, the attempt starts one container, each node runs in it
+    through exec (killed inside when stopped), and teardown removes the container."""
+    import os
+
+    from tests.helpers.fake_engine import calls, install
+    from tests.integration import test_native_sim
+
+    exe = install(project.parent / "bin")
+    monkeypatch.setenv("PATH", f"{exe.parent}:{os.environ['PATH']}")
+    monkeypatch.setattr(check, "HOST_PLATFORM", "darwin")  # a container is Linux anywhere
+    test_native_sim._project(project)
+    plan = project / "jigworks.yaml"
+    image = "sha256:" + "e" * 64
+    plan.write_text(
+        plan.read_text().replace(
+            "defaults:\n", f"defaults:\n  runtime: {{ image: '{image}' }}\n", 1
+        )
+    )
+    record, _, _ = run(project, home, fake_lab, filters=Filters(tests=["pair"]))
+    by_key = {j.key: (j.status, j.reason) for j in record.jobs}
+    assert by_key["test:pair:sim:native_sim"] == ("passed", None), by_key
+    (rec,) = [r for r in records(home, record.run_id) if r.test_id == "demo/pair"]
+    assert not [d for d in rec.diagnoses if d.code in ("sim_cleanup_failed", "orphans_killed")]
+    log = calls(exe)
+    started = [c for c in log if c[:2] == ["run", "-d"]]
+    assert len(started) == 1 and started[0][-2:] == [image, "infinity"]
+    name = started[0][started[0].index("--name") + 1]
+    execs = [c for c in log if c[0] == "exec" and name in c and "-uart_stdinout" in c]
+    assert len(execs) >= 2, log  # both nodes ran in the container
+    assert ["rm", "-f", name] in log
+    assert not list((exe.parent / "docker-state").glob("*.json"))  # no container left
+    builds = [c for c in log if c[:2] == ["run", "--rm"]]
+    assert len(builds) == 2  # both builds ran in the image

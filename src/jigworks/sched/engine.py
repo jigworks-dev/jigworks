@@ -244,14 +244,19 @@ class Engine:
                 "{ image: ... }), run them on a Linux coordinator, or leave those variants out "
                 "(--variant)"
             )
-        # M4b in progress: builds run in a container runtime; simulated tests don't yet.
+        # M4b in progress: in a container runtime, builds run and test-kit native_sim tests
+        # do; the rest doesn't yet.
         in_container = sorted(
-            j.key for j in graph.jobs if j.runtime is not None and j.kind == "test"
+            j.key
+            for j in graph.jobs
+            if j.runtime is not None
+            and j.kind == "test"
+            and not (j.provider == "native_sim" and j.runner == "jigworks")
         )
         if in_container:
             raise RunError(
-                f"{', '.join(in_container)}: tests in a container runtime are not executed "
-                "yet (decision 0008, M4b)"
+                f"{', '.join(in_container)}: in a container runtime, only test-kit native_sim "
+                "tests run yet (decision 0008, M4b)"
             )
         if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
             raise RunError(
@@ -816,6 +821,8 @@ class Engine:
             env=dict(p.plan.defaults.env),
             seed=_first(p.request.seed, variant.seed, _sim_seed(variant.provider)),
             sim_length_s=parse_duration(variant.sim_length) if variant.sim_length else None,
+            runtime_image=js.job.runtime.image if js.job.runtime else None,
+            runtime_engine=js.job.runtime.engine if js.job.runtime else None,
             environment={
                 "toolchain": p.plan.defaults.toolchain or "",
                 "lab": js.station_id.split("/")[0]

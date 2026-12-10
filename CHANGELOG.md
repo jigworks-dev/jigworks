@@ -18,6 +18,15 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   Verified on an Apple-silicon Mac: Zephyr's hello world for `native_sim/native/64` builds in
   an arm64 `posix` image, reproducibly, and runs there. A local image's id (`sha256:...`,
   built and never pushed) counts as pinned.
+* Test-kit `native_sim` tests run in a container runtime: the attempt starts one container
+  (its images and directories mounted where they are, labelled, in the attempt's ledger
+  before it starts), each node runs in it through `exec`, a stopped node is killed inside it
+  (the client's death doesn't reach it), and teardown removes the container; a killed
+  attempt's ledger sweep removes it too. So `native_sim` runs on a Mac with Docker. Not yet:
+  an `ip` medium, BabbleSim, and other runners in a container.
+* `native_sim` nodes get `-uart_stdinout` only when the executable has it: an app without the
+  native UART driver (Zephyr's hello world, its console on stdout) refused the option and
+  exited.
 
 ## 0.8.0 (Phase 2b, M2–M4)
 

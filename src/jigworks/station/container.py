@@ -135,5 +135,31 @@ class ContainerEngine:
         return res.stdout.split() if res.returncode == 0 else []
 
 
+# Runs a command in the container, writing its in-container pid to $0 first: killing the
+# engine's client doesn't stop what it started, so a stop kills that pid inside.
+PID_WRAPPER = 'echo $$ > "$0"; exec "$@"'
+
+
+def kill_inside(engine: ContainerEngine, name: str, pidfile: Path, grace_s: float = 5) -> None:
+    """Stop the process a ``PID_WRAPPER`` command started in container ``name``."""
+    try:
+        pid = int(pidfile.read_text().strip())
+    except (OSError, ValueError):
+        return
+    script = (
+        f"kill -TERM {pid} 2>/dev/null || exit 0; i=0; "
+        f"while kill -0 {pid} 2>/dev/null && [ $i -lt {int(grace_s * 10)} ]; do "
+        "sleep 0.1; i=$((i+1)); done; "
+        f"kill -KILL {pid} 2>/dev/null; true"
+    )
+    subprocess.run(
+        engine.exec_argv(name, ["sh", "-c", script], interactive=False),
+        capture_output=True,
+        timeout=grace_s + 30,
+        check=False,
+    )
+    pidfile.unlink(missing_ok=True)
+
+
 def _last_line(text: str) -> str:
     return next((ln.strip() for ln in reversed(text.splitlines()) if ln.strip()), "")

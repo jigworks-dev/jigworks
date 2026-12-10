@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from jigworks.station.container import PID_WRAPPER, ContainerEngine, kill_inside
 from jigworks.station.drivers.base import ActionLog, DriverError, FlashImage
 from jigworks.station.handle import Node, StationHandle
 from jigworks.station.network import NetNode, SimNetwork, TestNetwork
@@ -43,26 +44,49 @@ class NativeSimInstance(QemuInstance):
         self.extra_args = list(extra_args or [])
         self.net: NetNode | None = None  # the node's place on an ip medium
         self.wrapper: list[str] = []  # runs the node inside the medium's namespace
+        # A container runtime: (engine, container name); the node runs there through exec
+        self.container: tuple[ContainerEngine, str] | None = None
+
+    @property
+    def pidfile(self) -> Path:
+        return self.workdir / "node.pid"
 
     def argv(self) -> list[str]:
         if self.kernel is None:
             raise DriverError("no image: call flash() before power.on()", code="not_supported")
-        argv = [str(self.kernel), "-uart_stdinout"]
-        options = _options(self.kernel)
+        argv = [str(self.kernel)]
+        prefix: tuple[str, ...] = ()
+        if self.container is not None:
+            engine, name = self.container
+            prefix = tuple(engine.exec_argv(name, [], interactive=False))
+            self.wrapper = engine.exec_argv(
+                name, ["sh", "-c", PID_WRAPPER, str(self.pidfile)], interactive=True
+            )
+        options = _options(self.kernel, prefix)
+        # the UART on stdin/stdout, when the app has the native UART driver; without it (a
+        # console-only app) output goes to stdout anyway, and the option makes it exit
+        if "-uart_stdinout" in options or not options:
+            argv.append("-uart_stdinout")
         if self.seed is not None and "-seed" in options:
             argv.append(f"-seed={self.seed}")
         if self.net is not None:
             argv += self.net.node_args(options)
         return [*self.wrapper, *argv, *self.extra_args]
 
+    def stop(self, power_off: bool = True) -> None:
+        if self.container is not None and self.proc is not None:
+            kill_inside(*self.container, self.pidfile)  # the client's death doesn't reach it
+        super().stop(power_off)
+
 
 @functools.cache
-def _options(exe: Path) -> frozenset[str]:
+def _options(exe: Path, prefix: tuple[str, ...] = ()) -> frozenset[str]:
     """The command-line options this executable accepts (``-seed`` only exists when the app has
-    native_sim's entropy driver; passing an unknown option makes the executable exit)."""
+    native_sim's entropy driver; passing an unknown option makes the executable exit).
+    ``prefix`` runs it where it runs (a container)."""
     try:
         out = subprocess.run(
-            [str(exe), "--help"], capture_output=True, text=True, timeout=10, check=False
+            [*prefix, str(exe), "--help"], capture_output=True, text=True, timeout=30, check=False
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return frozenset()
@@ -110,23 +134,32 @@ class NativeSim:
         workdir: Path,
         instances: dict[str, NativeSimInstance],
         network: SimNetwork | None = None,
+        container: tuple[ContainerEngine, str] | None = None,
     ):
         self.workdir = workdir
         self.instances = instances
         self.network = network
+        self.container = container
 
     def stop(self) -> None:
         for inst in self.instances.values():
             inst.stop()
         if self.network is not None:
             self.network.stop()
+        if self.container is not None:
+            engine, name = self.container
+            engine.remove(name)
 
     def verify_stopped(self) -> list[str]:
-        """Roles whose process is still alive, and ``network`` if its namespace is (empty when
-        cleanup worked)."""
+        """Roles whose process is still alive, ``network`` if its namespace is, and
+        ``container`` if the attempt's container is (empty when cleanup worked)."""
         left = [r for r, i in self.instances.items() if not i.verify_stopped()]
         if self.network is not None and not self.network.verify_stopped():
             left.append("network")
+        if self.container is not None:
+            engine, name = self.container
+            if name in engine.labelled():
+                left.append("container")
         if not left:
             shutil.rmtree(self.workdir, ignore_errors=True)
         return left
@@ -140,9 +173,16 @@ def open_native_sim(
     seed: int | None,
     actions: ActionLog | None = None,
     medium: dict[str, Any] | None = None,
+    container: tuple[ContainerEngine, str] | None = None,
 ) -> tuple[StationHandle, NativeSim]:
+    """The nodes of one attempt. With ``container`` (a started container: decision 0008) they
+    run in it, and teardown removes it."""
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
     network = None
+    if container is not None and medium is not None and medium.get("kind") in ("ip", "ethernet"):
+        raise DriverError(
+            "an ip medium in a container runtime is not supported yet (M4b)", code="not_supported"
+        )
     if medium is not None and medium.get("kind") in ("ip", "ethernet"):
         network = SimNetwork(workdir / "net", actions)
         network.start()
@@ -164,6 +204,7 @@ def open_native_sim(
         if network is not None:
             inst.net = network.nodes[role]
             inst.wrapper = network.enter()
+        inst.container = container
         instances[role] = inst
         nodes[role] = Node(
             role,
@@ -177,4 +218,4 @@ def open_native_sim(
     handle = StationHandle(id=f"native_sim/{target}", nodes=nodes, actions=actions)
     if network is not None:
         handle.extra["network"] = TestNetwork(network)
-    return handle, NativeSim(workdir, instances, network)
+    return handle, NativeSim(workdir, instances, network, container)

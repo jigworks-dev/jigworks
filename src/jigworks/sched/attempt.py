@@ -120,6 +120,40 @@ def _attachment_list(attempt_dir: Path) -> set[str]:
     return {str(p.relative_to(attempt_dir)) for p in root.rglob("*") if p.is_file()}
 
 
+def _start_container(spec: AttemptSpec) -> tuple[Any, str]:
+    """The attempt's container (decision 0008): the paths its nodes touch (their images, the
+    work and attempt directories) mounted where they are, labelled with this process, and
+    written to the attempt's ledger before anything runs in it."""
+    from jigworks.plan.models import ContainerRuntime
+    from jigworks.station import children
+    from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+
+    assert spec.runtime_image is not None
+    try:
+        engine = ContainerEngine(
+            ContainerRuntime(image=spec.runtime_image, engine=spec.runtime_engine)  # type: ignore[arg-type]
+        )
+    except RuntimeUnavailable as e:
+        raise DriverError(str(e), code="sim_setup_failed") from e
+    name = f"jw-{spec.job_id}-{spec.attempt}".lower()
+    mounts = {Path(spec.attempt_dir), Path(spec.work_dir or spec.attempt_dir)}
+    for node in spec.nodes.values():
+        mounts |= {Path(f).parent for f in node.files.values()}
+    mounts |= {Path(f).parent for f in spec.artifact_files.values()}
+    for m in mounts:
+        m.mkdir(parents=True, exist_ok=True)
+    children.register_container(name, engine.cli)  # before it exists: a kill now still sweeps
+    try:
+        engine.start(
+            name,
+            mounts=mounts,
+            labels={"owner": str(os.getpid()), "attempt": f"{spec.job_id}-{spec.attempt}"},
+        )
+    except RuntimeUnavailable as e:
+        raise DriverError(str(e), code="sim_setup_failed") from e
+    return engine, name
+
+
 def _run_on_node(
     run: Callable[[AttemptSpec, Any, TestRecord], TestRecord],
     spec: AttemptSpec,
@@ -161,14 +195,21 @@ def _run_on_node(
         elif spec.provider == "native_sim":
             from jigworks.station.providers.native_sim import open_native_sim
 
-            handle, sim = open_native_sim(
-                list(spec.nodes) or ["dut"],
-                spec.target or "native_sim",
-                Path(spec.work_dir or spec.attempt_dir) / "sim",
-                attachments,
-                spec.seed,
-                medium=spec.medium,
-            )
+            container = _start_container(spec) if spec.runtime_image else None
+            try:
+                handle, sim = open_native_sim(
+                    list(spec.nodes) or ["dut"],
+                    spec.target or "native_sim",
+                    Path(spec.work_dir or spec.attempt_dir) / "sim",
+                    attachments,
+                    spec.seed,
+                    medium=spec.medium,
+                    container=container,
+                )
+            except BaseException:
+                if container is not None:
+                    container[0].remove(container[1])
+                raise
         elif spec.provider == "bsim":
             import secrets
 
