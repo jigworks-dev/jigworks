@@ -9,7 +9,9 @@ this plan. [Decision 0007](decisions/0007-esp-idf.md) adds ESP-IDF to the projec
 of Yocto. [Decision 0008](decisions/0008-runtimes.md) adds runtimes (where builds and simulators
 run: the host, or a container) as milestone M4b, before Yocto. [Decision 0009](decisions/0009-tool-placement.md)
 adds tool placement (what each tool needs from where it runs, and one matcher for it) as
-milestone M4c, alongside Yocto.
+milestone M4c, alongside Yocto. [Decision 0010](decisions/0010-environments.md) adds
+environments (framework versions pinned by the project, kept side by side on each machine) as
+milestone M4d.
 
 **The claim to prove:** the model Phase 1 and 2a built for Zephyr (plans, stations, records,
 gates) holds for a second MCU framework, for embedded Linux, and for tests spanning several
@@ -54,6 +56,7 @@ Numbered on from Phase 2a's D12–D23.
 | D33 | Lease reuse | `share_lease: true` on a test lets the scheduler keep a Linux station leased across consecutive jobs of one run that need the same image; the known-good image and teardown run when the run's last such job ends or on any failure. Not offered for MCU stations (flashing takes seconds). | M6 |
 | D34 | Runtimes | Where a job's processes run, independent of the provider: `host` (default) or `container` (an image pinned by digest, run by Docker or Podman). A build and the simulated tests of its artifact share a runtime; paths are the same inside and out; one container per simulated attempt; containers are labelled and swept like the ledger's processes. `native_sim` and `bsim` need a Linux runtime, which a container gives on a Mac. Refines D29: the reference platform stays Linux. [Decision 0008](decisions/0008-runtimes.md) | M4b |
 | D35 | Tool placement | Tools (in providers, build systems, drivers) declare what they need: `os`, `arch`, `access` (USB, serial, probe, GPIO, `NET_ADMIN`/tun, display, dongle). Places (the coordinator, each agent host, each container runtime) describe themselves in probed profiles: OS, architecture, emulation, reachable and passable resources, tools. One matcher behind `jigworks check` and the scheduler replaces the special cases. Emulation meets `arch`, never `access`, and is recorded in provenance; emulated timing is kept apart. Hardware binds a tool to the station's host; a Windows-only tool goes through a shim (a Windows VM beside a Linux agent) before any Windows agent. [Decision 0009](decisions/0009-tool-placement.md) | M4c |
+| D36 | Environments | A plan names its framework by manifest (`zephyr: { manifest: west.yml }`) or version (`zephyr: v4.5.0`, optionally narrowed to `projects:`; `esp-idf: v6.1.1`; kas for Yocto), at defaults, build or variant. A run resolves each to a lock (frozen manifest, derived SDK and toolchains, Python requirements) whose hash is the environment key, recorded with the lock. Instances are immutable, side by side under `<home>/envs/<kind>/<key>`, sharing SDKs, venvs per place, git mirrors and Yocto caches; existing workspaces are adopted; plans naming nothing use the ambient one. Jigworks builds missing instances by default (off per machine); unused ones go after 90 days unless a kept record needs them; a free-space floor. [Decision 0010](decisions/0010-environments.md) | M4d |
 
 ---
 
@@ -220,6 +223,26 @@ the Mac, the Lenovo and the bench agents, or why it can't anywhere; and an emula
 record says so. The Windows tool shim (the decision's step 4) waits for a real Windows-only
 tool and isn't part of M4c.
 
+### M4d · Environments (3 weeks)
+
+[Decision 0010](decisions/0010-environments.md), D36. Framework versions pinned by the project,
+kept side by side on each machine.
+
+- Keys and locks: `zephyr:` and `esp-idf:` in plans (and `defaults.manifest` working), resolved
+  once per run, the key and lock in records, the ambient environment adopted, `jigworks env
+  diff`. No behaviour change for plans that name nothing.
+- Several instances chosen by key: `jigworks env adopt`, shared `<home>/toolchains`, the SDK
+  derived from Zephyr's `SDK_VERSION`; container runtimes mount the chosen instance.
+- Instances built by Jigworks: git mirror cache, SDK and toolchains, venvs, BabbleSim, ESP-IDF;
+  build locks; 90-day retention, the free-space floor, `env list` and `env prune`; `repro`
+  rebuilds a missing environment.
+
+**Done when:** on the Lenovo, one run builds and tests `ble-link` on Zephyr 4.2 / SDK 0.17 and
+on 4.5 / SDK 1.0.1 side by side, each from an instance Jigworks built; both records carry their
+keys; `env diff` between them lists the changed projects and SDK; and `repro` of a run whose
+instance was pruned rebuilds it and replays. M5's kas builds use the same store (step 4 of the
+decision).
+
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 
 - `system: yocto` through kas on the Linux host: image artifacts (`.wic`, manifest, SBOM),
@@ -258,6 +281,8 @@ tool and isn't part of M4c.
   M3–M4 if hardware is late.
 - M4c needs M4b (runtimes are one kind of place) and can run alongside M5: Yocto via kas asks
   the same question, which place can run a build.
+- M4d needs M4b (instances are mounted into runtimes). Its first two steps can start at once;
+  M5 should follow its store and caches rather than invent its own.
 
 ## 5. Risks
 

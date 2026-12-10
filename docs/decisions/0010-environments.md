@@ -1,9 +1,10 @@
 # 0010 · Environments: framework versions, pinned by the project, kept side by side
 
-Status: proposed (Dec 2026). The maintainer's answers to the first draft's questions are folded
-in: a plan may name a manifest or a version; unused instances are kept for 90 days; Jigworks
-may build instances on its own, the coordinator included. Builds on [0008](0008-runtimes.md)
-(runtimes) and [0009](0009-tool-placement.md) (tool placement).
+Status: accepted by the maintainer (Dec 2026), with the first draft's questions answered: a
+plan may name a manifest or a version; unused instances are kept for 90 days; Jigworks may
+build instances on its own, the coordinator included. Builds on [0008](0008-runtimes.md)
+(runtimes) and [0009](0009-tool-placement.md) (tool placement); adds D36 and milestone M4d to
+the [Phase 2b plan](../phase2b_plan.md).
 
 ## Context
 
