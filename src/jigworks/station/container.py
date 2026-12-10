@@ -22,6 +22,8 @@ from pathlib import Path
 from jigworks.plan.models import ContainerRuntime
 
 ENGINES = ("docker", "podman")
+DERIVED_HOME = "/home/jigworks"
+DERIVED_FORMAT = "2"  # bump when the derived image's Dockerfile changes
 LABEL = "dev.jigworks"  # label prefix: dev.jigworks.owner, dev.jigworks.attempt
 
 
@@ -42,6 +44,7 @@ class ContainerEngine:
         self.name, self.cli = found
         self.image = runtime.image
         self._rootless: bool | None = None
+        self.home = "/tmp"  # HOME for a --user container (a derived image has its own)
 
     @property
     def rootless(self) -> bool:
@@ -77,7 +80,7 @@ class ContainerEngine:
             # passwd entry, so no home. (Docker Desktop and Podman machine map ownership
             # themselves, and root keeps its home, where an image may have registered things:
             # the Zephyr SDK's CMake package.)
-            out += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
+            out += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", f"HOME={self.home}"]
         for name in sorted(set(env)):
             out += ["-e", name]
         if cwd is not None:
@@ -144,9 +147,9 @@ class ContainerEngine:
         a workspace's own Python packages, which the published images can't carry) installed,
         built once per (image, file content) and tagged by both. Returns the derived image's
         id; later ``run_argv``/``start`` use it."""
-        key = hashlib.sha256(self.image.encode() + b"\0" + requirements.read_bytes()).hexdigest()[
-            :16
-        ]
+        digest = hashlib.sha256(DERIVED_FORMAT.encode() + b"\0" + self.image.encode())
+        digest.update(b"\0" + requirements.read_bytes())
+        key = digest.hexdigest()[:16]
         tag = f"jigworks-runtime:{key}"
         found = self._image_id(tag)
         if found is None:
@@ -166,6 +169,11 @@ class ContainerEngine:
                     "COPY requirements.txt /tmp/jigworks-requirements.txt\n"
                     "RUN pip install --no-cache-dir -r /tmp/jigworks-requirements.txt"
                     " && rm /tmp/jigworks-requirements.txt\n"
+                    # a home any user can read, with what the image registered for root (the
+                    # Zephyr SDK's CMake package): on Linux the build runs as the caller's uid
+                    f"RUN mkdir -p {DERIVED_HOME}"
+                    f" && if [ -d /root/.cmake ]; then cp -a /root/.cmake {DERIVED_HOME}/; fi"
+                    f" && chmod -R a+rwX {DERIVED_HOME}\n"
                 )
                 res = subprocess.run(
                     [self.cli, "build", "-q", "-t", tag, ctx],
@@ -180,6 +188,7 @@ class ContainerEngine:
                     f"{_last_line(res.stderr) or _last_line(res.stdout)}"
                 )
         self.image = found
+        self.home = DERIVED_HOME
         return found
 
     def _image_id(self, ref: str) -> str | None:
