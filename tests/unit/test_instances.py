@@ -108,6 +108,7 @@ def test_build_a_zephyr_instance_once(fake_west, tmp_path):
     assert inst.parent == tmp_path / "home" / "envs" / "zephyr" and inst.name == spec.id
     calls = log.read_text().splitlines()
     assert calls[0] == "init -l manifest"
+    assert "ZEPHYR_BASE" not in instances._clean_env(None)  # another workspace's would mislead west
     assert calls[1] == "update --narrow"  # nothing to clone from yet
     assert b.zephyr(spec) == inst  # built once
     assert len(log.read_text().splitlines()) == 2
@@ -152,7 +153,7 @@ def test_sdk_install_and_toolchains(fake_west, tmp_path):
     assert need == {"arm-zephyr-eabi"} and unknown == []  # posix needs none
     sdk = b.sdk("0.17.2", zephyr, need)
     assert (sdk / "sdk_version").read_text().strip() == "0.17.2"
-    assert sdk.parent == b.toolchains
+    assert sdk.parent == b.toolchains and (sdk / instances.SDK_INSTALLED).is_file()
     assert "sdk install --version 0.17.2 -b" in log.read_text()
     assert "-t arm-zephyr-eabi" in log.read_text()
 
@@ -335,7 +336,12 @@ def test_prune_plan(tmp_path, monkeypatch):
     sdk = toolchains / "zephyr-sdk-0.17.4"
     sdk.mkdir(parents=True)
     (sdk / "sdk_version").write_text("0.17.4")
-    os.utime(sdk, (now - 100 * 86400,) * 2)
+    (sdk / instances.SDK_INSTALLED).touch()
+    os.utime(sdk / instances.SDK_INSTALLED, (now - 100 * 86400,) * 2)
+    by_hand = toolchains / "zephyr-sdk-0.16.8"  # not Jigworks's: never pruned, however old
+    by_hand.mkdir()
+    (by_hand / "sdk_version").write_text("0.16.8")
+    os.utime(by_hand, (now - 900 * 86400,) * 2)
 
     plan = instances.prune_plan(
         envs_dir, toolchains, keep_days=90, protected={kept}, in_use=set(), now=now

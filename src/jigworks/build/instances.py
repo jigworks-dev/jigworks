@@ -42,6 +42,8 @@ from jigworks.util.tools import tool
 ZEPHYR_URL = "https://github.com/zephyrproject-rtos/zephyr"
 IDF_URL = "https://github.com/espressif/esp-idf"
 MARKER = ".jigworks/instance.json"
+SDK_INSTALLED = ".jigworks-installed"  # an SDK Jigworks installed (only those are pruned)
+SDK_USED = ".jigworks-last-used"
 USED = ".jigworks/last-used"
 # the babblesim group's projects, by path (name-allowlist and path-allowlist add up)
 BSIM_PATHS = ["tools/bsim/components", "tools/bsim/components/*"]
@@ -242,7 +244,7 @@ class Builder:
                     cwd=cwd,
                     stdout=out,
                     stderr=subprocess.STDOUT,
-                    env={**os.environ, **(env or {})},
+                    env=_clean_env(env),
                     timeout=timeout,
                     check=False,
                 )
@@ -371,6 +373,7 @@ class Builder:
                 self._run(argv, zephyr.parent, log, env={"ZEPHYR_BASE": str(zephyr)})
                 if not (target / "sdk_version").is_file():
                     raise InstanceError(f"west sdk install didn't create {target} (log: {log})")
+                (target / SDK_INSTALLED).touch()  # Jigworks's: retention may remove it
                 return target
             missing = sorted(t for t in toolchains if not has_toolchain(target, t))
             if missing:
@@ -434,6 +437,18 @@ class Builder:
             return inst
 
 
+def _clean_env(extra: dict[str, str] | None) -> dict[str, str]:
+    """This process's environment without another workspace's ``ZEPHYR_BASE`` (west would
+    search for the workspace there) or BabbleSim, plus ``extra``."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in ("ZEPHYR_BASE", "BSIM_OUT_PATH", "BSIM_COMPONENTS_PATH", "ZEPHYR_SDK_INSTALL_DIR")
+    }
+    return {**env, **(extra or {})}
+
+
 def has_toolchain(sdk: Path, name: str) -> bool:
     """SDK 0.x keeps toolchains at the top; 1.x under gnu/."""
     return (sdk / name / "bin").is_dir() or (sdk / "gnu" / name / "bin").is_dir()
@@ -442,11 +457,9 @@ def has_toolchain(sdk: Path, name: str) -> bool:
 def board_toolchains(zephyr: Path, targets: list[str]) -> tuple[set[str], list[str]]:
     """The SDK toolchains these board targets need, from their boards' ``arch:`` metadata, and
     the targets whose architecture couldn't be told (left to Zephyr to complain about)."""
-    from jigworks.build.provenance import run_quiet
-
     names = sorted({t.split("/")[0] for t in targets})
-    out = (
-        run_quiet(
+    try:
+        out = subprocess.run(
             [
                 tool("west"),
                 "boards",
@@ -456,10 +469,14 @@ def board_toolchains(zephyr: Path, targets: list[str]) -> tuple[set[str], list[s
                 "{name}|{dir}",
             ],
             cwd=zephyr.parent,
+            env=_clean_env({"ZEPHYR_BASE": str(zephyr)}),
+            capture_output=True,
+            text=True,
             timeout=120,
-        )
-        or ""
-    )
+            check=False,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
     dirs = dict(ln.split("|", 1) for ln in out.splitlines() if "|" in ln)
     need: set[str] = set()
     unknown: list[str] = []
@@ -532,10 +549,10 @@ def prune_plan(
             free += size / 1e9
     if toolchains.is_dir():
         for sdk in sorted(toolchains.glob("zephyr-sdk-*")):
-            if not (sdk / "sdk_version").is_file() or sdk in in_use:
-                continue
-            used = sdk / ".jigworks-last-used"
-            when = used.stat().st_mtime if used.exists() else sdk.stat().st_mtime
+            if not (sdk / SDK_INSTALLED).is_file() or sdk in in_use:
+                continue  # one put there by hand is the user's (and tar keeps old mtimes)
+            used = sdk / SDK_USED
+            when = (used if used.exists() else sdk / SDK_INSTALLED).stat().st_mtime
             if when < cutoff:
                 out.append(
                     Removal(sdk, "zephyr-sdk", dir_size(sdk), f"unused for {keep_days:g} days")
@@ -611,7 +628,7 @@ class Maker:
         by hand are left as they are (Zephyr says what's missing)."""
         if sdk.parent != self.builder.toolchains:
             return
-        (sdk / ".jigworks-last-used").touch()
+        (sdk / SDK_USED).touch()
         need, _ = board_toolchains(inst.zephyr_dir, targets)
         if any(not has_toolchain(sdk, t) for t in need):
             version = (sdk / "sdk_version").read_text().strip()
