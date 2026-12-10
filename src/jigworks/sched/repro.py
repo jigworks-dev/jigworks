@@ -154,15 +154,20 @@ def replay_differences(a: tuple[TestRecord, Path], b: tuple[TestRecord, Path]) -
     return out
 
 
-def environment_differences(a: Provenance, b: Provenance) -> list[str]:
+def environment_differences(
+    a: Provenance, b: Provenance, only_a: set[str] | None = None
+) -> list[str]:
     """How the environments two runs built against differ (decision 0010): per kind, what
-    ``jigworks env diff`` would say. Runs from before environments compare west locks."""
+    ``jigworks env diff`` would say. ``only_a``: of the first run's, only these keys (a repro
+    rebuilds one job's builds, not the whole run). Runs from before environments compare west
+    locks."""
     from jigworks.build.environments import diff
 
     out: list[str] = []
-    kinds = sorted({e.kind for e in [*a.environments.values(), *b.environments.values()]})
+    envs_a = [e for k, e in a.environments.items() if only_a is None or k in only_a]
+    kinds = sorted({e.kind for e in [*envs_a, *b.environments.values()]})
     for kind in kinds:
-        ea = [e for e in a.environments.values() if e.kind == kind]
+        ea = [e for e in envs_a if e.kind == kind]
         eb = [e for e in b.environments.values() if e.kind == kind]
         ka, kb = sorted(e.key for e in ea), sorted(e.key for e in eb)
         if ka == kb:
@@ -258,7 +263,10 @@ def compare(
     for attr in ("toolchain", "builder", "python"):
         if getattr(a, attr) != getattr(b, attr):
             c.differences.append(f"{attr}: {getattr(a, attr)} -> {getattr(b, attr)}")
-    c.differences += environment_differences(a, b)
+    original_envs = job_environments(tree, original.run_id)
+    rerun_builds = set(job_environments(tree, rerun.run_id))
+    only = {k for bid, k in original_envs.items() if bid in rerun_builds} or None
+    c.differences += environment_differences(a, b, only)
     if a.build_flags != b.build_flags:
         c.differences.append(f"build flags: {a.build_flags} -> {b.build_flags}")
     return c

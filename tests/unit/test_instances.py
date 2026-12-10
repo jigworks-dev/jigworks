@@ -91,7 +91,8 @@ def test_spec_for_manifest_and_lock():
     with pytest.raises(InstanceError, match="imports from its own repository"):
         instances.spec_for_manifest("manifest:\n  self: {import: sub}\n", "west.yml")
     lock = {"projects": {"zephyr": {"url": "u", "revision": "r" * 40, "path": "zephyr"}}}
-    assert "r" * 40 in instances.spec_for_lock(lock, "k").manifest
+    text = instances.spec_for_lock(lock, "k").manifest
+    assert "r" * 40 in text and "west-commands: scripts/west-commands.yml" in text
     with pytest.raises(InstanceError, match="without project paths"):
         instances.spec_for_lock({"projects": {"zephyr": {"url": "u", "revision": "r"}}}, "k")
 
@@ -417,3 +418,18 @@ def test_pinned_record_roundtrip():
     rec = EnvironmentRecord(kind="zephyr", key="k", source="built", lock={"projects": {}})
     assert EnvironmentRecord.model_validate_json(rec.model_dump_json()) == rec
     assert ZephyrEnv(version="v4.2.0").describe() == "v4.2.0"
+
+
+def test_repro_compares_only_the_jobs_environments():
+    from jigworks.records.models import Provenance
+    from jigworks.sched.repro import environment_differences
+
+    def env(key, version):
+        return EnvironmentRecord(kind="zephyr", key=key, source="built", lock={"version": version})
+
+    a = Provenance.model_construct(
+        environments={"k42": env("k42", "4.2.0"), "k45": env("k45", "4.5.0")}, west_lock=None
+    )
+    b = Provenance.model_construct(environments={"k42": env("k42", "4.2.0")}, west_lock=None)
+    assert environment_differences(a, b, {"k42"}) == []
+    assert environment_differences(a, b)  # the whole run's: they differ

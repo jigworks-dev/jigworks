@@ -146,9 +146,12 @@ def spec_for_lock(lock: dict[str, Any], key: str) -> ZephyrSpec:
                 f"environment {key} was recorded without project paths (before 0.9), so it "
                 "can't be rebuilt from its lock"
             )
-        projects.append(
-            {"name": name, "url": p["url"], "revision": p["revision"], "path": p["path"]}
-        )
+        project = {"name": name, "url": p["url"], "revision": p["revision"], "path": p["path"]}
+        if name == "zephyr":
+            # listed, not imported, so its manifest's extension commands (west build, flash,
+            # sdk, ...) have to be named here
+            project["west-commands"] = "scripts/west-commands.yml"
+        projects.append(project)
     manifest = {"projects": projects, "self": {"path": "manifest"}}
     return ZephyrSpec(_yaml_dump({"manifest": manifest}), f"lock {key}")
 
