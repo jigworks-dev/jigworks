@@ -192,6 +192,16 @@ or in a container from a pinned image, so a Mac runs the simulated examples in a
 `examples/ip-ping` pass in an embeddedcontainers image and replay exactly, and a killed attempt leaves no
 container.
 
+**Done (Dec 2026).** On the Mac: `examples/ip-ping` passes natively in an arm64 `posix` image,
+and `repro` rebuilds its artifact byte for byte; its measurements don't replay, as the spec
+says of anything on a host network (native_sim runs in real time). `examples/ble-link`'s
+BabbleSim tests pass in the published amd64 image under emulation (BabbleSim builds only on
+x86-64) and replay exactly. A run killed mid-attempt leaves its container, and the next run
+removes it. The same examples pass on the Lenovo (rootful Docker Engine). The published arm64
+`posix` image carries SDK 1.0.1, which Zephyr 4.2 refuses (it wants SDK 0.x), so the arm64
+checks used the same Dockerfile built locally for SDK 0.17.2. Twister and command tests in a
+container are left for M4c, where placement decides which runner can run where.
+
 ### M4c · Tool placement (2 weeks)
 
 [Decision 0009](decisions/0009-tool-placement.md), D35. What a tool needs, what a place has,

@@ -85,7 +85,11 @@ tools.
   workspace's requirements), named by the base's digest and the requirements file's hash, so
   it's built once per pair and reused; the record names both the base and the derived image.
   The `posix` image's arm64 build was added upstream for this
-  ([embeddedcontainers/zephyr#23](https://github.com/embeddedcontainers/zephyr/pull/23)).
+  ([embeddedcontainers/zephyr#23](https://github.com/embeddedcontainers/zephyr/pull/23),
+  merged Dec 2026; `posix-1.0.1SDK` is published for amd64 and arm64). Only the latest SDK's
+  images are rebuilt, and a Zephyr release accepts only SDKs of one major version (4.2 wants
+  0.x), so a workspace on an older Zephyr needs an image for its SDK built from the same
+  Dockerfile, or older-SDK tags published upstream.
 * Jigworks itself doesn't run in the container: it runs the build tool, the simulators and
   `ip`/`tc` there through the engine (`exec`), so the image needs no Python package of ours.
   The `ip` medium's setup, which on a Linux host goes through the namespace helper, runs as
