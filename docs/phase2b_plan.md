@@ -7,7 +7,9 @@ Companion to the [specification](jigworks_specification.md) and the
 [Phase 2a review](decisions/0006-phase2a-review.md), whose borrow candidates and open items feed
 this plan. [Decision 0007](decisions/0007-esp-idf.md) adds ESP-IDF to the project's scope, ahead
 of Yocto. [Decision 0008](decisions/0008-runtimes.md) adds runtimes (where builds and simulators
-run: the host, or a container) as milestone M4b, before Yocto.
+run: the host, or a container) as milestone M4b, before Yocto. [Decision 0009](decisions/0009-tool-placement.md)
+adds tool placement (what each tool needs from where it runs, and one matcher for it) as
+milestone M4c, alongside Yocto.
 
 **The claim to prove:** the model Phase 1 and 2a built for Zephyr (plans, stations, records,
 gates) holds for a second MCU framework, for embedded Linux, and for tests spanning several
@@ -51,6 +53,7 @@ Numbered on from Phase 2a's D12–D23.
 | D32 | Yocto board and SD mux | A Raspberry Pi 4 as the Linux DUT (well supported by `meta-raspberrypi`) and an SDWire (USB SD mux, `sd-mux-ctrl`) as the `storage` driver's first hardware. The bench Pi stays the bench host. | M6 |
 | D33 | Lease reuse | `share_lease: true` on a test lets the scheduler keep a Linux station leased across consecutive jobs of one run that need the same image; the known-good image and teardown run when the run's last such job ends or on any failure. Not offered for MCU stations (flashing takes seconds). | M6 |
 | D34 | Runtimes | Where a job's processes run, independent of the provider: `host` (default) or `container` (an image pinned by digest, run by Docker or Podman). A build and the simulated tests of its artifact share a runtime; paths are the same inside and out; one container per simulated attempt; containers are labelled and swept like the ledger's processes. `native_sim` and `bsim` need a Linux runtime, which a container gives on a Mac. Refines D29: the reference platform stays Linux. [Decision 0008](decisions/0008-runtimes.md) | M4b |
+| D35 | Tool placement | Tools (in providers, build systems, drivers) declare what they need: `os`, `arch`, `access` (USB, serial, probe, GPIO, `NET_ADMIN`/tun, display, dongle). Places (the coordinator, each agent host, each container runtime) describe themselves in probed profiles: OS, architecture, emulation, reachable and passable resources, tools. One matcher behind `jigworks check` and the scheduler replaces the special cases. Emulation meets `arch`, never `access`, and is recorded in provenance; emulated timing is kept apart. Hardware binds a tool to the station's host; a Windows-only tool goes through a shim (a Windows VM beside a Linux agent) before any Windows agent. [Decision 0009](decisions/0009-tool-placement.md) | M4c |
 
 ---
 
@@ -189,6 +192,24 @@ or in a container from a pinned image, so a Mac runs the simulated examples in a
 `examples/ip-ping` pass in an embeddedcontainers image and replay exactly, and a killed attempt leaves no
 container.
 
+### M4c · Tool placement (2 weeks)
+
+[Decision 0009](decisions/0009-tool-placement.md), D35. What a tool needs, what a place has,
+and one matcher between them.
+
+- Requirements declared for the existing providers, build systems and drivers; place profiles
+  for the host and container runtimes; the matcher behind `jigworks check` and the scheduler.
+  The Linux-only rule, the drivers' run-time `tool_missing` checks and the BabbleSim
+  architecture message fall out of it, with the same or clearer messages.
+- Emulation in provenance (requested arch, host arch, emulator); emulated runs kept apart in
+  timing and flakiness reports.
+- Agents send their profiles when they register; `jigworks status` shows them.
+
+**Done when:** `jigworks check` explains, for every job of the examples, where it can run on
+the Mac, the Lenovo and the bench agents, or why it can't anywhere; and an emulated run's
+record says so. The Windows tool shim (the decision's step 4) waits for a real Windows-only
+tool and isn't part of M4c.
+
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 
 - `system: yocto` through kas on the Linux host: image artifacts (`.wic`, manifest, SBOM),
@@ -225,6 +246,8 @@ container.
 - M3 before M4: topologies and the simulated lifecycle come first, BabbleSim builds on them.
 - M5 needs only the Linux host; M6 needs the Pi 4 DUT and the SDWire. M5 can run alongside
   M3–M4 if hardware is late.
+- M4c needs M4b (runtimes are one kind of place) and can run alongside M5: Yocto via kas asks
+  the same question, which place can run a build.
 
 ## 5. Risks
 

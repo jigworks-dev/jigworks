@@ -1,7 +1,7 @@
 # 0009 · Tool placement: what a tool needs from where it runs
 
-Status: **proposal** (Dec 2026), not accepted. Builds on [0008](0008-runtimes.md) (runtimes);
-if accepted it adds a decision and a milestone to the [Phase 2b plan](../phase2b_plan.md).
+Status: accepted by the maintainer (Dec 2026). Builds on [0008](0008-runtimes.md) (runtimes);
+adds D35 and milestone M4c to the [Phase 2b plan](../phase2b_plan.md).
 
 ## Context
 
@@ -134,7 +134,7 @@ reaches the probes passed to it.
   place; a plan can pin one only through what it already has (a runtime, a station's board).
 * The reference platform stays Linux (D29).
 
-## Steps, if accepted
+## Steps (milestone M4c)
 
 1. Requirements declared for the existing providers, build systems and drivers, and the
    matcher behind `check` and the scheduler. No behavior change: the Linux-only rule and the
