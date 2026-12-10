@@ -44,7 +44,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   container removed at teardown, radio dumps attached as before). A workspace without the
   BabbleSim sources gets a message saying how to add them. Verified: `examples/ble-link`'s
   `bsim` variants pass in a container on Linux (rootful Docker Engine, amd64) with no
-  BabbleSim on the host's environment.
+  BabbleSim on the host's environment, and on a Mac (Apple silicon) in the same amd64 image
+  under Docker Desktop's emulation. BabbleSim builds only on x86-64 (`-m32` libraries, an
+  i386 OpenSSL): in an arm64 image Jigworks says so and points at an amd64 one.
 * Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
   the host needed); derived images get a home any uid can read, with the image's root CMake
   registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.

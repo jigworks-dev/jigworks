@@ -32,7 +32,9 @@ test-kit `native_sim` tests: one container per attempt, its nodes run in it, rem
 teardown; with an `ip` medium the container is the network (Jigworks adds `iproute2`,
 `ping` and `nc` to the image). `bsim` tests run there too: Jigworks builds BabbleSim in the
 image from the workspace's `tools/bsim/components` (once, into `<home>/work/bsim`) and gives
-it to `*_bsim` builds and the simulation. Not yet (M4b): twister and command tests in one;
+it to `*_bsim` builds and the simulation. BabbleSim builds only on x86-64, so on Apple
+silicon give `bsim` tests an amd64 image: Docker Desktop runs it under emulation
+(`examples/ble-link` takes about 7 minutes there, BabbleSim's build included). Not yet (M4b): twister and command tests in one;
 a run refuses them. On arm64 (Apple silicon), build `native_sim/native/64`: the default `native_sim` is a
 32-bit x86 build. A Zephyr build adds the workspace's Python packages
 (`scripts/requirements-base.txt`) to the image: Jigworks derives `jigworks-runtime:<hash>`
