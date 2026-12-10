@@ -106,6 +106,12 @@ Zephyr 4.2 workspace, Zephyr SDK 0.17.2 and ESP-IDF v6.1.1, and polls `jigworks-
 Both demo repos have a `nightly` event at 2:00 (every test). The first manual runs passed:
 the Zephyr demo on an nRF52840 DK, and the ESP-IDF smoke and Unity tests on the two C3s.
 
+Update (Dec 10, 2026): the coordinator and both agents (Pi, Beelink) run jigworks 0.9.0; the
+coordinator's workspace is Zephyr 4.5.0 with SDK 1.0.1. `jigworks-demo-fw` was renamed
+[`jigworks-demo-zephyr`](https://github.com/jigworks-dev/jigworks-demo-zephyr) (old links
+redirect) and pins SDK 1.0.1: its nightly had stopped at the toolchain check once 0.17.2 was
+gone.
+
 Phase 2a's criterion 3, live
 ([jigworks-demo-fw#2](https://github.com/jigworks-dev/jigworks-demo-fw/pull/2)): a second
 account with read access opened a PR from its fork. The coordinator marked it untrusted,
