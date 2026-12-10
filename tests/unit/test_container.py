@@ -101,3 +101,19 @@ def test_a_workspaces_requirements_make_a_derived_image_once(tmp_path):
     req.write_text("pyelftools>=0.29\nPyYAML>=6\n")  # another workspace: another image
     assert engine().with_requirements(req) != derived
     assert len([c for c in calls(exe) if c[0] == "build"]) == 2
+
+
+def test_user_mapping_only_on_a_rootful_linux_engine(tmp_path, monkeypatch):
+    """Rootful Docker on Linux runs containers as root: --user keeps mounted files the
+    user's. Rootless engines already map root to the user, and Docker Desktop maps ownership."""
+    from jigworks.station import container
+
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": "/x/docker"}.get)
+    monkeypatch.setattr(container.sys, "platform", "linux")
+    eng._rootless = False
+    assert "--user" in eng.run_argv(["true"]) and "HOME=/tmp" in eng.run_argv(["true"])
+    eng._rootless = True
+    assert "--user" not in eng.run_argv(["true"])
+    monkeypatch.setattr(container.sys, "platform", "darwin")
+    eng._rootless = False
+    assert "--user" not in eng.run_argv(["true"])

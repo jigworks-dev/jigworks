@@ -41,6 +41,24 @@ class ContainerEngine:
             )
         self.name, self.cli = found
         self.image = runtime.image
+        self._rootless: bool | None = None
+
+    @property
+    def rootless(self) -> bool:
+        """A rootless engine (rootless Docker, Podman as a user): root in the container is the
+        calling user already, so ``--user`` would map files to a sub-uid instead."""
+        if self._rootless is None:
+            fmt = (
+                "{{.Host.Security.Rootless}}"
+                if self.name == "podman"
+                else "{{json .SecurityOptions}}"
+            )
+            res = subprocess.run(
+                [self.cli, "info", "--format", fmt], capture_output=True, text=True, check=False
+            )
+            out = res.stdout.strip().lower()
+            self._rootless = res.returncode == 0 and ("rootless" in out or out == "true")
+        return self._rootless
 
     def _common(
         self,
@@ -54,7 +72,7 @@ class ContainerEngine:
             out += ["--label", f"{LABEL}.{k}={v}"]
         for m in sorted({Path(p).resolve() for p in mounts}):
             out += ["-v", f"{m}:{m}"]
-        if sys.platform.startswith("linux"):
+        if sys.platform.startswith("linux") and not self.rootless:
             # files written to the mounts belong to the user, not root; such a user has no
             # passwd entry, so no home. (Docker Desktop and Podman machine map ownership
             # themselves, and root keeps its home, where an image may have registered things:
