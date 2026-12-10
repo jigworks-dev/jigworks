@@ -53,6 +53,11 @@ def repro(
     listener = None if json_out else human_listener
     try:
         original, job = find_job(tree, job_id)
+        if job.status == "skipped":
+            raise ReproError(
+                f"{job_id} never ran (skipped: {job.reason or 'no reason recorded'}): there's "
+                "nothing to compare; reproduce the job it waited on"
+            )
         client = DaemonClient(h)
         if client.alive():
             res = client.post(

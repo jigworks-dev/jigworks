@@ -50,6 +50,15 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
   the host needed); derived images get a home any uid can read, with the image's root CMake
   registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.
+* Rebuilding the same source gives the same artifact wherever it's checked out or built, so
+  `jigworks repro` (which rebuilds from a fresh checkout) compares artifacts byte for byte:
+  a Zephyr build maps the workspace, project, source and build directory to fixed names
+  (`/jigworks/ws`, `/plan`, `/src`, `/build`) with `-ffile-prefix-map`, through
+  `EXTRA_CFLAGS`/`EXTRA_CXXFLAGS`/`EXTRA_AFLAGS` (after a plan's own) and native_sim's
+  runner (`NSI_BUILD_C_OPTIONS`). Before, only a rebuild in the same directory matched. A
+  debugger finds the sources with `set substitute-path`.
+* `jigworks repro` of a job that never ran (skipped, its build failed) refuses: there's
+  nothing to compare. It said "reproduced".
 * Containers left by a Jigworks process that died (a build's container is in no ledger; a
   ledger can be lost) are removed when a run that uses the same engine prepares: they carry
   their owner's pid and start time as labels.

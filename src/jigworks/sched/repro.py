@@ -146,7 +146,16 @@ class Comparison:
 
     @property
     def reproduced(self) -> bool:
-        return self.rerun is not None and self.rerun.status == self.original.status
+        return (
+            not self.never_ran
+            and self.rerun is not None
+            and self.rerun.status == self.original.status
+        )
+
+    @property
+    def never_ran(self) -> bool:
+        """The original was skipped (its build failed, say): no outcome or record to compare."""
+        return self.original.status == "skipped"
 
     @property
     def replayed(self) -> bool:
@@ -160,7 +169,11 @@ class Comparison:
             return f"{j.status}{diag} on {j.station_id or j.target or '-'}"
 
         out = [f"original: {show(o)}", f"rerun:    {show(r) if r else 'no matching job ran'}"]
-        if r is not None:
+        if self.never_ran:
+            out.append(
+                "nothing to compare: the original never ran (skipped); rerun the job it waited on"
+            )
+        elif r is not None:
             out.append("reproduced" if self.reproduced else "NOT reproduced: the outcome differs")
         if self.replay is not None:
             out.append(

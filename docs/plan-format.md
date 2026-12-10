@@ -68,6 +68,24 @@ devices whose `chip` label matches the target: the label defaults to the esptool
 | `artifacts` | Globs relative to the build dir. Default: Zephyr `zephyr/zephyr.{elf,hex,bin}`; ESP-IDF `flasher_args.json`, `*.elf`, `*.bin`, and every image `flasher_args.json` names |
 | `command` | Replace the build system's command with a shell command. It gets `JIGWORKS_TARGET`, `JIGWORKS_BUILD_DIR`, `JIGWORKS_SOURCE`. It may write `qemu-command.json` (argv with `{kernel}`/`{workdir}`) for the QEMU provider |
 
+Rebuilding the same source gives the same artifact, wherever it's checked out or built: a
+Zephyr build maps the paths compilers write into the binary (debug info, `__FILE__`) to fixed
+names, through `EXTRA_CFLAGS`, `EXTRA_CXXFLAGS` and `EXTRA_AFLAGS` (added after a plan's own)
+and, for native_sim's runner, `NSI_BUILD_C_OPTIONS`:
+
+| Path | Becomes |
+| --- | --- |
+| the west workspace | `/jigworks/ws` |
+| the project (the plan's directory) | `/jigworks/plan` |
+| the build's `source` | `/jigworks/src` |
+| the build directory | `/jigworks/build` |
+
+So `jigworks repro`, which rebuilds from a fresh checkout, compares artifacts byte for byte.
+A debugger finds the sources through a substitution, e.g. in gdb
+`set substitute-path /jigworks/src <your source>` (and `/jigworks/ws` for Zephyr's own).
+`command:` builds and ESP-IDF builds aren't mapped (ESP-IDF has
+`CONFIG_APP_REPRODUCIBLE_BUILD` for the same purpose).
+
 ## `tests[]`
 
 | Key | Meaning |

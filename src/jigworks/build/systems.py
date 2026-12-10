@@ -40,7 +40,14 @@ class BuildSystem(Protocol):
     tool_name: str  # named when the build command isn't found
     default_artifacts: tuple[str, ...]
 
-    def command(self, build: Build, target: str, build_dir: Path, source: Path) -> list[str]: ...
+    def command(
+        self,
+        build: Build,
+        target: str,
+        build_dir: Path,
+        source: Path,
+        plan_root: Path | None = None,
+    ) -> list[str]: ...
     def extra_files(self, build_dir: Path, source: Path) -> dict[str, Path]:
         """Files stored beyond the plan's ``artifacts``, by their name in the artifact."""
         ...
@@ -61,6 +68,34 @@ def _elf_sizes(log_text: str, files: dict[str, Path]) -> tuple[int | None, int |
     return size.measure(log_text, elf)
 
 
+PATH_MAP_ROOT = "/jigworks"
+
+
+def zephyr_path_maps(
+    build_dir: Path, source: Path, plan_root: Path | None = None
+) -> dict[str, str]:
+    """Where the paths a build writes into its binaries (debug info, ``__FILE__``) are mapped
+    to, so the artifact doesn't depend on where the project is checked out or built: a rerun
+    from another checkout (``jigworks repro``) gives the same bytes. Ordered general to
+    specific: GCC applies the last map that matches.
+
+    A debugger finds the sources again with ``set substitute-path /jigworks/src <source>``
+    (and the same for the others)."""
+    from jigworks.build.provenance import west_workspace
+
+    paths: dict[Path, str] = {}
+    workspace = west_workspace(source) or (
+        Path(os.environ["ZEPHYR_BASE"]).parent if os.environ.get("ZEPHYR_BASE") else None
+    )
+    if workspace is not None:
+        paths[workspace.resolve()] = f"{PATH_MAP_ROOT}/ws"
+    if plan_root is not None:
+        paths[plan_root.resolve()] = f"{PATH_MAP_ROOT}/plan"
+    paths[source.resolve()] = f"{PATH_MAP_ROOT}/src"
+    paths[build_dir.resolve()] = f"{PATH_MAP_ROOT}/build"
+    return {str(p): to for p, to in sorted(paths.items(), key=lambda kv: len(str(kv[0])))}
+
+
 class Zephyr:
     name = "zephyr"
     runner = "west"
@@ -72,14 +107,31 @@ class Zephyr:
         "zephyr/zephyr.exe",  # native_sim
     )
 
-    def command(self, build: Build, target: str, build_dir: Path, source: Path) -> list[str]:
+    def command(
+        self,
+        build: Build,
+        target: str,
+        build_dir: Path,
+        source: Path,
+        plan_root: Path | None = None,
+    ) -> list[str]:
         argv = [tool("west"), "build", "-b", target, "-d", str(build_dir), "--pristine", "auto"]
         for s in build.snippets:
             argv += ["-S", s]
         argv.append(str(source))
-        if build.extra_args:
-            argv += ["--", *build.extra_args]
-        return argv
+        maps = " ".join(
+            f"-ffile-prefix-map={p}={to}"
+            for p, to in zephyr_path_maps(build_dir, source, plan_root).items()
+        )
+        extra = list(build.extra_args)
+        for var in ("EXTRA_CFLAGS", "EXTRA_CXXFLAGS", "EXTRA_AFLAGS"):
+            # the plan's own value, if it sets one, keeps its flags (ours after them)
+            i = next((i for i, a in enumerate(extra) if a.startswith(f"-D{var}=")), None)
+            if i is None:
+                extra.append(f"-D{var}={maps}")
+            else:
+                extra[i] = f"{extra[i]} {maps}"
+        return [*argv, "--", *extra]
 
     def extra_files(self, build_dir: Path, source: Path) -> dict[str, Path]:
         # what flashing and QEMU need beyond the binaries (decision D5)
@@ -237,7 +289,14 @@ class EspIdf:
     # backtraces. Everything flasher_args.json names is added by extra_files.
     default_artifacts: tuple[str, ...] = ("flasher_args.json", "*.elf", "*.bin")
 
-    def command(self, build: Build, target: str, build_dir: Path, source: Path) -> list[str]:
+    def command(
+        self,
+        build: Build,
+        target: str,
+        build_dir: Path,
+        source: Path,
+        plan_root: Path | None = None,
+    ) -> list[str]:
         # sdkconfig in the build dir: ESP-IDF writes it into the project by default, which would
         # dirty the checkout and mix up builds for different chips.
         return [

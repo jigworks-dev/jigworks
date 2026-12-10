@@ -18,7 +18,7 @@ from pathlib import Path
 
 from jigworks.build import size
 from jigworks.build.artifacts import ArtifactStore
-from jigworks.build.systems import system_for
+from jigworks.build.systems import system_for, zephyr_path_maps
 from jigworks.plan.models import Build, ContainerRuntime, Plan
 from jigworks.records.models import (
     DiagnosisRecord,
@@ -45,12 +45,14 @@ class BuildContext:
     runtime: ContainerRuntime | None = None  # None: on the host (decision 0008)
 
 
-def build_command(build: Build, target: str, build_dir: Path, source: Path) -> list[str] | str:
+def build_command(
+    build: Build, target: str, build_dir: Path, source: Path, plan_root: Path | None = None
+) -> list[str] | str:
     """The build system's command for the target, or the plan's ``build.command`` (run through
     the shell)."""
     if build.command is not None:
         return build.command
-    return system_for(build).command(build, target, build_dir, source)
+    return system_for(build).command(build, target, build_dir, source, plan_root=plan_root)
 
 
 def artifact_patterns(build: Build) -> list[str]:
@@ -152,7 +154,7 @@ def _run_build(
     log_path: Path,
 ) -> TestRecord:
 
-    cmd: list[str] | str = build_command(build, target, tmp_dir, source)
+    cmd: list[str] | str = build_command(build, target, tmp_dir, source, ctx.plan_root)
     base = dict(os.environ if ctx.base_env is None else ctx.base_env)
     own = {
         **ctx.plan.defaults.env,
@@ -166,6 +168,14 @@ def _run_build(
         # what the build system adds, on top of what's already set
         added = system.environment(dict(base) | own)
         own |= {k: v for k, v in added.items() if base.get(k) != v or k in own}
+        if system.name == "zephyr":
+            # the path maps of its command, for what EXTRA_CFLAGS doesn't reach: native_sim's
+            # runner, built by its own Makefile, which takes this from the environment
+            maps = zephyr_path_maps(tmp_dir, source, ctx.plan_root)
+            own["NSI_BUILD_C_OPTIONS"] = " ".join(
+                [base.get("NSI_BUILD_C_OPTIONS", "")]
+                + [f"-ffile-prefix-map={p}={to}" for p, to in maps.items()]
+            ).strip()
     env = base | own
     record = TestRecord(
         kind="build",

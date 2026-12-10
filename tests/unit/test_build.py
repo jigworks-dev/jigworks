@@ -261,3 +261,49 @@ def test_the_west_workspace_is_found_without_west(tmp_path, monkeypatch):
     monkeypatch.delenv("ZEPHYR_BASE")
     assert provenance.west_workspace(app) is None
     assert provenance.west_workspace(ws / "zephyr") == ws.resolve()
+
+
+def test_zephyr_builds_map_their_paths_out_of_the_binary(tmp_path, monkeypatch):
+    """Debug info and __FILE__ carry the paths a build ran at; mapped to fixed names, a rebuild
+    from another checkout (jigworks repro) gives the same bytes. General paths first: GCC
+    applies the last map that matches. A plan's own EXTRA_CFLAGS keeps its flags."""
+    from jigworks.build.systems import Zephyr, zephyr_path_maps
+    from jigworks.plan.models import Build
+
+    ws = tmp_path / "ws"
+    (ws / ".west").mkdir(parents=True)
+    (ws / ".west" / "config").write_text("[manifest]\n")
+    plan = ws / "apps" / "proj"
+    source, build_dir = plan / "app", tmp_path / "home" / "builds" / "tmp-1"
+    for d in (source, build_dir):
+        d.mkdir(parents=True)
+    monkeypatch.delenv("ZEPHYR_BASE", raising=False)
+    maps = zephyr_path_maps(build_dir, source, plan)
+    assert maps == {
+        str(ws.resolve()): "/jigworks/ws",
+        str(plan.resolve()): "/jigworks/plan",
+        str(source.resolve()): "/jigworks/src",
+        str(build_dir.resolve()): "/jigworks/build",
+    }
+    order = list(maps.values())
+    assert (
+        order.index("/jigworks/ws") < order.index("/jigworks/plan") < order.index("/jigworks/src")
+    )
+    flags = " ".join(f"-ffile-prefix-map={p}={t}" for p, t in maps.items())
+    b = Build(id="app", targets=["native_sim"], extra_args=["-DEXTRA_CFLAGS=-DFOO=1", "-DX=1"])
+    argv = Zephyr().command(b, "native_sim", build_dir, source, plan_root=plan)
+    tail = argv[argv.index("--") + 1 :]
+    assert f"-DEXTRA_CFLAGS=-DFOO=1 {flags}" in tail and "-DX=1" in tail
+    assert f"-DEXTRA_CXXFLAGS={flags}" in tail and f"-DEXTRA_AFLAGS={flags}" in tail
+
+
+def test_a_skipped_job_has_nothing_to_reproduce():
+    """A test skipped because its build failed never ran: a rerun that skips it again isn't a
+    reproduction of anything (it said "reproduced" with --exact)."""
+    from jigworks.records.models import JobSummary
+    from jigworks.sched.repro import Comparison
+
+    skipped = JobSummary.model_construct(status="skipped", reason="build_failed", diagnoses=[])
+    c = Comparison(skipped, JobSummary.model_construct(status="skipped", diagnoses=[]))
+    assert c.never_ran and not c.reproduced
+    assert any("never ran" in ln for ln in c.lines())
