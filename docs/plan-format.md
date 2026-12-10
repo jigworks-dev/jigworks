@@ -30,8 +30,10 @@ container is a Linux runtime, so it satisfies their Linux-only rule. Builds run 
 project, build directory and west workspace mounted at their host paths), and so do
 test-kit `native_sim` tests: one container per attempt, its nodes run in it, removed at
 teardown; with an `ip` medium the container is the network (Jigworks adds `iproute2`,
-`ping` and `nc` to the image). Not yet (M4b): `bsim` and other runners in one; a run
-refuses them. On arm64 (Apple silicon), build `native_sim/native/64`: the default `native_sim` is a
+`ping` and `nc` to the image). `bsim` tests run there too: Jigworks builds BabbleSim in the
+image from the workspace's `tools/bsim/components` (once, into `<home>/work/bsim`) and gives
+it to `*_bsim` builds and the simulation. Not yet (M4b): twister and command tests in one;
+a run refuses them. On arm64 (Apple silicon), build `native_sim/native/64`: the default `native_sim` is a
 32-bit x86 build. A Zephyr build adds the workspace's Python packages
 (`scripts/requirements-base.txt`) to the image: Jigworks derives `jigworks-runtime:<hash>`
 from it once per (image, requirements) and records both.

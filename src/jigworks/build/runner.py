@@ -11,7 +11,7 @@ import shlex
 import shutil
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -208,6 +208,19 @@ def _run_build(
             inner["ZEPHYR_BASE"] = base["ZEPHYR_BASE"]
         argv = ["sh", "-c", cmd] if isinstance(cmd, str) else [Path(cmd[0]).name, *cmd[1:]]
         mounts = {ctx.plan_root, source, tmp_dir, cwd}
+        if is_bsim_target(target):
+            # BabbleSim, built in the runtime from the workspace's sources (decision 0008)
+            components = bsim_components(base, cwd)
+            if components is None:
+                return _broken(record, phase, NO_BSIM_SOURCES, "runtime_unavailable", t0)
+            try:
+                out = engine.babblesim(components, ctx.work / "bsim")
+            except RuntimeUnavailable as e:
+                return _broken(record, phase, str(e), "runtime_unavailable", t0)
+            inner["BSIM_OUT_PATH"] = str(out)
+            inner["BSIM_COMPONENTS_PATH"] = str(components)
+            mounts.add(out)
+            record.environment["runtime.bsim"] = out.name
         if inner.get("ZEPHYR_BASE"):
             mounts.add(Path(inner["ZEPHYR_BASE"]).parent)  # the west workspace
         cmd = engine.run_argv(
@@ -319,6 +332,35 @@ def _run_build(
     phase.duration_ms = int(elapsed * 1000)
     record.duration_ms = phase.duration_ms
     return record
+
+
+NO_BSIM_SOURCES = (
+    "a *_bsim build in a container runtime builds BabbleSim from the west workspace's sources "
+    "(tools/bsim/components), and this workspace has none: add the babblesim group "
+    "(west config manifest.group-filter -- +babblesim; west update), or set BSIM_COMPONENTS_PATH"
+)
+
+
+def is_bsim_target(target: str) -> bool:
+    """A BabbleSim board (``nrf52_bsim``, ``nrf5340bsim/nrf5340/cpunet``...)."""
+    return "bsim" in target.split("/")[0]
+
+
+def bsim_components(env: Mapping[str, str], cwd: Path) -> Path | None:
+    """BabbleSim's sources: ``$BSIM_COMPONENTS_PATH``, else the west workspace's."""
+    if env.get("BSIM_COMPONENTS_PATH"):
+        p = Path(env["BSIM_COMPONENTS_PATH"])
+        return p if (p / "common" / "Makefile").is_file() else None
+    roots = [Path(env["ZEPHYR_BASE"]).parent] if env.get("ZEPHYR_BASE") else []
+    from jigworks.build.provenance import west_workspace
+
+    ws = west_workspace(cwd)
+    roots += [ws] if ws else []
+    for r in roots:
+        p = r / "tools" / "bsim" / "components"
+        if (p / "common" / "Makefile").is_file():
+            return p
+    return None
 
 
 def _workspace_requirements(build: Build, env: dict[str, str], cwd: Path) -> Path | None:

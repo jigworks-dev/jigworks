@@ -43,6 +43,7 @@ class ContainerEngine:
             )
         self.name, self.cli = found
         self.image = runtime.image
+        self.base_image = runtime.image  # the plan's, before anything is derived from it
         self._rootless: bool | None = None
         self.home = "/tmp"  # HOME for a --user container (a derived image has its own)
 
@@ -223,6 +224,54 @@ class ContainerEngine:
         self.home = DERIVED_HOME
         return found
 
+    def babblesim(self, components: Path, out_root: Path) -> Path:
+        """BabbleSim built in this runtime from a workspace's sources (``components``: its
+        ``tools/bsim/components``), as ``*_bsim`` builds and the bsim provider need it: built
+        once per (image, the components' revisions) into ``out_root/<key>``, a host directory
+        mounted where it is, and reused. The sources aren't written to. Returns the directory
+        (``BSIM_OUT_PATH``)."""
+        import fcntl
+
+        components = components.resolve()
+        parts = [self.base_image]
+        for d in sorted(p for p in components.iterdir() if p.is_dir()):
+            rev = subprocess.run(
+                ["git", "-C", str(d), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip()
+            parts.append(f"{d.name}={rev or int(d.stat().st_mtime)}")
+        key = hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+        out = out_root.resolve() / key
+        done = out / ".jigworks-built"
+        out_root.mkdir(parents=True, exist_ok=True)
+        with (out_root / f"{key}.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # one build at a time; the others wait and reuse
+            if done.exists():
+                return out
+            shutil.rmtree(out, ignore_errors=True)
+            out.mkdir()
+            env = {"BSIM_OUT_PATH": str(out), "BSIM_COMPONENTS_PATH": str(components)}
+            argv = self.run_argv(
+                ["make", "-f", str(components / "common" / "Makefile"), "-j4", "everything"],
+                cwd=components.parent,  # the Makefile works on components/<name>
+                env=env,
+                mounts=[components.parent, out],
+            )
+            res = subprocess.run(
+                argv, env=os.environ | env, capture_output=True, text=True, check=False
+            )
+            if res.returncode != 0 or not (out / "bin" / "bs_2G4_phy_v1").exists():
+                (out_root / f"{key}.log").write_text(res.stdout + res.stderr)
+                raise RuntimeUnavailable(
+                    f"could not build BabbleSim from {components} in {self.image}: "
+                    f"{_make_error(res.stdout + res.stderr)} "
+                    f"(the whole log: {out_root / f'{key}.log'})"
+                )
+            done.write_text(self.base_image + "\n")
+        return out
+
     def _image_id(self, ref: str) -> str | None:
         res = subprocess.run(
             [self.cli, "image", "inspect", "--format", "{{.Id}}", ref],
@@ -273,6 +322,14 @@ def kill_inside(engine: ContainerEngine, name: str, pidfile: Path, grace_s: floa
         check=False,
     )
     pidfile.unlink(missing_ok=True)
+
+
+def _make_error(text: str) -> str:
+    """The error that stopped a make: the last compiler/linker ``error`` line, not make's own
+    closing ``*** [target] Error 1``."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    errors = [ln for ln in lines if "error" in ln.lower() and "***" not in ln]
+    return (errors or lines or [""])[-1][:300]
 
 
 def _last_line(text: str) -> str:

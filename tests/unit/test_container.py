@@ -148,3 +148,29 @@ def test_network_commands_run_as_root_in_a_user_container(monkeypatch):
     assert root[root.index("--user") + 1] == "0:0" and "HOME=/tmp" not in root
     eng._rootless = True
     assert eng.uid == 0 and "--user" not in eng.exec_argv("c", ["true"])
+
+
+def test_babblesim_is_rebuilt_for_new_sources_and_a_failure_says_why(tmp_path):
+    import os
+
+    exe = install(tmp_path / "bin")
+    components = tmp_path / "ws" / "tools" / "bsim" / "components"
+    (components / "common").mkdir(parents=True)
+    (components / "libUtilv1").mkdir()
+    makefile = components / "common" / "Makefile"
+    makefile.write_text(
+        "everything:\n\tmkdir -p $(BSIM_OUT_PATH)/bin\n\ttouch $(BSIM_OUT_PATH)/bin/bs_2G4_phy_v1\n"
+    )
+
+    def engine():
+        return ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+
+    first = engine().babblesim(components, tmp_path / "bsim")
+    assert (first / "bin" / "bs_2G4_phy_v1").exists()
+    assert engine().babblesim(components, tmp_path / "bsim") == first  # reused
+    os.utime(components / "libUtilv1", (1, 1))  # another revision of a component
+    assert engine().babblesim(components, tmp_path / "bsim") != first
+    os.utime(components / "libUtilv1", (2, 2))
+    makefile.write_text("everything:\n\t@echo 'gcc: error: no 32-bit libc' >&2; false\n")
+    with pytest.raises(RuntimeUnavailable, match=r"could not build BabbleSim.*no 32-bit libc"):
+        engine().babblesim(components, tmp_path / "bsim")

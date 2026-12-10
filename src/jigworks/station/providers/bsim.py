@@ -31,6 +31,7 @@ import subprocess
 from pathlib import Path
 
 from jigworks.station.children import register
+from jigworks.station.container import PID_WRAPPER, ContainerEngine, kill_inside
 from jigworks.station.drivers.base import ActionLog, DriverError, FlashImage
 from jigworks.station.handle import Node, StationHandle
 from jigworks.station.providers.qemu import QemuConsole, QemuFlash, QemuInstance, QemuPower
@@ -76,6 +77,9 @@ class BsimDevice(QemuInstance):
         self.sim_id = sim_id
         self.seed = seed
         self.started = False
+        # A container runtime: (engine, container name); the device runs there through exec
+        self.container: tuple[ContainerEngine, str] | None = None
+        self.pidfile: Path | None = None
 
     def argv(self) -> list[str]:
         if self.kernel is None:
@@ -83,7 +87,16 @@ class BsimDevice(QemuInstance):
         argv = [str(self.kernel), f"-s={self.sim_id}", f"-d={self.index}"]
         if self.seed is not None:
             argv.append(f"-rs={self.seed}")
+        if self.container is not None and self.pidfile is not None:
+            engine, name = self.container
+            wrap = ["sh", "-c", PID_WRAPPER, str(self.pidfile)]
+            return engine.exec_argv(name, [*wrap, *argv], interactive=True)
         return argv
+
+    def stop(self, power_off: bool = True) -> None:
+        if self.container is not None and self.pidfile is not None and self.proc is not None:
+            kill_inside(*self.container, self.pidfile)  # the client's death doesn't reach it
+        super().stop(power_off)
 
     def start(self) -> None:
         if self.started and self.kernel is not None:
@@ -158,16 +171,22 @@ class BsimSimulation:
         devices: dict[str, BsimDevice],
         results: Path,
         attachments: Path | None,
+        container: tuple[ContainerEngine, str] | None = None,
+        phy_pidfile: Path | None = None,
     ):
         self.sim_id = sim_id
         self.phy = phy
         self.devices = devices
         self.results = results
         self.attachments = attachments
+        self.container = container
+        self.phy_pidfile = phy_pidfile
 
     def stop(self) -> None:
         for d in self.devices.values():
             d.stop()
+        if self.container is not None and self.phy_pidfile is not None:
+            kill_inside(*self.container, self.phy_pidfile)
         if self.phy.poll() is None:
             self.phy.terminate()
             try:
@@ -175,6 +194,9 @@ class BsimSimulation:
             except subprocess.TimeoutExpired:
                 self.phy.kill()
                 self.phy.wait(timeout=5)
+        if self.container is not None:
+            engine, name = self.container
+            engine.remove(name)  # its FIFOs (in its /tmp) go with it
 
     def verify_stopped(self) -> list[str]:
         """What outlived teardown: roles, ``phy``, or ``fifos`` that couldn't be removed."""
@@ -186,6 +208,11 @@ class BsimSimulation:
                 shutil.move(str(self.results), str(self.attachments / "radio"))
             else:
                 shutil.rmtree(self.results, ignore_errors=True)
+        if self.container is not None:
+            engine, name = self.container
+            if name in engine.labelled():
+                left.append("container")
+            return left
         fifos = fifo_dir(self.sim_id)
         if fifos.exists():
             shutil.rmtree(fifos, ignore_errors=True)
@@ -202,9 +229,15 @@ def open_bsim(
     seed: int | None,
     sim_length_s: float | None = DEFAULT_SIM_LENGTH_S,
     actions: ActionLog | None = None,
+    container: tuple[ContainerEngine, str] | None = None,
+    out: Path | None = None,
+    workdir: Path | None = None,
 ) -> tuple[StationHandle, BsimSimulation]:
+    """The PHY and devices of one attempt. With ``container`` (a started container: decision
+    0008) they run in it, BabbleSim from ``out`` (built in the runtime), and teardown removes
+    it; ``workdir`` (mounted in it) holds their pid files."""
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
-    out = bsim_out_path()
+    out = out or bsim_out_path()
     bin_dir = out / "bin"
     results = out / "results" / sim_id
     for stale in (fifo_dir(sim_id), results):  # a stale simulation of the same id
@@ -214,10 +247,20 @@ def open_bsim(
         phy_argv.append(f"-rs={seed}")
     phy_argv.append(f"-sim_length={int((sim_length_s or DEFAULT_SIM_LENGTH_S) * 1e6)}")
     phy_log = attachments / "phy.log" if attachments else None
+    phy_pidfile = None
+    if container is not None:
+        assert workdir is not None
+        workdir.mkdir(parents=True, exist_ok=True)
+        phy_pidfile = workdir / "phy.pid"
+        engine, name = container
+        wrap = ["sh", "-c", PID_WRAPPER, str(phy_pidfile)]
+        run_argv = engine.exec_argv(name, [*wrap, *phy_argv], cwd=bin_dir, interactive=False)
+    else:
+        run_argv = phy_argv
     with actions.track("bsim", "phy", " ".join(phy_argv[1:])):
         logf = phy_log.open("wb") if phy_log else subprocess.DEVNULL
         phy = subprocess.Popen(
-            phy_argv,
+            run_argv,
             cwd=bin_dir,
             stdout=logf,
             stderr=subprocess.STDOUT,
@@ -236,6 +279,10 @@ def open_bsim(
             dev, attachments / f"console-{role}.log" if attachments else None, actions
         )
         console.open()
+        if container is not None:
+            assert workdir is not None
+            dev.container = container
+            dev.pidfile = workdir / f"{role}.pid"
         devices[role] = dev
         nodes[role] = Node(
             role,
@@ -247,4 +294,6 @@ def open_bsim(
             actions,
         )
     handle = StationHandle(id=f"bsim/{sim_id}", nodes=nodes, actions=actions)
-    return handle, BsimSimulation(sim_id, phy, devices, results, attachments)
+    return handle, BsimSimulation(
+        sim_id, phy, devices, results, attachments, container, phy_pidfile
+    )

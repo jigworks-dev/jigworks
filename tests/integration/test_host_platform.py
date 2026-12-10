@@ -88,9 +88,7 @@ def test_a_container_runtime_satisfies_linux_only_simulators(tmp_path, home, mon
     check_plan(lp)
     assert not [d for d in lp.diagnostics if d.severity == "error"], lp.diagnostics
     assert not [d for d in lp.diagnostics if d.code == "linux_only"]
-    with pytest.raises(
-        RunError, match="in a container runtime, only test-kit native_sim tests run yet"
-    ):
+    with pytest.raises(RunError, match="in a container runtime, only test-kit native_sim and bsim"):
         Engine(home).prepare(RunRequest(plan_root=root))
 
 
@@ -191,3 +189,64 @@ def test_native_sim_nodes_in_a_container_runtime(project, home, fake_lab, monkey
     assert not list((exe.parent / "docker-state").glob("*.json"))  # no container left
     builds = [c for c in log if c[:2] == ["run", "--rm"]]
     assert len(builds) == 2  # both builds ran in the image
+
+
+def test_bsim_devices_in_a_container_runtime(project, home, fake_lab, monkeypatch, tmp_path):
+    """Decision 0008: with a container runtime, BabbleSim is built in it from the workspace's
+    sources (once, shared by the builds and the test), *_bsim builds get it, and the PHY and
+    devices run in the attempt's container, which teardown removes."""
+    import getpass
+    import os
+    import shutil
+    import sys
+
+    from tests.helpers.fake_engine import calls, install
+    from tests.integration import test_bsim
+
+    exe = install(project.parent / "bin")
+    monkeypatch.setenv("PATH", f"{exe.parent}:{os.environ['PATH']}")
+    monkeypatch.setattr(check, "HOST_PLATFORM", "darwin")
+    monkeypatch.delenv("BSIM_OUT_PATH", raising=False)
+    monkeypatch.setenv("USER", getpass.getuser())
+    components = tmp_path / "ws" / "tools" / "bsim" / "components"
+    (components / "common").mkdir(parents=True)
+    (components / "ext_2G4_phy_v1").mkdir()
+    (components / "phy.py").write_text(test_bsim.FAKE_PHY.format(py=sys.executable))
+    (components / "common" / "Makefile").write_text(
+        "everything:\n"
+        "\tmkdir -p $(BSIM_OUT_PATH)/bin\n"
+        "\tcp $(BSIM_COMPONENTS_PATH)/phy.py $(BSIM_OUT_PATH)/bin/bs_2G4_phy_v1\n"
+        "\tchmod +x $(BSIM_OUT_PATH)/bin/bs_2G4_phy_v1\n"
+    )
+    monkeypatch.setenv("BSIM_COMPONENTS_PATH", str(components))
+    test_bsim._project(project)
+    plan = project / "jigworks.yaml"
+    image = "sha256:" + "b" * 64
+    plan.write_text(
+        plan.read_text().replace(
+            "defaults:\n", f"defaults:\n  runtime: {{ image: '{image}' }}\n", 1
+        )
+    )
+    try:
+        record, _, _ = run(project, home, fake_lab, filters=Filters(tests=["ble"]))
+    finally:
+        for d in (Path("/tmp") / f"bs_{getpass.getuser()}").glob("jw_*"):
+            shutil.rmtree(d, ignore_errors=True)  # the fake PHY's FIFOs: on this host, here
+    by_key = {j.key: (j.status, j.reason) for j in record.jobs}
+    assert by_key["test:ble:sim:nrf52_bsim"] == ("passed", None), by_key
+    (rec,) = [r for r in records(home, record.run_id) if r.test_id == "demo/ble"]
+    assert not [d for d in rec.diagnoses if d.code in ("sim_cleanup_failed", "orphans_killed")]
+    log = calls(exe)
+    makes = [c for c in log if c[:2] == ["run", "--rm"] and "make" in c]
+    assert len(makes) == 1  # BabbleSim built once, for both builds and the test
+    (built,) = [p for p in (Path(home.work) / "bsim").iterdir() if p.is_dir()]
+    build_runs = [c for c in log if c[:2] == ["run", "--rm"] and "make" not in c]
+    assert len(build_runs) == 2 and all("BSIM_OUT_PATH" in c for c in build_runs)
+    started = [c for c in log if c[:2] == ["run", "-d"]]
+    assert len(started) == 1 and str(built) in " ".join(started[0])  # mounted
+    name = started[0][started[0].index("--name") + 1]
+    assert any(c[0] == "exec" and "bs_2G4_phy_v1" in " ".join(c) for c in log)
+    assert ["rm", "-f", name] in log
+    assert not list((exe.parent / "docker-state").glob("*.json"))
+    attempt = next(Path(home.results).rglob("console-central.log")).parent.parent
+    assert (attempt / "attachments" / "radio" / "d_2G4_00.Tx.csv").exists()

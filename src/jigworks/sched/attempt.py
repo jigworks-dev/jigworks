@@ -13,7 +13,7 @@ import socket
 import sys
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -125,7 +125,7 @@ def _attachment_list(attempt_dir: Path) -> set[str]:
 NETWORK_PACKAGES = ("iproute2", "iputils-ping", "netcat-openbsd")
 
 
-def _start_container(spec: AttemptSpec) -> tuple[Any, str]:
+def _start_container(spec: AttemptSpec, extra_mounts: Iterable[Path] = ()) -> tuple[Any, str]:
     """The attempt's container (decision 0008): the paths its nodes touch (their images, the
     work and attempt directories) mounted where they are, labelled with this process, and
     written to the attempt's ledger before anything runs in it."""
@@ -145,6 +145,7 @@ def _start_container(spec: AttemptSpec) -> tuple[Any, str]:
     for node in spec.nodes.values():
         mounts |= {Path(f).parent for f in node.files.values()}
     mounts |= {Path(f).parent for f in spec.artifact_files.values()}
+    mounts |= set(extra_mounts)
     for m in mounts:
         m.mkdir(parents=True, exist_ok=True)
     network = (spec.medium or {}).get("kind") in ("ip", "ethernet")
@@ -165,6 +166,27 @@ def _start_container(spec: AttemptSpec) -> tuple[Any, str]:
     except RuntimeUnavailable as e:
         raise DriverError(str(e), code="sim_setup_failed") from e
     return engine, name
+
+
+def _bsim_in_runtime(spec: AttemptSpec) -> Path:
+    """BabbleSim built in the attempt's runtime (the one its builds used: same image, same
+    sources, so this finds what they built)."""
+    from jigworks.build.runner import NO_BSIM_SOURCES, bsim_components
+    from jigworks.plan.models import ContainerRuntime
+    from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+
+    assert spec.runtime_image is not None
+    components = bsim_components(os.environ, Path(spec.attempt_dir))
+    if components is None:
+        raise DriverError(NO_BSIM_SOURCES, code="sim_setup_failed")
+    work = Path(spec.work_dir).parent.parent if spec.work_dir else Path(spec.attempt_dir)
+    try:
+        engine = ContainerEngine(
+            ContainerRuntime(image=spec.runtime_image, engine=spec.runtime_engine)  # type: ignore[arg-type]
+        )
+        return engine.babblesim(components, work / "bsim")
+    except RuntimeUnavailable as e:
+        raise DriverError(str(e), code="sim_setup_failed") from e
 
 
 def _run_on_node(
@@ -228,14 +250,24 @@ def _run_on_node(
 
             from jigworks.station.providers.bsim import open_bsim
 
-            handle, sim = open_bsim(
-                list(spec.nodes) or ["dut"],
-                spec.target or "nrf52_bsim",
-                f"jw_{secrets.token_hex(6)}",  # the simulation id: FIFOs and radio dumps
-                attachments,
-                spec.seed,
-                sim_length_s=spec.sim_length_s,
-            )
+            out = _bsim_in_runtime(spec) if spec.runtime_image else None
+            container = _start_container(spec, [out]) if out is not None else None
+            try:
+                handle, sim = open_bsim(
+                    list(spec.nodes) or ["dut"],
+                    spec.target or "nrf52_bsim",
+                    f"jw_{secrets.token_hex(6)}",  # the simulation id: FIFOs and radio dumps
+                    attachments,
+                    spec.seed,
+                    sim_length_s=spec.sim_length_s,
+                    container=container,
+                    out=out,
+                    workdir=Path(spec.work_dir or spec.attempt_dir) / "bsim",
+                )
+            except BaseException:
+                if container is not None:
+                    container[0].remove(container[1])
+                raise
         else:
             raise DriverError(
                 f"provider {spec.provider!r} can't run the test kit yet", code="not_supported"

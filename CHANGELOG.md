@@ -23,7 +23,7 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   before it starts), each node runs in it through `exec`, a stopped node is killed inside it
   (the client's death doesn't reach it), and teardown removes the container; a killed
   attempt's ledger sweep removes it too. So `native_sim` runs on a Mac with Docker. Not yet:
-  BabbleSim, and other runners in a container.
+  other runners (twister, commands) in a container.
 * A Zephyr build in a container runtime gets the workspace's Python packages
   (`scripts/requirements-base.txt`), which published images can't carry: Jigworks derives an
   image from the plan's with them installed, once per (image, requirements) and reused
@@ -36,6 +36,18 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   are. Derived images accept a moved suite's codename (an image tracking `stable` may carry
   lists from before it moved). Verified: `examples/ip-ping` (clean and lossy) passes in a
   container on a Mac (Docker Desktop, arm64) and on Linux (rootful Docker Engine, amd64).
+* BabbleSim in a container runtime: Jigworks builds it in the image from the west workspace's
+  own sources (`tools/bsim/components`, or `$BSIM_COMPONENTS_PATH`), once per (image,
+  component revisions), into `<home>/work/bsim/<key>` (about 20 MB, under a minute), and
+  shares it: `*_bsim` builds get `BSIM_OUT_PATH`/`BSIM_COMPONENTS_PATH` pointing at it, and
+  a `bsim` test's PHY and devices run in the attempt's container (killed inside, the
+  container removed at teardown, radio dumps attached as before). A workspace without the
+  BabbleSim sources gets a message saying how to add them. Verified: `examples/ble-link`'s
+  `bsim` variants pass in a container on Linux (rootful Docker Engine, amd64) with no
+  BabbleSim on the host's environment.
+* Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
+  the host needed); derived images get a home any uid can read, with the image's root CMake
+  registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.
 * `native_sim` nodes get `-uart_stdinout` only when the executable has it: an app without the
   native UART driver (Zephyr's hello world, its console on stdout) refused the option and
   exited.

@@ -251,11 +251,11 @@ class Engine:
             for j in graph.jobs
             if j.runtime is not None
             and j.kind == "test"
-            and not (j.provider == "native_sim" and j.runner == "jigworks")
+            and not (j.provider in ("native_sim", "bsim") and j.runner == "jigworks")
         )
         if in_container:
             raise RunError(
-                f"{', '.join(in_container)}: in a container runtime, only test-kit native_sim "
+                f"{', '.join(in_container)}: in a container runtime, only test-kit native_sim and bsim "
                 "tests run yet (decision 0008, M4b)"
             )
         if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
