@@ -23,7 +23,7 @@ from jigworks.plan.models import ContainerRuntime
 
 ENGINES = ("docker", "podman")
 DERIVED_HOME = "/home/jigworks"
-DERIVED_FORMAT = "2"  # bump when the derived image's Dockerfile changes
+DERIVED_FORMAT = "3"  # bump when the derived image's Dockerfile changes
 LABEL = "dev.jigworks"  # label prefix: dev.jigworks.owner, dev.jigworks.attempt
 
 
@@ -63,19 +63,32 @@ class ContainerEngine:
             self._rootless = res.returncode == 0 and ("rootless" in out or out == "true")
         return self._rootless
 
+    @property
+    def maps_user(self) -> bool:
+        """Processes run as the caller's uid (rootful Linux), not as the container's root."""
+        return sys.platform.startswith("linux") and not self.rootless
+
+    @property
+    def uid(self) -> int:
+        """The uid processes in the container run as."""
+        return os.getuid() if self.maps_user else 0
+
     def _common(
         self,
         cwd: Path | None,
         env: Iterable[str],
         mounts: Iterable[Path],
         labels: Mapping[str, str],
+        root: bool = False,
     ) -> list[str]:
         out: list[str] = []
         for k, v in sorted(labels.items()):
             out += ["--label", f"{LABEL}.{k}={v}"]
         for m in sorted({Path(p).resolve() for p in mounts}):
             out += ["-v", f"{m}:{m}"]
-        if sys.platform.startswith("linux") and not self.rootless:
+        if root:
+            out += ["--user", "0:0"]  # in a container started as the user: network setup
+        elif self.maps_user:
             # files written to the mounts belong to the user, not root; such a user has no
             # passwd entry, so no home. (Docker Desktop and Podman machine map ownership
             # themselves, and root keeps its home, where an image may have registered things:
@@ -138,19 +151,26 @@ class ContainerEngine:
         cwd: Path | None = None,
         env: Iterable[str] = (),
         interactive: bool = True,
+        root: bool = False,
     ) -> list[str]:
         head = [self.cli, "exec"] + (["-i"] if interactive else [])
-        return head + self._common(cwd, env, (), {}) + [name, *argv]
+        return head + self._common(cwd, env, (), {}, root=root) + [name, *argv]
 
     def with_requirements(self, requirements: Path) -> str:
         """Use an image derived from this one with ``requirements`` (a pip requirements file:
-        a workspace's own Python packages, which the published images can't carry) installed,
-        built once per (image, file content) and tagged by both. Returns the derived image's
-        id; later ``run_argv``/``start`` use it."""
+        a workspace's own Python packages, which the published images can't carry)."""
+        return self.derive(requirements=requirements)
+
+    def derive(self, requirements: Path | None = None, packages: Iterable[str] = ()) -> str:
+        """Use an image derived from this one with what the consumer adds (decision 0008): a
+        workspace's Python ``requirements``, and Debian ``packages`` (the tools a simulated
+        network needs). Built once per (image, additions), tagged by their hash, and reused.
+        Returns the derived image's id; later ``run_argv``/``start`` use it."""
+        pkgs = sorted(set(packages))
         digest = hashlib.sha256(DERIVED_FORMAT.encode() + b"\0" + self.image.encode())
-        digest.update(b"\0" + requirements.read_bytes())
-        key = digest.hexdigest()[:16]
-        tag = f"jigworks-runtime:{key}"
+        digest.update(b"\0" + (requirements.read_bytes() if requirements else b""))
+        digest.update(b"\0" + " ".join(pkgs).encode())
+        tag = f"jigworks-runtime:{digest.hexdigest()[:16]}"
         found = self._image_id(tag)
         if found is None:
             base = self.image
@@ -161,20 +181,32 @@ class ContainerEngine:
                 subprocess.run(
                     [self.cli, "tag", self.image, base], capture_output=True, check=False
                 )
+            what = [x for x in (requirements.name if requirements else "", " ".join(pkgs)) if x]
+            lines = [f"# derived by Jigworks: {self.image} + {' + '.join(what)}", f"FROM {base}"]
+            if pkgs:
+                lines.append(
+                    # an image tracking a suite (stable) may carry lists from before it
+                    # moved on: take the codename it has now
+                    "RUN apt-get update --allow-releaseinfo-change"
+                    " && apt-get install -y --no-install-recommends "
+                    f"{' '.join(pkgs)} && rm -rf /var/lib/apt/lists/*"
+                )
             with tempfile.TemporaryDirectory(prefix="jw-runtime-") as ctx:
-                shutil.copyfile(requirements, Path(ctx) / "requirements.txt")
-                (Path(ctx) / "Dockerfile").write_text(
-                    f"# derived by Jigworks: {self.image} + {requirements}\n"
-                    f"FROM {base}\n"
-                    "COPY requirements.txt /tmp/jigworks-requirements.txt\n"
-                    "RUN pip install --no-cache-dir -r /tmp/jigworks-requirements.txt"
-                    " && rm /tmp/jigworks-requirements.txt\n"
-                    # a home any user can read, with what the image registered for root (the
-                    # Zephyr SDK's CMake package): on Linux the build runs as the caller's uid
+                if requirements is not None:
+                    shutil.copyfile(requirements, Path(ctx) / "requirements.txt")
+                    lines += [
+                        "COPY requirements.txt /tmp/jigworks-requirements.txt",
+                        "RUN pip install --no-cache-dir -r /tmp/jigworks-requirements.txt"
+                        " && rm /tmp/jigworks-requirements.txt",
+                    ]
+                # a home any user can read, with what the image registered for root (the
+                # Zephyr SDK's CMake package): on Linux processes run as the caller's uid
+                lines.append(
                     f"RUN mkdir -p {DERIVED_HOME}"
                     f" && if [ -d /root/.cmake ]; then cp -a /root/.cmake {DERIVED_HOME}/; fi"
-                    f" && chmod -R a+rwX {DERIVED_HOME}\n"
+                    f" && chmod -R a+rwX {DERIVED_HOME}"
                 )
+                (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n")
                 res = subprocess.run(
                     [self.cli, "build", "-q", "-t", tag, ctx],
                     capture_output=True,
@@ -184,7 +216,7 @@ class ContainerEngine:
             found = self._image_id(tag) if res.returncode == 0 else None
             if found is None:
                 raise RuntimeUnavailable(
-                    f"could not add {requirements.name} to {self.image}: "
+                    f"could not add {' + '.join(what)} to {self.image}: "
                     f"{_last_line(res.stderr) or _last_line(res.stdout)}"
                 )
         self.image = found

@@ -179,12 +179,8 @@ def open_native_sim(
     run in it, and teardown removes it."""
     actions = actions or ActionLog(path=attachments / "driver-actions.log" if attachments else None)
     network = None
-    if container is not None and medium is not None and medium.get("kind") in ("ip", "ethernet"):
-        raise DriverError(
-            "an ip medium in a container runtime is not supported yet (M4b)", code="not_supported"
-        )
     if medium is not None and medium.get("kind") in ("ip", "ethernet"):
-        network = SimNetwork(workdir / "net", actions)
+        network = SimNetwork(workdir / "net", actions, container=container)
         network.start()
         try:
             network.build(roles, list(medium.get("impairments") or []))
@@ -203,7 +199,8 @@ def open_native_sim(
         console.open()
         if network is not None:
             inst.net = network.nodes[role]
-            inst.wrapper = network.enter()
+            if container is None:  # in a container, the node is in the network already
+                inst.wrapper = network.enter()
         inst.container = container
         instances[role] = inst
         nodes[role] = Node(

@@ -23,12 +23,19 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   before it starts), each node runs in it through `exec`, a stopped node is killed inside it
   (the client's death doesn't reach it), and teardown removes the container; a killed
   attempt's ledger sweep removes it too. So `native_sim` runs on a Mac with Docker. Not yet:
-  an `ip` medium, BabbleSim, and other runners in a container.
+  BabbleSim, and other runners in a container.
 * A Zephyr build in a container runtime gets the workspace's Python packages
   (`scripts/requirements-base.txt`), which published images can't carry: Jigworks derives an
   image from the plan's with them installed, once per (image, requirements) and reused
   (`jigworks-runtime:<hash>`); the record names both images. So a plan names the published
   image as is.
+* An `ip` medium in a container runtime: the attempt's container is the simulated network
+  (`NET_ADMIN`, `/dev/net/tun`); `ip`, `tc` and `t.network.run` commands run in it as root,
+  and each TAP belongs to the uid its node runs as. The image gets `iproute2`,
+  `iputils-ping` and `netcat-openbsd` derived in, the way a workspace's Python packages
+  are. Derived images accept a moved suite's codename (an image tracking `stable` may carry
+  lists from before it moved). Verified: `examples/ip-ping` (clean and lossy) passes in a
+  container on a Mac (Docker Desktop, arm64) and on Linux (rootful Docker Engine, amd64).
 * `native_sim` nodes get `-uart_stdinout` only when the executable has it: an app without the
   native UART driver (Zephyr's hello world, its console on stdout) refused the option and
   exited.

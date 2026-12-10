@@ -93,9 +93,20 @@ class SimNetwork:
     nodes: dict[str, NetNode] = field(default_factory=dict)
     holder: subprocess.Popen[str] | None = None
     pid: int | None = None
+    # A container runtime (decision 0008): (engine, container name). The container is the
+    # namespace: commands run in it as root through exec, it goes away with the container.
+    container: tuple[Any, str] | None = None
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
+        if self.container is not None:
+            res = self.run(["ip", "link", "set", "lo", "up"], check=False)
+            if res.returncode != 0:
+                raise NetworkError(
+                    f"the runtime's container can't set up a network: {res.stdout.strip()} "
+                    "(it needs iproute2, NET_ADMIN and /dev/net/tun)"
+                )
+            return
         for tool in ("nsenter", "ip", "tc"):
             if shutil.which(tool) is None:
                 raise NetworkError(f"{tool} not found on PATH (util-linux, iproute2)")
@@ -128,6 +139,9 @@ class SimNetwork:
 
     def enter(self) -> list[str]:
         """Prefix that runs a command inside the namespace."""
+        if self.container is not None:
+            engine, name = self.container
+            return engine.exec_argv(name, [], interactive=False, root=True)
         assert self.pid is not None, "network not started"
         return ["nsenter", f"--target={self.pid}", "--user", "--net", "--preserve-credentials"]
 
@@ -176,7 +190,9 @@ class SimNetwork:
             n = NetNode(
                 role, f"jw-{i}", f"02:4a:57:00:00:{i + 1:02x}", f"{SUBNET}.{i + 1}", mark=i + 1
             )
-            self.run(["ip", "tuntap", "add", "dev", n.tap, "mode", "tap"])
+            owner = [] if self.container is None else ["user", str(self.container[0].uid)]
+            # in a container the node may not be root (rootful Linux): it owns its TAP
+            self.run(["ip", "tuntap", "add", "dev", n.tap, "mode", "tap", *owner])
             self.run(["ip", "link", "set", n.tap, "master", BRIDGE])
             self.run(["ip", "link", "set", n.tap, "up"])
             self.nodes[role] = n

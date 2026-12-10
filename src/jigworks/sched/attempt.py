@@ -120,6 +120,11 @@ def _attachment_list(attempt_dir: Path) -> set[str]:
     return {str(p.relative_to(attempt_dir)) for p in root.rglob("*") if p.is_file()}
 
 
+# What a simulated network needs in a runtime's image: ip and tc, and the tools tests run on
+# it (t.network.run)
+NETWORK_PACKAGES = ("iproute2", "iputils-ping", "netcat-openbsd")
+
+
 def _start_container(spec: AttemptSpec) -> tuple[Any, str]:
     """The attempt's container (decision 0008): the paths its nodes touch (their images, the
     work and attempt directories) mounted where they are, labelled with this process, and
@@ -142,12 +147,20 @@ def _start_container(spec: AttemptSpec) -> tuple[Any, str]:
     mounts |= {Path(f).parent for f in spec.artifact_files.values()}
     for m in mounts:
         m.mkdir(parents=True, exist_ok=True)
+    network = (spec.medium or {}).get("kind") in ("ip", "ethernet")
+    try:
+        if network:  # the container is the simulated network (and the test's end of it)
+            engine.derive(packages=NETWORK_PACKAGES)
+    except RuntimeUnavailable as e:
+        raise DriverError(str(e), code="sim_setup_failed") from e
     children.register_container(name, engine.cli)  # before it exists: a kill now still sweeps
     try:
         engine.start(
             name,
             mounts=mounts,
             labels={"owner": str(os.getpid()), "attempt": f"{spec.job_id}-{spec.attempt}"},
+            caps=["NET_ADMIN"] if network else [],
+            devices=["/dev/net/tun"] if network else [],
         )
     except RuntimeUnavailable as e:
         raise DriverError(str(e), code="sim_setup_failed") from e

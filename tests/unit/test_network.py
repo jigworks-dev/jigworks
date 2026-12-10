@@ -3,6 +3,8 @@ tc commands for them, and the options each node gets."""
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 from jigworks.station.drivers.base import DriverError
@@ -77,3 +79,32 @@ def test_node_args_follow_what_the_build_accepts():
     with pytest.raises(DriverError) as e:
         n.node_args(frozenset({"-seed"}))
     assert e.value.code == "sim_setup_failed"
+
+
+def test_in_a_container_the_container_is_the_network(tmp_path):
+    """Decision 0008: no helper or nsenter; commands run in the attempt's container as root,
+    and each TAP belongs to the uid the nodes run as there."""
+    from jigworks.station.drivers.base import ActionLog
+    from jigworks.station.network import SimNetwork
+
+    class Engine:
+        uid = 1000
+
+        def exec_argv(self, name, argv, *, interactive=True, root=False):
+            assert root and not interactive
+            return ["docker", "exec", "--user", "0:0", name, *argv]
+
+    ran: list[list[str]] = []
+    net = SimNetwork(tmp_path, ActionLog(), container=(Engine(), "jw-c"))
+
+    def run(argv, check=True, timeout=30):
+        ran.append([*net.enter(), *argv])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    net.run = run  # type: ignore[method-assign]
+    net.start()
+    net.build(["server", "client"], [])
+    assert all(c[:5] == ["docker", "exec", "--user", "0:0", "jw-c"] for c in ran)
+    taps = [c[5:] for c in ran if c[5:8] == ["ip", "tuntap", "add"]]
+    assert taps and all(t[-2:] == ["user", "1000"] for t in taps)
+    assert net.holder is None and net.verify_stopped()

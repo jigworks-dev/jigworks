@@ -117,3 +117,34 @@ def test_user_mapping_only_on_a_rootful_linux_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(container.sys, "platform", "darwin")
     eng._rootless = False
     assert "--user" not in eng.run_argv(["true"])
+
+
+def test_a_derived_image_can_add_debian_packages(tmp_path):
+    """A simulated network needs ip and tc in the image: packages are derived the same way,
+    and the pair (requirements, packages) picks the image."""
+    exe = install(tmp_path / "bin")
+
+    def engine():
+        return ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+
+    net = engine().derive(packages=["iproute2", "iputils-ping"])
+    assert engine().derive(packages=["iputils-ping", "iproute2"]) == net  # order doesn't matter
+    req = tmp_path / "requirements-base.txt"
+    req.write_text("pyelftools\n")
+    assert engine().derive(requirements=req) != net
+    assert len([c for c in calls(exe) if c[0] == "build"]) == 2
+
+
+def test_network_commands_run_as_root_in_a_user_container(monkeypatch):
+    from jigworks.station import container
+
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": "/x/docker"}.get)
+    monkeypatch.setattr(container.sys, "platform", "linux")
+    eng._rootless = False
+    assert eng.uid == container.os.getuid()
+    plain = eng.exec_argv("c", ["true"])
+    assert plain[plain.index("--user") + 1] != "0:0"
+    root = eng.exec_argv("c", ["true"], root=True)
+    assert root[root.index("--user") + 1] == "0:0" and "HOME=/tmp" not in root
+    eng._rootless = True
+    assert eng.uid == 0 and "--user" not in eng.exec_argv("c", ["true"])
