@@ -132,6 +132,7 @@ def test_a_failed_build_leaves_nothing_but_its_log(fake_west, tmp_path, monkeypa
     assert "boom" in (b.envs_dir / "zephyr" / f"{spec.id}.failed.log").read_text()
     monkeypatch.delenv("FAKE_WEST_FAIL")
     assert (b.zephyr(spec) / instances.MARKER).is_file()  # tried again next time
+    assert not (b.envs_dir / "zephyr" / f"{spec.id}.failed.log").exists()
 
 
 def test_no_room_is_an_error(fake_west, tmp_path, monkeypatch):

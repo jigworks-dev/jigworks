@@ -303,6 +303,7 @@ class Builder:
                 failed = self.envs_dir / "zephyr" / f"{spec.id}.failed.log"
                 failed.write_text(keep)
                 raise
+            (self.envs_dir / "zephyr" / f"{spec.id}.failed.log").unlink(missing_ok=True)
             (inst / MARKER).write_text(
                 json.dumps(
                     {

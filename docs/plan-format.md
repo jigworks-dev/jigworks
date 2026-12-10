@@ -72,16 +72,36 @@ Which environment a build gets:
 
 - A build whose plan names nothing uses the one Jigworks finds (the workspace `west` finds, or
   `$ZEPHYR_BASE`'s; `$IDF_PATH`), as before environments; it's recorded the same way.
-- A build that names one gets the first match among that one and the environments **adopted**
-  on this machine (`jigworks env adopt <path>`: a west workspace or an ESP-IDF checkout).
+- A build that names one gets the first match among that one, the environments **adopted**
+  on this machine (`jigworks env adopt <path>`: a west workspace or an ESP-IDF checkout) and
+  those Jigworks **built**. When none matches, Jigworks builds it (unless the machine's
+  `environments.build` is `off`) in `<home>/envs/<kind>/<id>`, once, under a lock: for
+  Zephyr, a west workspace of Zephyr's manifest at that commit (narrowed to `projects:`, plus
+  BabbleSim when a target is `*_bsim`) or of the plan's manifest, cloned from the most
+  recently used workspace here where it can, with its own Python environment (its
+  requirements and its west, which its builds use) and BabbleSim built on x86-64 Linux; for
+  ESP-IDF, the release's tag with `install.sh` for the chips built (tools shared in
+  `<home>/toolchains/espressif`). The run shows `env  building ...` meanwhile.
   West runs in that workspace, with `ZEPHYR_BASE` set to its Zephyr and, if it has BabbleSim
   (`tools/bsim`), `BSIM_OUT_PATH` and `BSIM_COMPONENTS_PATH` set to its own; a test gets its
   builds' (a `bsim` test runs that BabbleSim). ESP-IDF builds get `IDF_PATH`.
 - A host build of a named Zephyr gets the SDK that Zephyr asks for (its `SDK_VERSION`): that
   version, else the newest installed with the same major, looked for in `<home>/toolchains`
-  first, then where the SDK installs itself (`~/zephyr-sdk-*`, `/opt`, CMake's registry). A
-  `toolchain: zephyr-sdk@X` pin must then be the one picked. A container build uses its image's.
-- No match fails the run with what the plan wanted and what's there.
+  first, then where the SDK installs itself (`~/zephyr-sdk-*`, `/opt`, CMake's registry); if
+  none, Jigworks installs it into `<home>/toolchains` with the toolchains the targets need
+  (and adds missing toolchains to SDKs it installed). A `toolchain: zephyr-sdk@X` pin must
+  then be the one picked. A container build uses its image's.
+- No match, with building off or failing, fails the run with what the plan wanted and what's
+  there.
+- `jigworks repro` rebuilds each build against the environment the original used, by key,
+  rebuilding it from its recorded lock if it's gone.
+
+Environments Jigworks built (and SDKs it installed) unused for `environments.keep_days` (90)
+are deleted, at most once a day, except those a release run (event `tag`) still in the
+results used. Below `environments.min_free_gb` (20 GB) free, the least recently used go first
+(never one used in the last day), and if that isn't enough nothing is built. `jigworks env
+prune [--dry-run] [--days N]` does it by hand; adopted and ambient environments are never
+touched.
 
 Several Zephyr versions can so share a machine: adopt a workspace per version. Jigworks never
 changes an adopted workspace; its key is read again on each use, so a workspace updated by

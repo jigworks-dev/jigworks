@@ -244,7 +244,16 @@ chosen by key) is in: `env adopt`, the build's workspace, `ZEPHYR_BASE`, BabbleS
 and SDK follow the chosen environment. Verified on the Lenovo (Dec 10): one run of
 `ble-link`'s HR link on Zephyr 4.2 (an adopted workspace, SDK 0.17.4, its own BabbleSim) next
 to the whole example on 4.5 (SDK 1.0.1), all passing; the records carry both keys and `env
-diff` lists the changes. Step 3 (Jigworks building the 4.2 workspace itself) is what's left.
+diff` lists the changes. Step 3 (environments Jigworks builds) is in: building on no match,
+SDK installs, venvs, BabbleSim, ESP-IDF, retention and `env prune`, and repro pinning
+environments by key. Verified on the Lenovo (Dec 10): one run of `ble-link`'s HR link on
+Zephyr 4.2 / SDK 0.17.2 next to the whole example on 4.5 / SDK 1.0.1, each from an environment
+Jigworks built (about 110 s each, cloned from `~/zephyrproject`; SDK 0.17.2 installed), all 9
+jobs passing; `repro --exact` of the 4.2 test after deleting its environment rebuilt it from
+the lock (same key) and replayed exactly: same artifact, seed, outcome, measurements and
+consoles. Each built Zephyr costs about 1.9 GB: `~/zephyrproject` is a shallow clone, which git
+copies rather than hardlinks. What's left is step 4: container runtimes mounting the chosen
+instance (M4c) and kas (M5).
 
 **Done when:** on the Lenovo, one run builds and tests `ble-link` on Zephyr 4.2 / SDK 0.17 and
 on 4.5 / SDK 1.0.1 side by side, each from an instance Jigworks built; both records carry their

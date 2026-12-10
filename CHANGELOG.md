@@ -64,6 +64,18 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   BabbleSim (for its tests too), `IDF_PATH`, and on the host the SDK its Zephyr asks for
   (`<home>/toolchains` first). So Zephyr 4.2 and 4.5 projects can share a machine.
   `env list` shows what's here; `env forget` unregisters.
+* Environments Jigworks builds, M4d step 3: when no environment here matches what a build
+  names, Jigworks builds it under `<home>/envs` (a west workspace at that Zephyr commit or of
+  the plan's manifest, cloned from a workspace already here where it can, with its own
+  Python environment and BabbleSim; or an ESP-IDF release), and installs a missing Zephyr SDK
+  into `<home>/toolchains` with the toolchains the targets need. `environments.build: off` in
+  `config.yaml` turns it off. `jigworks repro` builds against the original environment by key,
+  rebuilt from its lock if it's gone. Built environments and SDKs unused for 90 days
+  (`environments.keep_days`) are deleted, except those release runs used, and the least
+  recently used go first below 20 GB free (`environments.min_free_gb`); `jigworks env prune
+  [--dry-run]`. Locks now record each project's path, so environment keys changed once.
+  Builds map the chosen environment's workspace to `/jigworks/ws`, so a repro from a rebuilt
+  environment gives the same artifact.
 * The examples and `jigworks init`'s template use Zephyr SDK 1.0.1 (Zephyr 4.4 and later);
   verified on Zephyr 4.5.0: `ble-link` and `ip-ping` pass on the Linux host and in containers
   on a Mac, `mcx-ticker` and `zephyr-hil-demo` build. `ip-ping` resolves the server before its

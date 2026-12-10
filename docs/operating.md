@@ -27,6 +27,8 @@ takes `--home`.
 | `index.db` | SQLite index of `results/` (or `$JIGWORKS_INDEX_URL`, PostgreSQL); rebuildable |
 | `artifacts/` | Build artifacts by content hash |
 | `work/` | Build directories (the last `build_cache_size` kept), lease and attempt scratch |
+| `envs/` | Environments Jigworks built (`zephyr/`, `esp-idf/`), adopted ones (`adopted.json`), locks |
+| `toolchains/` | Zephyr SDKs by version, ESP-IDF tools (`espressif/`) |
 | `report/` | The static report (`report.out` to put it elsewhere) |
 | `tokens.json` | API tokens, hashed (0600) |
 | `agents/` | Registered agents' stations and keys (0600) |
@@ -65,6 +67,7 @@ notify:
   - { kind: slack, url: env:SLACK_WEBHOOK }  # also matrix, zulip, ntfy
 trust: { untrusted: wait }     # or build: fork PRs build and run host/QEMU tests before approval
 build_cache_size: 20
+environments: { build: auto, keep_days: 90, min_free_gb: 20 }  # build: off to only use adopted ones
 ```
 
 The daemon reads `config.yaml` at start; restart it after changes.
