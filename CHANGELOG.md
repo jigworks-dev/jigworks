@@ -50,6 +50,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
   the host needed); derived images get a home any uid can read, with the image's root CMake
   registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.
+* Containers left by a Jigworks process that died (a build's container is in no ledger; a
+  ledger can be lost) are removed when a run that uses the same engine prepares: they carry
+  their owner's pid and start time as labels.
+* A removed container is told from a missing one by the name the engine prints: Docker 29's
+  `rm -f` of a missing container exits 0 silently, so every container-runtime attempt was
+  noted `orphans_killed` after a clean teardown.
 * `native_sim` nodes get `-uart_stdinout` only when the executable has it: an app without the
   native UART driver (Zephyr's hello world, its console on stdout) refused the option and
   exited.

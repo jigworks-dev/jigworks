@@ -294,7 +294,34 @@ class ContainerEngine:
         res = subprocess.run(
             [self.cli, "rm", "-f", name], capture_output=True, text=True, check=False
         )
-        return res.returncode == 0 and "no such" not in res.stderr.lower()
+        # it prints the name of what it removed; a missing one: nothing, and exit 0 (Docker 29)
+        return res.returncode == 0 and name in res.stdout.split()
+
+    def sweep_orphans(self) -> list[str]:
+        """Remove Jigworks' containers whose owner process is gone (an engine or attempt
+        killed before its teardown or ledger sweep: a build's ``run --rm`` is in no ledger).
+        Returns the names removed."""
+        from jigworks.station.children import owner_gone
+
+        fmt = (
+            f'{{{{.Names}}}}\t{{{{.Label "{LABEL}.owner"}}}}\t{{{{.Label "{LABEL}.owner_start"}}}}'
+        )
+        try:
+            res = subprocess.run(
+                [self.cli, "ps", "-a", "--filter", f"label={LABEL}.owner", "--format", fmt],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return []
+        removed = []
+        for line in res.stdout.splitlines() if res.returncode == 0 else []:
+            name, owner, start = ([*line.split("\t"), "", ""])[:3]
+            if owner.isdigit() and owner_gone(int(owner), start or None) and self.remove(name):
+                removed.append(name)
+        return removed
 
     def labelled(self, **labels: str) -> list[str]:
         """Names of the containers carrying these labels, running or not."""
@@ -303,6 +330,14 @@ class ContainerEngine:
             argv += ["--filter", f"label={LABEL}.{k}={v}"]
         res = subprocess.run(argv, capture_output=True, text=True, check=False)
         return res.stdout.split() if res.returncode == 0 else []
+
+
+def owner_labels() -> dict[str, str]:
+    """Labels naming this process as a container's owner (its start time too: pids are
+    reused), for the orphan sweep."""
+    from jigworks.station.children import process_start
+
+    return {"owner": str(os.getpid()), "owner_start": process_start(os.getpid()) or ""}
 
 
 # Runs a command in the container, writing its in-container pid to $0 first: killing the

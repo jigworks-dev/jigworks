@@ -131,7 +131,7 @@ def _start_container(spec: AttemptSpec, extra_mounts: Iterable[Path] = ()) -> tu
     written to the attempt's ledger before anything runs in it."""
     from jigworks.plan.models import ContainerRuntime
     from jigworks.station import children
-    from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+    from jigworks.station.container import ContainerEngine, RuntimeUnavailable, owner_labels
 
     assert spec.runtime_image is not None
     try:
@@ -159,7 +159,7 @@ def _start_container(spec: AttemptSpec, extra_mounts: Iterable[Path] = ()) -> tu
         engine.start(
             name,
             mounts=mounts,
-            labels={"owner": str(os.getpid()), "attempt": f"{spec.job_id}-{spec.attempt}"},
+            labels={**owner_labels(), "attempt": f"{spec.job_id}-{spec.attempt}"},
             caps=["NET_ADMIN"] if network else [],
             devices=["/dev/net/tun"] if network else [],
         )

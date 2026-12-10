@@ -186,7 +186,7 @@ def _run_build(
     cwd = ctx.plan_root if build.command is not None else system.cwd(ctx.plan_root, source)
     container = None
     if ctx.runtime is not None:
-        from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+        from jigworks.station.container import ContainerEngine, RuntimeUnavailable, owner_labels
 
         try:
             engine = ContainerEngine(ctx.runtime)
@@ -228,7 +228,7 @@ def _run_build(
             cwd=cwd,
             env=inner,
             mounts=mounts,
-            labels={"owner": str(os.getpid()), "job": ctx.job_id},
+            labels={**owner_labels(), "job": ctx.job_id},
             name=container,
         )
         env = base | inner  # the client passes them on (-e NAME)

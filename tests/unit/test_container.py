@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -186,3 +187,22 @@ def test_babblesim_on_arm64_says_it_needs_x86_64(tmp_path):
     eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
     with pytest.raises(RuntimeUnavailable, match=r"only on x86-64.*amd64 image"):
         eng.babblesim(components, tmp_path / "bsim")
+
+
+def test_containers_whose_owner_died_are_swept(tmp_path):
+    """A build's container is in no ledger, and a ledger can be lost: containers labelled
+    with an owner that's gone (pid and start time) are removed; a live owner's stay."""
+    from jigworks.station.container import owner_labels
+
+    exe = install(tmp_path / "bin")
+    eng = ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get)
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    eng.start("jw-dead", labels={"owner": str(dead.pid), "owner_start": "long ago"})
+    eng.start("jw-reused", labels={"owner": str(os.getpid()), "owner_start": "not this one"})
+    eng.start("jw-live", labels=owner_labels())
+    eng.start("jw-old-label", labels={"owner": str(os.getpid())})  # no start time: pid alive
+    assert sorted(eng.sweep_orphans()) == ["jw-dead", "jw-reused"]
+    assert sorted(eng.labelled()) == ["jw-live", "jw-old-label"]
+    for n in ("jw-live", "jw-old-label"):
+        eng.remove(n)

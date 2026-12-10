@@ -199,6 +199,21 @@ class Engine:
         if left:
             self.listener("orphans_killed", {"processes": left})
 
+    def _sweep_container_orphans(self, runtimes: list[Any]) -> None:
+        """Containers left by a Jigworks process that died (decision 0008), on the engines this
+        run uses: a build's container is in no ledger, and a ledger can be lost with its home."""
+        from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+
+        removed: list[str] = []
+        for cli in {r.engine for r in runtimes}:
+            try:
+                engine = ContainerEngine(next(r for r in runtimes if r.engine == cli))
+            except RuntimeUnavailable:
+                continue  # the run reports it where it's needed
+            removed += [f"container:{n}" for n in engine.sweep_orphans()]
+        if removed:
+            self.listener("orphans_killed", {"processes": removed})
+
     # ------------------------------------------------------------------ prepare
     def prepare(self, req: RunRequest) -> PreparedRun:
         lp = load_plan(req.plan_root)
@@ -258,6 +273,7 @@ class Engine:
                 f"{', '.join(in_container)}: in a container runtime, only test-kit native_sim and bsim "
                 "tests run yet (decision 0008, M4b)"
             )
+        self._sweep_container_orphans([j.runtime for j in graph.jobs if j.runtime is not None])
         if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
             raise RunError(
                 "the selected jobs need hardware but no inventory is configured (--inventory)"

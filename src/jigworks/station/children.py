@@ -77,7 +77,9 @@ def _remove_container(e: dict) -> bool:
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return res.returncode == 0 and "no such" not in res.stderr.lower()
+    # Docker prints the name of a container it removed; for a missing one `rm -f` says
+    # nothing and exits 0 (Docker 29), so the exit code alone doesn't tell
+    return res.returncode == 0 and e["container"] in res.stdout.split()
 
 
 def register(pid: int, kind: str, paths: list[Path] | None = None) -> None:
@@ -99,6 +101,20 @@ def register(pid: int, kind: str, paths: list[Path] | None = None) -> None:
 
 def _alive(pid: int, start: str | None) -> bool:
     return start is not None and process_start(pid) == start
+
+
+def owner_gone(pid: int, start: str | None) -> bool:
+    """Is the process that recorded (pid, start) gone? Without a start time, only a pid that
+    doesn't exist counts as gone."""
+    if start:
+        return not _alive(pid, start)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
 
 
 def _entries(ledger: Path) -> list[dict]:

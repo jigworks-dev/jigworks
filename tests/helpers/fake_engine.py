@@ -77,12 +77,13 @@ elif cmd == "rm":
     name = rest[-1]
     f = STATE / f"{{name}}.json"
     if not f.exists():
-        print(f"Error: No such container: {{name}}", file=sys.stderr); sys.exit(1)
+        sys.exit(0)  # Docker 29: rm -f of a missing container says nothing and succeeds
     try:
         os.killpg(json.loads(f.read_text())["pid"], signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
     f.unlink()
+    print(name)
 elif cmd == "build":
     tag, ctx = rest[rest.index("-t") + 1], rest[-1]
     images = STATE / "images.json"
@@ -103,11 +104,15 @@ elif cmd == "image" and rest[0] == "inspect":
         print(f"Error: No such image: {{rest[-1]}}", file=sys.stderr); sys.exit(1)
     print(known[rest[-1]])
 elif cmd == "ps":
-    want = dict(a.removeprefix("label=").split("=", 1) for a in rest if a.startswith("label="))
+    import re
+    want = [a.removeprefix("label=").partition("=") for a in rest if a.startswith("label=")]
+    fmt = rest[rest.index("--format") + 1] if "--format" in rest else "{{{{.Names}}}}"
     for f in sorted(STATE.glob("*.json")):
         labels = json.loads(f.read_text())["labels"]
-        if all(labels.get(k) == v for k, v in want.items()):
-            print(f.stem)
+        if all(k in labels and (not eq or labels[k] == v) for k, eq, v in want):
+            line = fmt.replace("{{{{.Names}}}}", f.stem)
+            line = re.sub(r'\{{\{{\.Label "([^"]+)"\}}\}}', lambda m: labels.get(m.group(1), ""), line)
+            print(line.replace("\\t", "\t"))
 else:
     print(f"fake engine: {{cmd}} not supported", file=sys.stderr); sys.exit(2)
 """
