@@ -19,7 +19,7 @@ from pathlib import Path
 from jigworks.build import size
 from jigworks.build.artifacts import ArtifactStore
 from jigworks.build.systems import system_for
-from jigworks.plan.models import Build, Plan
+from jigworks.plan.models import Build, ContainerRuntime, Plan
 from jigworks.records.models import (
     DiagnosisRecord,
     MeasurementRecord,
@@ -42,6 +42,7 @@ class BuildContext:
     environment: dict[str, str]
     timeout_s: float
     base_env: dict[str, str] | None = None  # util/env.run_env; None: this process's environment
+    runtime: ContainerRuntime | None = None  # None: on the host (decision 0008)
 
 
 def build_command(build: Build, target: str, build_dir: Path, source: Path) -> list[str] | str:
@@ -151,9 +152,9 @@ def _run_build(
     log_path: Path,
 ) -> TestRecord:
 
-    cmd = build_command(build, target, tmp_dir, source)
-    env = {
-        **(os.environ if ctx.base_env is None else ctx.base_env),
+    cmd: list[str] | str = build_command(build, target, tmp_dir, source)
+    base = dict(os.environ if ctx.base_env is None else ctx.base_env)
+    own = {
         **ctx.plan.defaults.env,
         "JIGWORKS_TARGET": target,
         "JIGWORKS_BUILD_DIR": str(tmp_dir),
@@ -162,7 +163,10 @@ def _run_build(
     }
     system = system_for(build)
     if build.command is None:
-        system.environment(env)
+        # what the build system adds, on top of what's already set
+        added = system.environment(dict(base) | own)
+        own |= {k: v for k, v in added.items() if base.get(k) != v or k in own}
+    env = base | own
     record = TestRecord(
         kind="build",
         test_id=f"{ctx.plan.name}/build:{build.id}",
@@ -180,6 +184,34 @@ def _run_build(
     record.phases.append(phase)
 
     cwd = ctx.plan_root if build.command is not None else system.cwd(ctx.plan_root, source)
+    container = None
+    if ctx.runtime is not None:
+        from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+
+        try:
+            engine = ContainerEngine(ctx.runtime)
+        except RuntimeUnavailable as e:
+            return _broken(record, phase, str(e), "runtime_unavailable", t0)
+        container = f"jw-build-{ctx.job_id}-{ctx.attempt}".lower()
+        record.environment["runtime"] = ctx.runtime.image
+        # inside: only the build's own variables (the host's PATH or HOME mean nothing there);
+        # the tool by name, as the image has it; the paths it touches mounted where they are
+        inner = dict(own)
+        if base.get("ZEPHYR_BASE"):
+            inner["ZEPHYR_BASE"] = base["ZEPHYR_BASE"]
+        argv = ["sh", "-c", cmd] if isinstance(cmd, str) else [Path(cmd[0]).name, *cmd[1:]]
+        mounts = {ctx.plan_root, source, tmp_dir, cwd}
+        if inner.get("ZEPHYR_BASE"):
+            mounts.add(Path(inner["ZEPHYR_BASE"]).parent)  # the west workspace
+        cmd = engine.run_argv(
+            argv,
+            cwd=cwd,
+            env=inner,
+            mounts=mounts,
+            labels={"owner": str(os.getpid()), "job": ctx.job_id},
+            name=container,
+        )
+        env = base | inner  # the client passes them on (-e NAME)
     shell = isinstance(cmd, str)
     printable = cmd if shell else shlex.join(cmd)
     with log_path.open("w") as log:
@@ -202,6 +234,10 @@ def _run_build(
         except FileNotFoundError as e:
             log.write(f"\n{e}\n")
             rc = 127
+        finally:
+            if container is not None:
+                # a client killed by the timeout leaves its container running
+                engine.remove(container)  # pyright: ignore[reportPossiblyUnboundVariable]
     elapsed = time.monotonic() - t0
     log_text = log_path.read_text(errors="replace")
 
@@ -275,6 +311,16 @@ def _run_build(
     ]
     phase.duration_ms = int(elapsed * 1000)
     record.duration_ms = phase.duration_ms
+    return record
+
+
+def _broken(record: TestRecord, phase: PhaseRecord, msg: str, code: str, t0: float) -> TestRecord:
+    record.status = "broken"
+    record.message = msg
+    record.diagnoses.append(DiagnosisRecord(code=code, kind="test", message=msg, phase="build"))
+    phase.result = "fail"
+    phase.message = msg
+    phase.duration_ms = record.duration_ms = int((time.monotonic() - t0) * 1000)
     return record
 
 

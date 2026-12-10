@@ -9,7 +9,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * `runtime:` under `defaults`, on a build or a variant: `host`, or a container image pinned by
   digest (`runtime_unpinned` otherwise) run by Docker or Podman. A `native_sim` or `bsim` test
   runs in its builds' runtime (`runtime_mismatch`), and a container counts as Linux for them.
-  Checked and compiled into the job graph; runs refuse container jobs until they execute.
+  Checked and compiled into the job graph.
+* Builds run in a container runtime: through `docker run`, with the project, the build
+  directory and the west workspace mounted where they are, only the build's own variables
+  (the plan's `env`, `JIGWORKS_*`, `ZEPHYR_BASE`; not the host's `PATH` or `HOME`), the tool by
+  name, and the container removed afterwards (a timed-out one too). The record names the
+  image; the host's toolchain check skips them. Tests in a container runtime: not yet.
 
 ## 0.8.0 (Phase 2b, M2–M4)
 

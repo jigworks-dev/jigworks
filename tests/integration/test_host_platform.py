@@ -88,7 +88,7 @@ def test_a_container_runtime_satisfies_linux_only_simulators(tmp_path, home, mon
     check_plan(lp)
     assert not [d for d in lp.diagnostics if d.severity == "error"], lp.diagnostics
     assert not [d for d in lp.diagnostics if d.code == "linux_only"]
-    with pytest.raises(RunError, match="container runtimes are not executed yet"):
+    with pytest.raises(RunError, match="tests in a container runtime are not executed yet"):
         Engine(home).prepare(RunRequest(plan_root=root))
 
 

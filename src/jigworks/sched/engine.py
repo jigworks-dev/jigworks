@@ -244,12 +244,14 @@ class Engine:
                 "{ image: ... }), run them on a Linux coordinator, or leave those variants out "
                 "(--variant)"
             )
-        # M4b in progress: the runtime is modelled and checked; jobs don't run in one yet.
-        in_container = sorted(j.key for j in graph.jobs if j.runtime is not None)
+        # M4b in progress: builds run in a container runtime; simulated tests don't yet.
+        in_container = sorted(
+            j.key for j in graph.jobs if j.runtime is not None and j.kind == "test"
+        )
         if in_container:
             raise RunError(
-                f"{', '.join(in_container)}: container runtimes are not executed yet "
-                "(decision 0008, M4b)"
+                f"{', '.join(in_container)}: tests in a container runtime are not executed "
+                "yet (decision 0008, M4b)"
             )
         if any(j.variant_kind == "hardware" for j in graph.jobs) and self.inventory is None:
             raise RunError(
@@ -257,12 +259,16 @@ class Engine:
             )
 
         provenance = prov.collect(lp.root, plan.defaults.toolchain, plan.defaults.manifest)
-        if any(j.kind == "build" for j in graph.jobs) and any(
-            b.command is None for b in plan.builds
-        ):
+        # The host's toolchain matters to the builds that run on the host; a container
+        # build's is the image's (its digest is in the record).
+        host_builds = {j.build_id for j in graph.jobs if j.kind == "build" and j.runtime is None}
+        if any(b.command is None and b.id in host_builds for b in plan.builds):
             tc = prov.check_toolchain(plan.defaults.toolchain, provenance.tools)
             if not tc.ok:
                 raise RunError(f"toolchain check failed: {tc.message}")
+        if any(j.kind == "build" for j in graph.jobs) and any(
+            b.command is None for b in plan.builds
+        ):
             from jigworks.build.systems import system_for
 
             for system in {
@@ -720,6 +726,7 @@ class Engine:
             },
             timeout_s=js.job.timeout_s,
             base_env=self.env(p),
+            runtime=js.job.runtime,
         )
         record = run_build(ctx, build, js.job.target)
         self.results.write_record(record)

@@ -26,8 +26,9 @@ YAML 1.2, safe loader. Anchors and aliases are rejected. Unquoted `yes`, `no`, `
 ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:..., engine: docker }` (`engine`:
 `docker` or `podman`, default the first on `PATH`). A build or a variant can set its own. A
 `native_sim` or `bsim` test runs in its builds' runtime (`runtime_mismatch` otherwise), and a
-container is a Linux runtime, so it satisfies their Linux-only rule. Not executed yet (M4b):
-a run refuses a job with a container runtime.
+container is a Linux runtime, so it satisfies their Linux-only rule. Builds run in it (the
+project, build directory and west workspace mounted at their host paths); tests in a
+container runtime don't yet (M4b): a run refuses them.
 
 `toolchain` is checked against what's installed: `zephyr-sdk@X.Y.Z` must match the SDK's
 `sdk_version`, or the run fails. `esp-idf@v6.1` (a release) or `esp-idf@v6.1.1` (a patch) must

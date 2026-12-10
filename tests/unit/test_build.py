@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -194,3 +195,49 @@ def test_west_builds_name_the_zephyr_toolchain():
         west_env_defaults({"ZEPHYR_TOOLCHAIN_VARIANT": "gnuarmemb"})["ZEPHYR_TOOLCHAIN_VARIANT"]
         == "gnuarmemb"
     )
+
+
+def test_a_build_in_a_container_runtime(tmp_path, monkeypatch):
+    """Decision 0008: the build runs through the engine (a fake one here), with only its own
+    variables (not the host's PATH or HOME), at the same paths, and its container is removed
+    afterwards, a timed-out one too."""
+    import dataclasses
+
+    from jigworks.plan.models import ContainerRuntime
+    from tests.helpers.fake_engine import calls, install
+
+    exe = install(tmp_path / "bin")
+    monkeypatch.setenv("PATH", f"{exe.parent}:{os.environ['PATH']}")
+    monkeypatch.setenv("HOST_ONLY", "leaks")
+    script = tmp_path / "inside.py"
+    script.write_text(
+        "import os, pathlib\n"
+        "d = pathlib.Path(os.environ['JIGWORKS_BUILD_DIR'])\n"
+        "(d / 'zephyr.hex').write_text(':00000001FF\\n')\n"
+        "print('cwd', os.getcwd(), 'plan', os.environ.get('PLAN_VAR'))\n"
+        "import time; time.sleep(float(os.environ.get('SLEEP', '0')))\n"
+    )
+    build = Build(
+        id="app", targets=["t"], command=f"{sys.executable} {script}", artifacts=["*.hex"]
+    )
+    plan = Plan(schema_version="1", name="demo", builds=[build])
+    plan.defaults.env["PLAN_VAR"] = "yes"
+    image = "ghcr.io/embeddedcontainers/zephyr:posix-1.0.1SDK@sha256:" + "c" * 64
+    ctx = dataclasses.replace(make_ctx(tmp_path, plan), runtime=ContainerRuntime(image=image))
+    rec = run_build(ctx, build, "t")
+    log = (ctx.attempt_dir / "attachments" / "build.log").read_text()
+    assert rec.status == "passed", (rec.message, log)
+    assert rec.environment["runtime"] == image
+    assert f"cwd {tmp_path.resolve()} plan yes" in log
+    run = next(c for c in calls(exe) if c[0] == "run")
+    names = [run[i + 1] for i, a in enumerate(run) if a == "-e"]
+    assert "PLAN_VAR" in names and "JIGWORKS_BUILD_DIR" in names
+    assert "PATH" not in names and "HOST_ONLY" not in names and "HOME=/tmp" in names
+    assert run[run.index(image) + 1 :][:3] == ["sh", "-c", build.command]
+    assert not list((exe.parent / "docker-state").glob("*.json"))  # nothing left
+
+    plan.defaults.env["SLEEP"] = "30"
+    slow = dataclasses.replace(ctx, job_id="j_2", timeout_s=1)
+    rec = run_build(slow, build, "t")
+    assert rec.status == "failed" and "timed out" in (rec.message or "")
+    assert ["rm", "-f", "jw-build-j_2-1"] in calls(exe)
