@@ -22,7 +22,7 @@ On an Apple-silicon MacBook (macOS 27), with a Raspberry Pi 4 running `jigworks 
 
 | Gap | Today | To support it |
 | --- | --- | --- |
-| Building Zephyr firmware | Works: Zephyr SDK 0.17.2 (`macos-aarch64` minimal bundle plus the ARM toolchain) and a west workspace; a blinky for the nRF52840 DK builds in about 8 s | With Homebrew's CMake 4, Zephyr 4.2 fails unless `ZEPHYR_TOOLCHAIN_VARIANT` is set; Jigworks now sets it to `zephyr` for west builds when it's unset |
+| Building Zephyr firmware | Works: Zephyr SDK 1.0.1 (`west sdk install -t arm-zephyr-eabi`: the minimal bundle plus the ARM toolchain; no macOS host tools yet) and a Zephyr 4.5 west workspace; a blinky for the nRF52840 DK builds in about 8 s | With Homebrew's CMake 4, Zephyr 4.2 fails unless `ZEPHYR_TOOLCHAIN_VARIANT` is set; Jigworks now sets it to `zephyr` for west builds when it's unset |
 | Emulated tests (QEMU) | The Zephyr SDK ships QEMU for Linux only | `brew install qemu`; Jigworks finds `qemu-system-*` on `PATH` |
 | Stable console port names | Done: `port: usb:<serial number>` resolves through pyserial on macOS and Linux (macOS has no `/dev/serial/by-id`) | Verified on the Pi's J-Links; on a Mac with a board attached, not yet |
 | `jigworks init` board detection | Linux only (reads sysfs) | The same detection through pyserial's port list (VID, PID, serial number): planned |

@@ -4,7 +4,7 @@ schema_version: "1"
 name: zephyr-hil-demo
 
 defaults:
-  toolchain: "zephyr-sdk@0.17.2"
+  toolchain: "zephyr-sdk@1.0.1"
   timeout: 10m
 
 builds:

@@ -3,7 +3,7 @@ on the real simulators, then a scan of the host after each.
 
 Run it on the Linux host, with BabbleSim built and the network helper installed::
 
-    export ZEPHYR_BASE=~/zephyrproject/zephyr ZEPHYR_SDK_INSTALL_DIR=~/zephyr-sdk-0.17.2 \\
+    export ZEPHYR_BASE=~/zephyrproject/zephyr ZEPHYR_SDK_INSTALL_DIR=~/zephyr-sdk-1.0.1 \\
         ZEPHYR_TOOLCHAIN_VARIANT=zephyr BSIM_OUT_PATH=~/zephyrproject/tools/bsim \\
         BSIM_COMPONENTS_PATH=~/zephyrproject/tools/bsim/components
     python tests/bench/sim_teardown_soak.py --runs 100
@@ -88,7 +88,7 @@ schema_version: "1"
 name: soak
 
 defaults:
-  toolchain: "zephyr-sdk@0.17.2"
+  toolchain: "zephyr-sdk@1.0.1"
   timeout: 10m
 
 builds:

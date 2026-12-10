@@ -330,7 +330,7 @@ def init(
     files = {
         root / "jigworks.yaml": PLAN.format(
             name=root.name.lower().replace(" ", "-") or "app",
-            toolchain=f"zephyr-sdk@{sdk or '0.17.4'}",
+            toolchain=f"zephyr-sdk@{sdk or '1.0.1'}",
             source=source,
             board=board,
             board_name=board.split("/")[0],

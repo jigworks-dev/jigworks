@@ -213,7 +213,7 @@ After=network-online.target
 [Service]
 Environment=ZEPHYR_BASE=%h/zephyrproject/zephyr
 # Pin the SDK when several are installed (otherwise CMake's package registry picks one)
-Environment=ZEPHYR_SDK_INSTALL_DIR=%h/zephyr-sdk-0.17.2
+Environment=ZEPHYR_SDK_INSTALL_DIR=%h/zephyr-sdk-1.0.1
 # ESP-IDF projects: where ESP-IDF is (the default is ~/esp/esp-idf); export.sh isn't needed
 Environment=IDF_PATH=%h/esp/esp-idf
 # Secrets referenced as env:NAME in config.yaml, one per line, mode 0600:

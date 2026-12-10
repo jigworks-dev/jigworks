@@ -9,7 +9,7 @@ serial number. JSON Schema: [`schemas/plan.schema.json`](https://github.com/jigw
 
 YAML 1.2, safe loader. Anchors and aliases are rejected. Unquoted `yes`, `no`, `on`, `off`,
 `y`, `n` are rejected (quote them). Quote version-like strings: `schema_version: "1"`,
-`toolchain: "zephyr-sdk@0.17.4"`, `rev: "B"`.
+`toolchain: "zephyr-sdk@1.0.1"`, `rev: "B"`.
 
 ## Top level
 

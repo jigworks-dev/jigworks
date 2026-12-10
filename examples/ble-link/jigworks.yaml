@@ -2,7 +2,7 @@ schema_version: "1"
 name: ble-link
 
 defaults:
-  toolchain: "zephyr-sdk@0.17.2"
+  toolchain: "zephyr-sdk@1.0.1"
   timeout: 5m
 
 builds:
