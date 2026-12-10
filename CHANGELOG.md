@@ -2,9 +2,9 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased
+## 0.9.0 (Phase 2b, M4b and M4d)
 
-### Runtimes (decision 0008, M4b in progress)
+### Runtimes ([decision 0008](https://jigworks-dev.github.io/jigworks/decisions/0008-runtimes/), M4b)
 
 * `runtime:` under `defaults`, on a build or a variant: `host`, or a container image pinned by
   digest (`runtime_unpinned` otherwise) run by Docker or Podman. A `native_sim` or `bsim` test
@@ -50,21 +50,29 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
   the host needed); derived images get a home any uid can read, with the image's root CMake
   registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.
-* Environments, M4d step 1 ([decision 0010](https://jigworks-dev.github.io/jigworks/decisions/0010-environments/)): a plan
-  can name its framework, `zephyr: v4.5.0`, `zephyr: { version: ..., projects: [...] }`,
-  `zephyr: { manifest: west.yml }` (`defaults.manifest`, previously ignored, now means this)
+* Containers left by a Jigworks process that died (a build's container is in no ledger; a
+  ledger can be lost) are removed when a run that uses the same engine prepares: they carry
+  their owner's pid and start time as labels.
+* A removed container is told from a missing one by the name the engine prints: Docker 29's
+  `rm -f` of a missing container exits 0 silently, so every container-runtime attempt was
+  noted `orphans_killed` after a clean teardown.
+
+### Environments ([decision 0010](https://jigworks-dev.github.io/jigworks/decisions/0010-environments/), M4d)
+
+* Keys and locks (step 1): a plan can name its framework, `zephyr: v4.5.0`,
+  `zephyr: { version: ..., projects: [...] }`, `zephyr: { manifest: west.yml }` (`defaults.manifest`, previously ignored, now means this)
   or `esp-idf: v6.1`, at `defaults` or per build. Each run resolves its builds' environments
   to a lock and key, records them in provenance (and the key on each build record), keeps them
   under `<home>/envs/locks`, and fails with what it wanted and what's there when the machine's
   workspace isn't what the plan names. New `jigworks env show | list | diff`; `jigworks repro`
   shows how the rerun's environment differs instead of dumping both west locks.
-* Environments side by side, M4d step 2: `jigworks env adopt <workspace>` registers a west
+* Side by side (step 2): `jigworks env adopt <workspace>` registers a west
   workspace (or ESP-IDF checkout); a build that names an environment gets the first match among
   the ambient and adopted ones, and runs in it: west in that workspace, its `ZEPHYR_BASE`, its
   BabbleSim (for its tests too), `IDF_PATH`, and on the host the SDK its Zephyr asks for
   (`<home>/toolchains` first). So Zephyr 4.2 and 4.5 projects can share a machine.
   `env list` shows what's here; `env forget` unregisters.
-* Environments Jigworks builds, M4d step 3: when no environment here matches what a build
+* Built by Jigworks (step 3): when no environment here matches what a build
   names, Jigworks builds it under `<home>/envs` (a west workspace at that Zephyr commit or of
   the plan's manifest, cloned from a workspace already here where it can, with its own
   Python environment and BabbleSim; or an ESP-IDF release), and installs a missing Zephyr SDK
@@ -76,6 +84,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   [--dry-run]`. Locks now record each project's path, so environment keys changed once.
   Builds map the chosen environment's workspace to `/jigworks/ws`, so a repro from a rebuilt
   environment gives the same artifact.
+
+### Other changes
+
 * The examples and `jigworks init`'s template use Zephyr SDK 1.0.1 (Zephyr 4.4 and later);
   verified on Zephyr 4.5.0: `ble-link` and `ip-ping` pass on the Linux host and in containers
   on a Mac, `mcx-ticker` and `zephyr-hil-demo` build. `ip-ping` resolves the server before its
@@ -89,12 +100,6 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   debugger finds the sources with `set substitute-path`.
 * `jigworks repro` of a job that never ran (skipped, its build failed) refuses: there's
   nothing to compare. It said "reproduced".
-* Containers left by a Jigworks process that died (a build's container is in no ledger; a
-  ledger can be lost) are removed when a run that uses the same engine prepares: they carry
-  their owner's pid and start time as labels.
-* A removed container is told from a missing one by the name the engine prints: Docker 29's
-  `rm -f` of a missing container exits 0 silently, so every container-runtime attempt was
-  noted `orphans_killed` after a clean teardown.
 * `native_sim` nodes get `-uart_stdinout` only when the executable has it: an app without the
   native UART driver (Zephyr's hello world, its console on stdout) refused the option and
   exited.
