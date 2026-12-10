@@ -198,6 +198,14 @@ def test_resolve_per_build(workspace, tmp_path):
     assert set(res.by_build) == {"a", "b"} and len(set(res.by_build.values())) == 1
     assert res.environments["zephyr"].wanted == "v4.5.0"  # the named one is recorded
 
+    plan = plan_with(
+        [{"id": "a", "targets": ["x"]}, {"id": "b", "targets": ["y"]}], {"zephyr": "v9.9"}
+    )
+    res = envs.resolve(
+        plan, plan.builds, tmp_path, zephyr_workspace=ws, west_freeze=freeze(rev), idf_root=None
+    )
+    assert len(res.problems) == 1 and res.problems[0].startswith("builds a, b: can't resolve")
+
     plan = plan_with([{"id": "a", "targets": ["x"]}], {"zephyr": "v4.5.0"})
     res = envs.resolve(
         plan, plan.builds, tmp_path, zephyr_workspace=None, west_freeze=None, idf_root=None

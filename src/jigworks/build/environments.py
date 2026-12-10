@@ -295,7 +295,7 @@ def resolve(
     """The ambient environments the selected builds use, checked against what the plan names."""
     envs: dict[str, EnvironmentRecord] = {}
     by_build: dict[str, str] = {}
-    problems: list[str] = []
+    problems: dict[str, list[str]] = {}  # problem -> builds
     unfound: dict[str, list[str]] = {}
     ambient: dict[str, Ambient | None] = {}
     for b in builds:
@@ -319,7 +319,9 @@ def resolve(
             want = b.esp_idf or plan.defaults.esp_idf  # type: ignore[assignment]
         if env is None:
             if want is not None:
-                problems.append(f"build {b.id}: wants {kind} {w[1]}, but none was found here")
+                problems.setdefault(f"wants {kind} {w[1]}, but none was found here", []).append(
+                    b.id
+                )
             unfound.setdefault(kind, []).append(b.id)
             continue
         problem = None
@@ -328,11 +330,15 @@ def resolve(
         elif isinstance(want, str):
             problem = idf_problem(want, env)
         if problem:
-            problems.append(f"build {b.id}: {problem}")
+            problems.setdefault(problem, []).append(b.id)
         by_build[b.id] = env.key
         if kind not in envs or (envs[kind].wanted is None and w[1] is not None):
             envs[kind] = env.record(w[1])
-    return Resolution(envs, by_build, problems, unfound)
+    grouped = [
+        f"{'build' if len(ids) == 1 else 'builds'} {', '.join(ids)}: {problem}"
+        for problem, ids in problems.items()
+    ]
+    return Resolution(envs, by_build, grouped, unfound)
 
 
 # ------------------------------------------------------------------------------- the store
