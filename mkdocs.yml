@@ -51,6 +51,7 @@ nav:
           - decisions/0007-esp-idf.md
           - decisions/0008-runtimes.md
           - decisions/0009-tool-placement.md
+          - decisions/0010-environments.md
       - Phase 1 plan: implementation_plan.md
       - Phase 2a plan: phase2a_plan.md
       - Phase 2b plan: phase2b_plan.md
