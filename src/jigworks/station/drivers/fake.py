@@ -201,6 +201,7 @@ class FakeFlash:
 
 class FakeConsole(Console):
     name = "fake"
+    poll_s = 0.02  # how often the poller looks for boots (a test can slow it)
 
     def __init__(
         self,
@@ -214,6 +215,7 @@ class FakeConsole(Console):
         self.board = FakeBoard(board, state_dir)
         self._thread: threading.Thread | None = None
         self._seen_boot = 0
+        self._boot_lock = threading.Lock()
 
     def _open(self) -> None:
         state = self.board.call("console.open")
@@ -232,23 +234,38 @@ class FakeConsole(Console):
                 return [banner]
         return [state.get("banner", DEFAULT_BANNER), *state.get("boot_lines", [])]
 
+    def _catch_up(self, state: dict[str, Any]) -> None:
+        """Print the banner of a boot not yet seen. Called by the poller and before each send:
+        a real UART has a boot's output buffered by the time the test sends its next command,
+        so a boot that happened before the send must not arrive after it (it would count as the
+        board answering, and a hang would look like a wrong answer)."""
+        with self._boot_lock:
+            boots = state.get("boot_count", 0)
+            if boots <= self._seen_boot:
+                return
+            self._seen_boot = boots
+            if (
+                state.get("powered", True)
+                and state.get("image")
+                and not state.get("console_silent")
+            ):
+                for line in self._banner(state):
+                    self._feed((line + "\n").encode())
+
     def _poll(self) -> None:
         while not self._closed:
             state = self.board.read()
             if not _plugged(state):
                 self._set_gone(DeviceGone(f"fake board {self.board.name}: console port lost"))
                 return
-            boots = state.get("boot_count", 0)
-            if boots > self._seen_boot:
-                self._seen_boot = boots
-                if (
-                    state.get("powered", True)
-                    and state.get("image")
-                    and not state.get("console_silent")
-                ):
-                    for line in self._banner(state):
-                        self._feed((line + "\n").encode())
-            time.sleep(0.02)
+            self._catch_up(state)
+            time.sleep(self.poll_s)
+
+    def send(self, data: bytes | str) -> None:
+        state = self.board.read()
+        if _plugged(state):
+            self._catch_up(state)
+        super().send(data)
 
     def _write(self, data: bytes) -> None:
         state = self.board.call("console.send")

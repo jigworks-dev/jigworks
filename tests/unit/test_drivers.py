@@ -236,6 +236,27 @@ def test_fake_board_boots_and_answers(fake_dir, tmp_path):
     con.close()
 
 
+def test_fake_boot_before_a_send_is_heard_before_it(fake_dir, tmp_path):
+    """A boot that happened before a command (power cycle, then flash: two boots) is output the
+    board gave before the command, as on a real UART. If it arrived after, the console would
+    count it as the board answering, and a hang would read as a wrong answer (a CI flake)."""
+    from jigworks.station.drivers.base import ExpectTimeout
+
+    FakeBoard("b").reset(responses={})  # never answers
+    con = FakeConsole(board="b").open()
+    FakeFlash(board="b").flash(FlashImage.from_file(tmp_path / "app.hex"))
+    con.expect("Booting Zephyr", timeout=2)
+    con.poll_s = 0.2  # a slow runner: the poller looks again only after the send
+    time.sleep(0.1)
+    FakeBoard("b").boot()
+    con.send("ping\n")
+    with pytest.raises(ExpectTimeout) as e:
+        con.expect("pong", timeout=1)
+    assert e.value.silent
+    assert con.expect("Booting Zephyr", timeout=0.1)  # the second boot's banner, before the send
+    con.close()
+
+
 def test_fake_faults(fake_dir, tmp_path):
     board = FakeBoard("b")
     board.reset(flash_failures=1)
