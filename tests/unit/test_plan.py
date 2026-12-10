@@ -374,6 +374,10 @@ def test_runtime_images_are_pinned(tmp_path):
     lp = _runtime_plan(tmp_path, defaults="{ image: ghcr.io/embeddedcontainers/zephyr:posix }")
     check_plan(lp)
     assert "runtime_unpinned" in codes(lp)
+    # a local image's id (built here, never pushed) is content-addressed too
+    lp = _runtime_plan(tmp_path, defaults="{ image: 'sha256:" + "d" * 64 + "' }")
+    check_plan(lp)
+    assert "runtime_unpinned" not in codes(lp)
 
 
 def test_a_simulator_runs_in_its_builds_runtime(tmp_path):

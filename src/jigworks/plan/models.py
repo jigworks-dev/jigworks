@@ -69,6 +69,10 @@ class ContainerRuntime(StrictModel):
 
     @property
     def digest(self) -> str | None:
+        """``sha256:...``: a registry digest (``name@sha256:...``), or a local image's id
+        (``sha256:...``, an image built here and never pushed), both content-addressed."""
+        if self.image.startswith("sha256:"):
+            return self.image
         return self.image.partition("@")[2] or None
 
 

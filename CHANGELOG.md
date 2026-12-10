@@ -15,6 +15,9 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (the plan's `env`, `JIGWORKS_*`, `ZEPHYR_BASE`; not the host's `PATH` or `HOME`), the tool by
   name, and the container removed afterwards (a timed-out one too). The record names the
   image; the host's toolchain check skips them. Tests in a container runtime: not yet.
+  Verified on an Apple-silicon Mac: Zephyr's hello world for `native_sim/native/64` builds in
+  an arm64 `posix` image, reproducibly, and runs there. A local image's id (`sha256:...`,
+  built and never pushed) counts as pinned.
 
 ## 0.8.0 (Phase 2b, M2–M4)
 

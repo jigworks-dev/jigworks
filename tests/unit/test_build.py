@@ -232,7 +232,8 @@ def test_a_build_in_a_container_runtime(tmp_path, monkeypatch):
     run = next(c for c in calls(exe) if c[0] == "run")
     names = [run[i + 1] for i, a in enumerate(run) if a == "-e"]
     assert "PLAN_VAR" in names and "JIGWORKS_BUILD_DIR" in names
-    assert "PATH" not in names and "HOST_ONLY" not in names and "HOME=/tmp" in names
+    assert "PATH" not in names and "HOST_ONLY" not in names
+    assert ("HOME=/tmp" in names) == sys.platform.startswith("linux")
     assert run[run.index(image) + 1 :][:3] == ["sh", "-c", build.command]
     assert not list((exe.parent / "docker-state").glob("*.json"))  # nothing left
 

@@ -53,9 +53,11 @@ class ContainerEngine:
         for m in sorted({Path(p).resolve() for p in mounts}):
             out += ["-v", f"{m}:{m}"]
         if sys.platform.startswith("linux"):
-            # files written to the mounts belong to the user, not root
-            out += ["--user", f"{os.getuid()}:{os.getgid()}"]
-        out += ["-e", "HOME=/tmp"]  # a user without a passwd entry has no home
+            # files written to the mounts belong to the user, not root; such a user has no
+            # passwd entry, so no home. (Docker Desktop and Podman machine map ownership
+            # themselves, and root keeps its home, where an image may have registered things:
+            # the Zephyr SDK's CMake package.)
+            out += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
         for name in sorted(set(env)):
             out += ["-e", name]
         if cwd is not None:
