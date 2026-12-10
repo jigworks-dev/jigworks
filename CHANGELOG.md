@@ -46,6 +46,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   from a shallow repository, and the copy is shallow too): the first environment on a machine
   whose only workspace is shallow downloads the full histories once (about 1.3 GB for Zephyr
   4.5 narrowed to a few boards); each one after shares them instead of copying about 1.1 GB.
+* Fixed: an environment built from an unnarrowed Zephyr manifest couldn't be read back ("built
+  …, but couldn't read it back"): `west manifest --freeze` fails on the `optional` group's
+  projects, which are inactive and never cloned. The lock is then made of the active projects
+  (`--active-only`); workspaces that froze before keep their locks and keys.
 
 ## 0.9.0 (Phase 2b, M4b and M4d)
 

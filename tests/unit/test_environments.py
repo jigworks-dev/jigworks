@@ -413,3 +413,22 @@ def test_a_test_gets_its_builds_environment(two, tmp_path):
     p.request = type("R", (), {"trust": "trusted"})()
     env = engine._build_env(p, ["old"])
     assert env["BSIM_OUT_PATH"] == res.env_vars["old"]["BSIM_OUT_PATH"]
+
+
+def test_a_workspace_with_uncloned_inactive_projects_still_has_a_lock(monkeypatch, tmp_path):
+    """Unnarrowed Zephyr: the optional group is inactive and never cloned, so a plain freeze
+    fails; the active projects make the lock. One that froze before keeps its lock."""
+    from jigworks.build import provenance
+
+    calls = []
+
+    def fake(argv, cwd=None, timeout=30):
+        calls.append(argv[1:])
+        return "active" if "--active-only" in argv else None
+
+    monkeypatch.setattr(provenance, "run_quiet", fake)
+    assert provenance.west_lock(tmp_path) == "active"
+    assert calls == [["manifest", "--freeze"], ["manifest", "--freeze", "--active-only"]]
+    calls.clear()
+    monkeypatch.setattr(provenance, "run_quiet", lambda argv, cwd=None, timeout=30: "all")
+    assert provenance.west_lock(tmp_path) == "all"

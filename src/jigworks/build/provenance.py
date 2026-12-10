@@ -115,8 +115,16 @@ NO_WORKSPACE_HELP = (
 
 
 def west_lock(workspace: Path) -> str | None:
-    """``west manifest --freeze`` output, or None when not in a west workspace."""
-    return run_quiet([tool("west"), "manifest", "--freeze"], cwd=workspace, timeout=120)
+    """``west manifest --freeze`` output, or None when not in a west workspace.
+
+    A plain freeze covers inactive projects too, and fails when one isn't cloned: an
+    unnarrowed Zephyr has its ``optional`` group inactive, and ``west update`` doesn't clone
+    those. Then only the active projects (what a build can use) make the lock; a workspace
+    that froze before keeps the same lock, and key."""
+    argv = [tool("west"), "manifest", "--freeze"]
+    return run_quiet(argv, cwd=workspace, timeout=120) or run_quiet(
+        [*argv, "--active-only"], cwd=workspace, timeout=120
+    )
 
 
 @dataclass

@@ -246,7 +246,12 @@ On the Mac, `zephyr-hil-demo`'s own inventory warns that this machine lacks `nrf
 against the chosen Zephyr (and the pin) before building, and recorded; BabbleSim built in a
 runtime lives in the environment Jigworks built; built workspaces share git objects through
 `<home>/envs/git`. Verified on the Mac: `ip-ping` with `zephyr: v4.5.0` in the arm64 image
-records SDK 1.0.1 and passes; a `zephyr-sdk@1.0.0` pin is refused before building.
+records SDK 1.0.1 and passes; a `zephyr-sdk@1.0.0` pin is refused before building. Verified
+on the Lenovo (Dec 10) with the amd64 SDK 1.0.1 image: `ble-link` on Zephyr 4.5 passes (6
+jobs), its records name SDK 1.0.1 and BabbleSim is built into the environment; on Zephyr 4.2
+it's refused before building. In a fresh home, `ip-ping` (unnarrowed: 71 projects) built Zephyr
+4.5 in 321 s, downloading the histories into the store (3.3 GB); Zephyr 4.2 then built in 55 s
+with 3,071 MB of its git objects hardlinked from the store and 9 MB of its own.
 
 ### M4d · Environments (3 weeks)
 
