@@ -111,12 +111,17 @@ def test_build_a_zephyr_instance_once(fake_west, tmp_path):
     assert calls[0] == "init -l manifest"
     assert "ZEPHYR_BASE" not in instances._clean_env(None)  # another workspace's would mislead west
     assert calls[1] == "update --narrow"  # nothing to clone from yet
+    assert calls[2] == "list -f {name} {abspath}"  # its repositories into the git store
     assert b.zephyr(spec) == inst  # built once
-    assert len(log.read_text().splitlines()) == 2
-    # the next one clones from it (the most recently used workspace)
+    assert len(log.read_text().splitlines()) == 3
+    # the next one clones from the store first, then the most recently used workspace (a full
+    # clone: a shallow one isn't used)
     other = instances.spec_for_version(rev, "v4.2.0", None, bsim=False)
     b.zephyr(other, seed=instances._seed([inst, tmp_path]))
-    assert log.read_text().splitlines()[-1] == f"update --narrow --path-cache {inst}"
+    store = tmp_path / "home" / "envs" / "git"
+    assert log.read_text().splitlines()[-2] == (
+        f"update --narrow --name-cache {store} --path-cache {inst}"
+    )
     found = envs.instance("zephyr", inst, source="built")
     assert found.lock["version"] == "4.2.0" and found.lock["sdk"] == "0.17.2"
 
@@ -434,3 +439,47 @@ def test_repro_compares_only_the_jobs_environments():
     b = Provenance.model_construct(environments={"k42": env("k42", "4.2.0")}, west_lock=None)
     assert environment_differences(a, b, {"k42"}) == []
     assert environment_differences(a, b)  # the whole run's: they differ
+
+
+def test_the_git_store_shares_objects_and_forgets_pruned_environments(tmp_path, monkeypatch):
+    """Each built workspace's repositories go into <envs>/git/<name> (hardlinked), for the next
+    one's west update --name-cache; a shallow one can't be shared; pruning drops its ref."""
+    import subprocess
+
+    from jigworks.build import instances
+    from jigworks.build.instances import Builder
+
+    def git(*a, cwd=None):
+        subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+
+    up = tmp_path / "up"
+    up.mkdir()
+    git("init", "-q", "-b", "main", str(up))
+    for i in range(3):  # some history
+        (up / "f").write_text(str(i))
+        git("add", "f", cwd=up)
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", f"c{i}", cwd=up)
+    inst = tmp_path / "envs" / "zephyr" / "k1"
+    full, shallow = inst / "zephyr", inst / "modules" / "hal"
+    git("clone", "-q", "--no-local", str(up), str(full))
+    git("clone", "-q", "--depth", "1", f"file://{up}", str(shallow))
+    b = Builder(envs_dir=tmp_path / "envs", toolchains=tmp_path / "tc")
+    monkeypatch.setattr(Builder, "_projects", lambda self, i: [("zephyr", full), ("hal", shallow)])
+    log = tmp_path / "log"
+    b._stash(inst, "k1", log)
+
+    store = tmp_path / "envs" / "git"
+    assert (store / "zephyr" / "HEAD").is_file() and not (store / "hal").exists()
+    packs = list((store / "zephyr" / "objects").rglob("*.pack")) + [
+        p for p in (store / "zephyr" / "objects").rglob("*") if p.is_file() and len(p.name) == 38
+    ]
+    assert packs and all(p.stat().st_nlink > 1 for p in packs)  # hardlinked, not copied
+    refs = lambda: subprocess.run(  # noqa: E731
+        ["git", "-C", str(store / "zephyr"), "for-each-ref", "--format=%(refname)", "refs/jigworks"],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()  # fmt: skip
+    assert refs() == ["refs/jigworks/k1"]
+    b._stash(inst, "k2", log)  # a second environment: a fetch, its own ref
+    assert refs() == ["refs/jigworks/k1", "refs/jigworks/k2"]
+    instances.forget(store, ["k1"])
+    assert refs() == ["refs/jigworks/k2"]

@@ -238,7 +238,7 @@ def _run_build(
             if components is None:
                 return _broken(record, phase, NO_BSIM_SOURCES, "runtime_unavailable", t0)
             try:
-                out = engine.babblesim(components, ctx.work / "bsim")
+                out = engine.babblesim(components, bsim_runtime_root(components, ctx.work))
             except RuntimeUnavailable as e:
                 return _broken(record, phase, str(e), "runtime_unavailable", t0)
             inner["BSIM_OUT_PATH"] = str(out)
@@ -368,6 +368,18 @@ NO_BSIM_SOURCES = (
 def is_bsim_target(target: str) -> bool:
     """A BabbleSim board (``nrf52_bsim``, ``nrf5340bsim/nrf5340/cpunet``...)."""
     return "bsim" in target.split("/")[0]
+
+
+def bsim_runtime_root(components: Path, work: Path) -> Path:
+    """Where BabbleSim built in a runtime goes (decision 0010): under the environment when
+    Jigworks built it, so it's pruned with it; else (a workspace that isn't Jigworks's to write
+    to) ``<work>/bsim``. Keyed inside by image and sources (``ContainerEngine.babblesim``)."""
+    from jigworks.build.instances import MARKER
+
+    ws = components.resolve().parents[2]  # <ws>/tools/bsim/components
+    if (ws / MARKER).is_file():
+        return ws / ".jigworks" / "bsim"
+    return work / "bsim"
 
 
 def bsim_components(env: Mapping[str, str], cwd: Path) -> Path | None:

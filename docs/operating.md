@@ -27,7 +27,7 @@ takes `--home`.
 | `index.db` | SQLite index of `results/` (or `$JIGWORKS_INDEX_URL`, PostgreSQL); rebuildable |
 | `artifacts/` | Build artifacts by content hash |
 | `work/` | Build directories (the last `build_cache_size` kept), lease and attempt scratch |
-| `envs/` | Environments Jigworks built (`zephyr/`, `esp-idf/`), adopted ones (`adopted.json`), locks |
+| `envs/` | Environments Jigworks built (`zephyr/`, `esp-idf/`), adopted ones (`adopted.json`), locks, and `git/`: bare repositories by project name that built Zephyr workspaces clone from (objects hardlinked), filled from each one built and pruned with them |
 | `toolchains/` | Zephyr SDKs by version, ESP-IDF tools (`espressif/`) |
 | `report/` | The static report (`report.out` to put it elsewhere) |
 | `tokens.json` | API tokens, hashed (0600) |

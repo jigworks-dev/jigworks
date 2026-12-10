@@ -29,6 +29,23 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   and warns when none has what the drivers need. Drivers declare their requirements from
   configuration alone, without opening anything.
 
+### Environments in containers and a shared git store ([decision 0010](https://jigworks-dev.github.io/jigworks/decisions/0010-environments/), M4d step 4)
+
+* A container build takes its sources from the chosen environment and its toolchain from the
+  image, and the two are now checked before anything builds: the image's Zephyr SDK against
+  the one that Zephyr asks for (same major) and against a `zephyr-sdk@` pin. The build's record
+  names the image's SDK. (Zephyr 4.2 with an SDK 1.0.1 image used to fail inside CMake.)
+* BabbleSim built inside a runtime for an environment Jigworks built lives in that
+  environment (`.jigworks/bsim/<key>`), so it's removed with it; for adopted and ambient
+  workspaces it stays in `<home>/work/bsim`.
+* Built Zephyr workspaces share git objects through `<home>/envs/git/<project>`, bare
+  repositories that `west update --name-cache` clones from (hardlinked). Each workspace's
+  repositories go into the store once it's built; pruning an environment drops its refs and
+  the objects nothing else needs. A shallow workspace isn't cloned from any more (git copies
+  from a shallow repository, and the copy is shallow too): the first environment on a machine
+  whose only workspace is shallow downloads the full histories once (about 1.3 GB for Zephyr
+  4.5 narrowed to a few boards); each one after shares them instead of copying about 1.1 GB.
+
 ## 0.9.0 (Phase 2b, M4b and M4d)
 
 ### Runtimes ([decision 0008](https://jigworks-dev.github.io/jigworks/decisions/0008-runtimes/), M4b)

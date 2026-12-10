@@ -292,6 +292,7 @@ class Engine:
             j.build_id for j in graph.jobs if j.kind == "build" and j.runtime is None and j.build_id
         }
         resolution = self._resolve_environments(lp, plan, graph, provenance, host_builds, req)
+        self._check_image_sdks(plan, graph, resolution)
         # a host build of a named Zephyr got the SDK that Zephyr asks for, checked against the
         # pin already; the others use whatever SDK is found, as before environments
         if any(
@@ -413,6 +414,54 @@ class Engine:
         for env in res.environments.values():
             envs.remember(self.home.envs / "locks", env)
         return res
+
+    def _check_image_sdks(self, plan: Plan, graph: Any, res: Resolution) -> None:
+        """Decision 0010: a container build gets its sources from the chosen environment and
+        its toolchain from the image, so the two must agree. The image's SDK against the one
+        that Zephyr asks for (same major) and the plan's ``zephyr-sdk@`` pin, refused before
+        anything builds; the build's record names the image's SDK."""
+        from jigworks.build.environments import _vtuple
+        from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+
+        pin = (plan.defaults.toolchain or "").partition("@")
+        problems: dict[str, list[str]] = {}
+        for j in graph.jobs:
+            if j.kind != "build" or j.runtime is None or j.build_id not in res.by_build:
+                continue
+            env = res.environments.get(res.by_build[j.build_id])
+            wants = env.lock.get("sdk") if env is not None and env.kind == "zephyr" else None
+            if env is None or not wants:
+                continue
+            try:
+                has = ContainerEngine(j.runtime).zephyr_sdk()
+            except RuntimeUnavailable as e:
+                raise RunError(str(e)) from e
+            image = j.runtime.image
+            if has is None:
+                problem = f"the image {image} has no Zephyr SDK"
+            elif _vtuple(has)[:1] != _vtuple(wants)[:1]:
+                problem = (
+                    f"Zephyr {env.lock.get('version') or '?'} asks for SDK {wants} and the "
+                    f"image {image} carries SDK {has}: use an image with SDK "
+                    f"{_vtuple(wants)[0]}.x, or name a Zephyr that takes SDK {has}"
+                )
+            elif pin[0] == "zephyr-sdk" and pin[2] and pin[2] != has:
+                problem = (
+                    f"toolchain zephyr-sdk@{pin[2]} pinned, but the image {image} carries SDK {has}"
+                )
+            else:
+                res.sdks[j.build_id] = has
+                continue
+            if j.build_id not in problems.setdefault(problem, []):
+                problems[problem].append(j.build_id)
+        if problems:
+            raise RunError(
+                "environment check failed: "
+                + "; ".join(
+                    f"{'build' if len(ids) == 1 else 'builds'} {', '.join(ids)}: {p}"
+                    for p, ids in problems.items()
+                )
+            )
 
     def _maker(self) -> Any:
         """What builds missing environments (decision 0010), or None when it's off. Runs at most

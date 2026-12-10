@@ -5,8 +5,12 @@ is a hash of what it was built from (its *spec*: a west manifest, or an ESP-IDF 
 built under a lock, complete or not at all (``.jigworks/instance.json`` is written last), and
 never changed afterwards: an upgrade builds another one beside it.
 
-Heavy parts are shared: a new workspace is cloned from an existing one (west's
-``--path-cache``: local clones hardlink git objects, and only what's missing is fetched), SDKs
+Heavy parts are shared: git objects through a store of bare repositories by project name,
+``<home>/envs/git/<name>`` (west's ``--name-cache``: local clones hardlink git objects, and only
+what's missing is fetched). Each new workspace's repositories go into the store after it's
+built, so the next one finds them. A shallow repository can't be shared that way (git copies
+from it), so a shallow seed workspace isn't cloned from: the first build downloads the full
+histories once (about 1.3 GB for Zephyr 4.5 narrowed to a few boards). SDKs
 by version in ``<home>/toolchains``, ESP-IDF's tools in ``<home>/toolchains/espressif``. (Not
 west's ``--auto-cache``: its mirror clones of GitHub repositories fetch every pull request.) Each
 Zephyr instance has its own venv (the workspace's requirements) and, on an x86-64 Linux host
@@ -291,8 +295,12 @@ class Builder:
                 (inst / "manifest" / "west.yml").write_text(spec.manifest)
                 west = tool("west")
                 self._run([west, "init", "-l", "manifest"], inst, log)
-                cache = ["--path-cache", str(seed)] if seed is not None and seed.is_dir() else []
+                store = self.envs_dir / "git"
+                cache = ["--name-cache", str(store)] if store.is_dir() else []
+                if seed is not None and seed.is_dir() and not _shallow(seed / "zephyr"):
+                    cache += ["--path-cache", str(seed)]  # after the store (west's priority)
                 self._run([west, "update", "--narrow", *cache], inst, log, timeout=4 * 3600)
+                self._stash(inst, spec.id, log)
                 self._venv(inst, log)
                 if bsim:
                     self._babblesim(inst, log)
@@ -319,6 +327,54 @@ class Builder:
             touch(inst)
             self.progress(f"built {spec.what} in {round(time.monotonic() - t0)} s")
             return inst
+
+    def _projects(self, inst: Path) -> list[tuple[str, Path]]:
+        """The workspace's cloned projects: (name, path)."""
+        res = subprocess.run(
+            [tool("west"), "list", "-f", "{name} {abspath}"],
+            cwd=inst,
+            capture_output=True,
+            text=True,
+            env=_clean_env(None),
+            check=False,
+        )
+        out = []
+        for line in res.stdout.splitlines():
+            name, _, path = line.partition(" ")
+            if name and name != "manifest" and (Path(path) / ".git").exists():
+                out.append((name, Path(path)))
+        return out
+
+    def _stash(self, inst: Path, key: str, log: Path) -> None:
+        """Put the new workspace's repositories into the store, for the next one: a bare
+        local clone (objects hardlinked) for a project it hasn't got, else a fetch of what's
+        new, kept by a ref per environment (refs/jigworks/<id>). Never fails the build."""
+        store = self.envs_dir / "git"
+        store.mkdir(parents=True, exist_ok=True)
+        with _locked(store / ".lock"), log.open("a") as out:
+            for name, path in self._projects(inst):
+                if _shallow(path):
+                    continue  # git would copy from it, and anything cloned from it is shallow too
+                repo = store / name
+                ref = f"+HEAD:refs/jigworks/{key}"
+                if (repo / "HEAD").is_file():
+                    argv = ["git", "-C", str(repo), "fetch", "-q", "--no-tags", str(path), ref]
+                else:
+                    tmp = store / f".{name}.tmp"
+                    shutil.rmtree(tmp, ignore_errors=True)
+                    argv = ["git", "clone", "-q", "--bare", str(path), str(tmp)]
+                try:
+                    res = subprocess.run(argv, stdout=out, stderr=subprocess.STDOUT, check=False)
+                    if res.returncode == 0 and not (repo / "HEAD").is_file():
+                        subprocess.run(
+                            ["git", "-C", str(tmp), "fetch", "-q", str(path), ref],
+                            stdout=out,
+                            stderr=subprocess.STDOUT,
+                            check=False,
+                        )
+                        tmp.rename(repo)
+                except OSError as e:
+                    out.write(f"store: {name}: {e}\n")
 
     def _venv(self, inst: Path, log: Path) -> None:
         """The workspace's Python requirements, in a venv of its own (plus west)."""
@@ -439,6 +495,19 @@ class Builder:
             )
             touch(inst)
             return inst
+
+
+def _shallow(repo: Path) -> bool:
+    """A shallow clone (or not a git repository at all)."""
+    if not (repo / ".git").exists() and not (repo / "HEAD").is_file():
+        return True
+    res = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--is-shallow-repository"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return res.stdout.strip() != "false"
 
 
 def _clean_env(extra: dict[str, str] | None) -> dict[str, str]:
@@ -567,6 +636,32 @@ def prune_plan(
 def remove(removals: list[Removal]) -> None:
     for r in removals:
         shutil.rmtree(r.path, ignore_errors=True)
+    zephyrs = [r.path for r in removals if r.kind == "zephyr"]
+    if zephyrs:
+        forget(zephyrs[0].parent.parent / "git", [p.name for p in zephyrs])  # <envs>/zephyr/<id>
+
+
+def forget(store: Path, keys: list[str]) -> None:
+    """Drop removed environments' refs from the git store, and objects nothing else needs."""
+    if not store.is_dir():
+        return
+    with _locked(store / ".lock"):
+        for repo in sorted(p for p in store.iterdir() if (p / "HEAD").is_file()):
+            refs = [f"refs/jigworks/{k}" for k in keys]
+            listed = subprocess.run(
+                ["git", "-C", str(repo), "for-each-ref", "--format=%(refname)", *refs],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.split()
+            for ref in listed:
+                subprocess.run(["git", "-C", str(repo), "update-ref", "-d", ref], check=False)
+            if listed:
+                subprocess.run(
+                    ["git", "-C", str(repo), "gc", "-q", "--prune=now"],
+                    capture_output=True,
+                    check=False,
+                )
 
 
 # ------------------------------------------------------------------- what resolution calls

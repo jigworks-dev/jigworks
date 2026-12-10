@@ -311,3 +311,62 @@ def test_probe_profile_is_plain_data():
     pr = placement.probe_profile(["no-such-tool-here"])
     assert pr["os"] and pr["arch"] and pr["tools"]["no-such-tool-here"] is None
     json.dumps(pr)
+
+
+# --------------------------------------------------------------- containers and environments
+
+
+def test_a_container_builds_with_its_images_sdk(monkeypatch):
+    """Decision 0010: in a container the chosen environment gives the sources and the image
+    the toolchain; they must agree, checked before anything builds."""
+    from types import SimpleNamespace as NS
+
+    from jigworks.build.environments import Resolution
+    from jigworks.records.models import EnvironmentRecord
+    from jigworks.sched import engine as eng
+    from jigworks.station import container
+
+    sdk = {"img:sdk1": "1.0.1", "img:sdk0": "0.17.2", "img:none": None}
+
+    class FakeEngine:
+        def __init__(self, runtime):
+            self.image = runtime.image
+
+        def zephyr_sdk(self):
+            return sdk[self.image]
+
+    monkeypatch.setattr(container, "ContainerEngine", FakeEngine)
+
+    def check(image, zephyr_sdk="0.17.4", toolchain=None):
+        res = Resolution({}, {"app": "k1"}, [])
+        res.environments["k1"] = EnvironmentRecord(
+            kind="zephyr", key="k1", lock={"version": "4.2.0", "sdk": zephyr_sdk}
+        )
+        job = NS(kind="build", build_id="app", runtime=ContainerRuntime(image=image))
+        plan = NS(defaults=NS(toolchain=toolchain))
+        eng.Engine._check_image_sdks(None, plan, NS(jobs=[job]), res)  # type: ignore[arg-type]
+        return res.sdks.get("app")
+
+    assert check("img:sdk0") == "0.17.2"  # same major: the record names the image's SDK
+    with pytest.raises(
+        eng.RunError, match=r"asks for SDK 0.17.4 and the image img:sdk1 carries SDK 1.0.1"
+    ):
+        check("img:sdk1")
+    with pytest.raises(eng.RunError, match="has no Zephyr SDK"):
+        check("img:none")
+    with pytest.raises(eng.RunError, match=r"zephyr-sdk@0\.17\.4 pinned"):
+        check("img:sdk0", toolchain="zephyr-sdk@0.17.4")
+
+
+def test_babblesim_built_in_a_runtime_lives_with_a_built_environment(tmp_path):
+    from jigworks.build.instances import MARKER
+    from jigworks.build.runner import bsim_runtime_root
+
+    ws = tmp_path / "ws"
+    comps = ws / "tools" / "bsim" / "components"
+    comps.mkdir(parents=True)
+    work = tmp_path / "work"
+    assert bsim_runtime_root(comps, work) == work / "bsim"  # the user's: not written to
+    (ws / MARKER).parent.mkdir()
+    (ws / MARKER).write_text("{}")
+    assert bsim_runtime_root(comps, work) == ws / ".jigworks" / "bsim"  # pruned with it

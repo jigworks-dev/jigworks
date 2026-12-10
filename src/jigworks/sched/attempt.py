@@ -171,7 +171,7 @@ def _start_container(spec: AttemptSpec, extra_mounts: Iterable[Path] = ()) -> tu
 def _bsim_in_runtime(spec: AttemptSpec) -> Path:
     """BabbleSim built in the attempt's runtime (the one its builds used: same image, same
     sources, so this finds what they built)."""
-    from jigworks.build.runner import NO_BSIM_SOURCES, bsim_components
+    from jigworks.build.runner import NO_BSIM_SOURCES, bsim_components, bsim_runtime_root
     from jigworks.plan.models import ContainerRuntime
     from jigworks.station.container import ContainerEngine, RuntimeUnavailable
 
@@ -184,7 +184,7 @@ def _bsim_in_runtime(spec: AttemptSpec) -> Path:
         engine = ContainerEngine(
             ContainerRuntime(image=spec.runtime_image, engine=spec.runtime_engine)  # type: ignore[arg-type]
         )
-        return engine.babblesim(components, work / "bsim")
+        return engine.babblesim(components, bsim_runtime_root(components, work))
     except RuntimeUnavailable as e:
         raise DriverError(str(e), code="sim_setup_failed") from e
 

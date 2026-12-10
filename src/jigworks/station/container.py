@@ -279,6 +279,38 @@ class ContainerEngine:
             done.write_text(self.base_image + "\n")
         return out
 
+    def zephyr_sdk(self) -> str | None:
+        """The Zephyr SDK version this runtime's image carries (decision 0010: for a container
+        build the image supplies the toolchain), or None if it has none. Looked up once per
+        image: where ``$ZEPHYR_SDK_INSTALL_DIR`` points, CMake's package registry (where the
+        SDK's setup registers it), then ``/opt/toolchains`` and ``/opt``."""
+        key = self._image_id(self.image) or self.image
+        if key in _IMAGE_SDK:
+            return _IMAGE_SDK[key]
+        probe = (
+            'for d in "$ZEPHYR_SDK_INSTALL_DIR" '
+            "$(cat $HOME/.cmake/packages/Zephyr-sdk/* 2>/dev/null) "
+            "/opt/toolchains/zephyr-sdk-* /opt/zephyr-sdk-* $HOME/zephyr-sdk-*; do "
+            'case "$d" in */cmake) d="${d%/cmake}";; esac; '
+            '[ -f "$d/sdk_version" ] && { cat "$d/sdk_version"; exit 0; }; done; exit 3'
+        )
+        argv = [self.cli, "run", "--rm", "--entrypoint", "sh", self.image, "-c", probe]
+        try:
+            res = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise RuntimeUnavailable(f"can't look into {self.image}: {e}") from e
+        if res.returncode not in (0, 3):
+            raise RuntimeUnavailable(
+                f"can't look into {self.image}: {_last_line(res.stderr) or res.returncode}"
+            )
+        version = (
+            res.stdout.strip().splitlines()[0]
+            if res.returncode == 0 and res.stdout.strip()
+            else None
+        )
+        _IMAGE_SDK[key] = version
+        return version
+
     def _image_id(self, ref: str) -> str | None:
         res = subprocess.run(
             [self.cli, "image", "inspect", "--format", "{{.Id}}", ref],
@@ -330,6 +362,9 @@ class ContainerEngine:
             argv += ["--filter", f"label={LABEL}.{k}={v}"]
         res = subprocess.run(argv, capture_output=True, text=True, check=False)
         return res.stdout.split() if res.returncode == 0 else []
+
+
+_IMAGE_SDK: dict[str, str | None] = {}  # image id -> its Zephyr SDK version
 
 
 def owner_labels() -> dict[str, str]:

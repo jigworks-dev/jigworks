@@ -242,7 +242,11 @@ their host. Verified Dec 10 on the Lenovo with the `pi` (linux/arm64) and `beeli
 (linux/x86_64) agents: both profiles show in `status`, and `jigworks-demo-zephyr`,
 `esp-idf-demo` and `zephyr-hil-demo` check clean with each lab job naming its stations and agent.
 On the Mac, `zephyr-hil-demo`'s own inventory warns that this machine lacks `nrfutil` and
-`uhubctl`.
+`uhubctl`. M4d's step 4, folded in here, is in: a container build's image SDK is checked
+against the chosen Zephyr (and the pin) before building, and recorded; BabbleSim built in a
+runtime lives in the environment Jigworks built; built workspaces share git objects through
+`<home>/envs/git`. Verified on the Mac: `ip-ping` with `zephyr: v4.5.0` in the arm64 image
+records SDK 1.0.1 and passes; a `zephyr-sdk@1.0.0` pin is refused before building.
 
 ### M4d · Environments (3 weeks)
 
@@ -274,7 +278,7 @@ jobs passing; `repro --exact` of the 4.2 test after deleting its environment reb
 the lock (same key) and replayed exactly: same artifact, seed, outcome, measurements and
 consoles. Each built Zephyr costs about 1.9 GB: `~/zephyrproject` is a shallow clone, which git
 copies rather than hardlinks. What's left is step 4: container runtimes mounting the chosen
-instance (M4c) and kas (M5).
+instance (done in M4c, with the shared git store) and kas (M5).
 
 **Done when:** on the Lenovo, one run builds and tests `ble-link` on Zephyr 4.2 / SDK 0.17 and
 on 4.5 / SDK 1.0.1 side by side, each from an instance Jigworks built; both records carry their
