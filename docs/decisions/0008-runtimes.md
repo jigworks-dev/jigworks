@@ -71,12 +71,21 @@ tools.
   mounted where it is on the host. Zephyr's own CI image (`ghcr.io/zephyrproject-rtos/ci`) is
   the fallback: larger, but it has more host tools.
   What M4b needs from them, checked in its first step:
-  * `posix` is amd64 only (`gcc-multilib`, for 32-bit `native_sim`), so on Apple Silicon it
-    runs emulated. An arm64 `posix` image building `native_sim/native/64` would run natively.
+  * `posix` was amd64 only (`gcc-multilib`, for 32-bit `native_sim`, has no arm64 package),
+    so on Apple Silicon it ran emulated. #23 builds it for arm64 too, where it builds
+    `native_sim/native/64`: a plan's `native_sim` target depends on the runtime's
+    architecture.
   * Neither BabbleSim nor `iproute2` (`ip`, `tc`, for the `ip` medium) is in it: a `posix`
     image with both, or a `bsim` one, is needed for the BLE and IP examples.
   * The images follow the latest SDK (1.0.1); a Zephyr workspace needs an SDK it supports, so
     the image is chosen per workspace (the toolchain check runs inside).
+* The images carry no workspace-specific Python packages, and won't: what a Zephyr build
+  needs (`scripts/requirements-base.txt`) depends on the workspace, so the consumer adds them.
+  Jigworks does that: it derives a local image from the plan's (`FROM` it, install the
+  workspace's requirements), named by the base's digest and the requirements file's hash, so
+  it's built once per pair and reused; the record names both the base and the derived image.
+  The `posix` image's arm64 build was added upstream for this
+  ([embeddedcontainers/zephyr#23](https://github.com/embeddedcontainers/zephyr/pull/23)).
 * Jigworks itself doesn't run in the container: it runs the build tool, the simulators and
   `ip`/`tc` there through the engine (`exec`), so the image needs no Python package of ours.
   The `ip` medium's setup, which on a Linux host goes through the namespace helper, runs as
