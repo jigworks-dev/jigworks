@@ -50,6 +50,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * Container runtimes on Linux: the west workspace is found by its `.west/config` (no west on
   the host needed); derived images get a home any uid can read, with the image's root CMake
   registrations (the Zephyr SDK's) copied in; `--user` only on a rootful engine.
+* The examples and `jigworks init`'s template use Zephyr SDK 1.0.1 (Zephyr 4.4 and later);
+  verified on Zephyr 4.5.0: `ble-link` and `ip-ping` pass on the Linux host and in containers
+  on a Mac, `mcx-ticker` and `zephyr-hil-demo` build. `ip-ping` resolves the server before its
+  measured pings: on 4.5 the lossy variant sometimes lost every ping to a failed ARP exchange.
 * Rebuilding the same source gives the same artifact wherever it's checked out or built, so
   `jigworks repro` (which rebuilds from a fresh checkout) compares artifacts byte for byte:
   a Zephyr build maps the workspace, project, source and build directory to fixed names
