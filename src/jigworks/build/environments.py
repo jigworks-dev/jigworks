@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
+from ruamel.yaml import YAML
 
 from jigworks.plan.models import Build, Plan, ZephyrEnv, zephyr_env
 from jigworks.records.models import EnvironmentRecord
@@ -72,7 +72,7 @@ def zephyr_version(zephyr: Path) -> str | None:
 def parse_freeze(text: str, topdir: Path | None = None) -> dict[str, dict[str, str]]:
     """``west manifest --freeze`` output as ``{name: {url, revision, path}}``. With ``topdir``,
     only projects checked out there (inactive projects aren't part of what a build sees)."""
-    data = yaml.safe_load(text) or {}
+    data = YAML(typ="safe", pure=True).load(text) or {}
     projects: dict[str, dict[str, str]] = {}
     for p in (data.get("manifest") or {}).get("projects") or []:
         name = p.get("name")
