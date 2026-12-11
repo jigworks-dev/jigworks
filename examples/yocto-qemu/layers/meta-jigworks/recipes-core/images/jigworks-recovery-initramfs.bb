@@ -8,7 +8,8 @@ PACKAGE_INSTALL = "jigworks-recovery-init busybox dropbear jigworks-usbnet base-
 IMAGE_FEATURES = "empty-root-password allow-empty-password allow-root-login"
 IMAGE_LINGUAS = ""
 IMAGE_FSTYPES = "cpio.gz"
-IMAGE_NAME_SUFFIX = ""  # deployed as jigworks-recovery-initramfs-<machine>.cpio.gz
+# deployed as jigworks-recovery-initramfs-<machine>.cpio.gz
+IMAGE_NAME_SUFFIX = ""
 IMAGE_ROOTFS_SIZE = "8192"
 IMAGE_ROOTFS_EXTRA_SPACE = "0"
 NO_RECOMMENDATIONS = "1"
