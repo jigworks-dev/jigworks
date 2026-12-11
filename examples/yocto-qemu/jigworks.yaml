@@ -18,3 +18,10 @@ tests:
     timeout: 30m # about 8 min under emulation, most of it bzip2's large samples
     variants:
       qemu: { provider: qemu }
+
+  - id: oeqa # Yocto's own runtime tests (testimage), booting the image in QEMU itself
+    build: image
+    runner: oeqa
+    args: [ping, ssh, scp, date, df] # TEST_SUITES
+    variants:
+      qemu: { provider: qemu }

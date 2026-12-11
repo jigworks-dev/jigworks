@@ -91,6 +91,10 @@ def execute(spec: AttemptSpec, store: ArtifactStore | None = None) -> TestRecord
             from jigworks.runners import pytest_runner
 
             record = _run_on_node(pytest_runner.run, spec, record, attachments)
+        elif runner == "oeqa":
+            from jigworks.runners import oeqa
+
+            record = oeqa.run(spec, record)
         elif runner == "ptest":
             from jigworks.runners import ptest
 

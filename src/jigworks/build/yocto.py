@@ -92,6 +92,32 @@ def _pn(fn: str) -> str:
     return stem
 
 
+BUILD_INFO = "jigworks-build.json"  # how kas ran here: what an oeqa test runs it with again
+
+
+def write_build_info(
+    work: Path,
+    *,
+    kas: str,
+    plan_root: Path,
+    env: dict[str, str],
+    mounts: set[Path],
+    cpus: float | None,
+    memory: str | None,
+) -> None:
+    import json
+
+    info = {
+        "kas": kas,
+        "plan_root": str(plan_root),
+        "env": env,
+        "mounts": sorted(str(m) for m in mounts),
+        "cpus": cpus,
+        "memory": memory,
+    }
+    (work / BUILD_INFO).write_text(json.dumps(info, indent=1) + "\n")
+
+
 def lock_commits(lock_text: str) -> dict[str, str]:
     """Each repo's commit in ``kas dump --lock`` output (``overrides: repos: <name>: commit:``)."""
     from ruamel.yaml import YAML

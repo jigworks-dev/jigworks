@@ -65,7 +65,7 @@ def _runtime_name(rt: ContainerRuntime | None) -> str:
     return f"the container {rt.image}" if rt else "the host"
 
 
-SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest", "ptest"}
+SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest", "ptest", "oeqa"}
 
 
 def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
@@ -82,14 +82,14 @@ def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
             )
 
 
-def _check_ptest(lp: LoadedPlan, plan: Plan, t: Test, i: int) -> None:
-    """ptest boots a Yocto image, in QEMU for now (decision 0011; boards come with M6)."""
+def _check_yocto_test(lp: LoadedPlan, plan: Plan, t: Test, i: int) -> None:
+    """ptest and oeqa boot a Yocto image, in QEMU for now (decision 0011; boards: M6)."""
     build = plan.build_by_id(t.build) if t.build else None
     if build is None or build.system != "yocto":
         lp.diag(
             "error",
-            "ptest_needs_yocto",
-            f"test {t.id!r}: runner 'ptest' needs a Yocto build ('build:' naming one)",
+            "needs_yocto_build",
+            f"test {t.id!r}: runner {t.runner!r} needs a Yocto build ('build:' naming one)",
             "tests",
             i,
             "build",
@@ -99,7 +99,7 @@ def _check_ptest(lp: LoadedPlan, plan: Plan, t: Test, i: int) -> None:
             lp.diag(
                 "error",
                 "unsupported",
-                f"{t.id}:{vname}: runner 'ptest' runs in QEMU only, for now",
+                f"{t.id}:{vname}: runner {t.runner!r} runs in QEMU only, for now",
                 "tests",
                 i,
                 "variants",
@@ -330,8 +330,8 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                 i,
                 "runner",
             )
-        if t.runner == "ptest":
-            _check_ptest(lp, plan, t, i)
+        if t.runner in ("ptest", "oeqa"):
+            _check_yocto_test(lp, plan, t, i)
         if t.runner == "pytest" and t.entry:
             path = t.entry.partition("::")[0]
             if not (lp.root / path).exists():

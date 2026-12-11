@@ -430,6 +430,15 @@ def _run_yocto(
             return _broken(record, phase, str(e), "runtime_unavailable", t0)
         record.environment["runtime"] = ctx.runtime.image
     mounts = {ctx.plan_root, work, downloads, sstate}
+    yocto.write_build_info(
+        work,
+        kas=kasfile,
+        plan_root=ctx.plan_root,
+        env=own,
+        mounts=mounts,
+        cpus=ctx.cpus,
+        memory=ctx.memory,
+    )
 
     def argv(kas_args: list[str], name: str) -> list[str]:
         if engine is None:

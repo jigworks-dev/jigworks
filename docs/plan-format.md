@@ -235,9 +235,9 @@ builds:
 | `id` | Test id |
 | `build` | The build whose artifact the test uses (required for `runner: jigworks` without a `topology`) |
 | `topology` | The topology (below) whose nodes the test runs on; its nodes carry the builds |
-| `runner` | `jigworks` (test kit), `pytest` (pytest tests, below), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`), `ptest` (a Yocto image's ptests, below) |
+| `runner` | `jigworks` (test kit), `pytest` (pytest tests, below), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`), `ptest` (a Yocto image's ptests, below), `oeqa` (Yocto's `testimage`, below) |
 | `entry` | `path/to/file.py:name` for the test kit; a file, directory or node id (`file.py::test_x`) for pytest |
-| `args` | Twister, pytest or `ptest-runner` arguments (`["-k", "not slow"]`), or the command to run |
+| `args` | Twister, pytest or `ptest-runner` arguments (`["-k", "not slow"]`), oeqa's suites (`TEST_SUITES`), or the command to run |
 | `packages` | `ptest` only: the packages whose ptests run (default: every installed one) |
 | `variants` | Map of name → variant (below); at least one |
 | `needs` | Tests that must pass first (each of their selected variants) |
@@ -272,6 +272,33 @@ tests:
 * Each package becomes a group of cases `ptest:<package>`, one case per `PASS:`/`FAIL:`/`SKIP:`
   line, with the package's `DURATION:`. A package that times out or is cut off gets a failed
   case (`timeout`, `incomplete`). The output is the attachment `ptest.log`.
+
+### oeqa tests
+
+With `runner: oeqa`, the test runs Yocto's own runtime tests, `testimage`, which boots the image
+in QEMU itself and tests it over SSH. `args` are the suites (`TEST_SUITES`); without them, the
+kas file's or Yocto's defaults for the image.
+
+```yaml
+tests:
+  - id: oeqa
+    build: image
+    runner: oeqa
+    args: [ping, ssh, scp, date, df]
+    variants:
+      qemu: { provider: qemu }
+```
+
+* It runs `kas build --task testimage` again in the build's work dir, in the build's runtime and
+  with the machine's build limits, so on the machine that built the image. A kas file of
+  Jigworks's own adds `IMAGE_CLASSES += "testimage"`, boots QEMU headless with user-mode
+  networking (`TEST_RUNQEMUPARAMS = "slirp nographic"`, no TAP or root) and sets the suites.
+* testimage tests what's in the deploy dir, so the test checks that it holds the test's image
+  before and after; if not (a later build replaced it, or testimage rebuilt it) the test is
+  `broken` (`image_changed`).
+* Each module becomes a group of cases `oeqa:<module>`, one case per `<Class>.<method>`, with
+  its duration and, unless it passed, its log. QEMU that doesn't start is `boot_failed`
+  (`broken`). The attachments are `oeqa.log` and this run's `testresults.json`.
 
 ### pytest tests
 

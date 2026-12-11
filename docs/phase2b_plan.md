@@ -325,6 +325,10 @@ Step 2 done (Dec 11 2026): the example's `ptest` test passed on homelab with `ji
 --local`: boot to a shell in 16 s, then zlib (1 case), lzo (5) and bzip2 (6) in 8 min 53 s,
 QEMU stopped and its boot dir removed afterwards.
 
+Step 3 done (Dec 11 2026): the example's `oeqa` test (ping, ssh, scp, date, df) passed on
+homelab with `jigworks run --local -T oeqa` in 34 s: testimage in the build's work dir and kas
+image, no rebuild, five cases.
+
 ### M6 · Linux stations (3 weeks)
 
 - `storage` driver (SDWire) and `shell` driver (SSH: commands, file transfer); a boot

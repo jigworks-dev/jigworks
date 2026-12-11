@@ -266,13 +266,15 @@ class Engine:
                 "\n".join(sorted(set(cannot))) + "\n(or leave those variants out: --variant)"
             )
         # M4b in progress: in a container runtime, builds run and test-kit native_sim tests
-        # do; the rest doesn't yet.
+        # do, and oeqa tests (which run kas in their build's runtime themselves); the rest
+        # doesn't yet.
         in_container = sorted(
             j.key
             for j in graph.jobs
             if j.runtime is not None
             and j.kind == "test"
             and not (j.provider in ("native_sim", "bsim") and j.runner == "jigworks")
+            and j.runner != "oeqa"
         )
         if in_container:
             raise RunError(

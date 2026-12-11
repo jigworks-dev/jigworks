@@ -184,6 +184,16 @@ def job_key(kind: str, *parts: str | None) -> str:
     return ":".join([kind, *[p for p in parts if p]])
 
 
+def _test_runtime(plan: Plan, test: Test, variant: Variant) -> ContainerRuntime | None:
+    """Where a test's job runs: its variant's runtime; an oeqa test, the runtime its Yocto
+    build ran in (it runs bitbake again in the build's work dir; decision 0011)."""
+    if test.runner == "oeqa" and variant.runtime is None:
+        build = plan.build_by_id(test.build) if test.build else None
+        if build is not None and build.system == "yocto":
+            return plan.build_runtime(build)
+    return plan.variant_runtime(variant)
+
+
 def compile_plan(
     plan: Plan,
     event: str,
@@ -265,7 +275,7 @@ def compile_plan(
                     depends_on=deps,
                     timeout_s=timeout,
                     retries=test.retries,
-                    runtime=plan.variant_runtime(variant),
+                    runtime=_test_runtime(plan, test, variant),
                 )
                 tests_jobs.setdefault(test_id, []).append(key)
 

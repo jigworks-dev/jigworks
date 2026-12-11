@@ -21,8 +21,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   (headless, user-mode networking, snapshot), verifies the boot in stages (`kernel_timeout`,
   `login_timeout`, `shell_timeout`: `broken`), runs `ptest-runner` with the test's `packages`
   and records each package's results as cases `ptest:<package>`.
+* `runner: oeqa` (M5 step 3) runs Yocto's `testimage` in the build's work dir and runtime, with
+  QEMU headless on user-mode networking and the test's `args` as `TEST_SUITES`, and records
+  `testresults.json` as cases `oeqa:<module>`. The image in the deploy dir must still be the
+  test's (`image_changed` otherwise); QEMU that doesn't start is `boot_failed`.
 * Example: `examples/yocto-qemu` (core-image-minimal with ptests, `qemuarm64`, Yocto 6.0), with
-  a ptest test of zlib, lzo and bzip2.
+  a ptest test of zlib, lzo and bzip2 and an oeqa test (ping, ssh, scp, date, df).
 
 ## 0.10.0 (Phase 2b, M4c)
 
