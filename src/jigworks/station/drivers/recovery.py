@@ -152,13 +152,21 @@ class RecoveryFlash(ToolFlash):
             )
 
     def _link(self) -> str:
-        """The board's address on its USB network interface, once the interface is there."""
+        """The board's address on its USB network interface, once that interface is up here: it
+        has appeared and this host has a link-local address on it (else: network unreachable)."""
         deadline = time.monotonic() + self.LINK_TIMEOUT_S
         while True:
             iface = find_interface(self.usb)
-            if iface:
+            if iface and has_link_local(iface):
                 return f"{BOARD_LINK_LOCAL}%{iface}"
             if time.monotonic() > deadline:
+                if iface:
+                    raise DriverError(
+                        f"the board's USB network interface {iface} appeared but got no "
+                        f"link-local address within {self.LINK_TIMEOUT_S:.0f}s (is IPv6 off "
+                        "on it, or is it left down?)",
+                        code="recovery_timeout",
+                    )
                 raise DriverError(
                     f"the board's USB network interface didn't appear on USB port {self.usb} "
                     f"within {self.LINK_TIMEOUT_S:.0f}s (is its device port cabled there?)",
@@ -227,6 +235,23 @@ def find_interface(usb: str, root: str = "/sys/bus/usb/devices") -> str | None:
     for p in sorted(glob.glob(f"{root}/{usb}:*/net/*")):
         return Path(p).name
     return None
+
+
+IFA_F_TENTATIVE = 0x40  # still in duplicate address detection: not usable yet
+
+
+def has_link_local(iface: str, path: str = "/proc/net/if_inet6") -> bool:
+    """Whether this host has a usable (not tentative) link-local IPv6 address on ``iface``."""
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        f = line.split()
+        usable = not int(f[4], 16) & IFA_F_TENTATIVE if len(f) == 6 else False
+        if usable and f[5] == iface and f[0].startswith("fe80"):
+            return True
+    return False
 
 
 def read_bmap(path: Path) -> tuple[int, int, list[tuple[int, int, str]]]:

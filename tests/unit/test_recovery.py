@@ -31,7 +31,8 @@ BMAP_XML = f"""<?xml version="1.0" ?>
     </BlockMap>
 </bmap>
 """
-REAL_FIND_INTERFACE = rec.find_interface  # before the fixture replaces it
+REAL_FIND_INTERFACE = rec.find_interface  # before the fixture replaces them
+REAL_HAS_LINK_LOCAL = rec.has_link_local
 RECOVERY_BLOCK = 60547072  # the last 256 MiB of the FRDM's 29.1 GiB eMMC
 
 
@@ -45,6 +46,7 @@ def fast(monkeypatch):
     monkeypatch.setattr(
         rec, "find_interface", lambda usb: "enp0s21f0u1u2i1" if usb == "1-1.2" else None
     )
+    monkeypatch.setattr(rec, "has_link_local", lambda iface: True)
 
 
 class FakeSsh:
@@ -172,6 +174,31 @@ def test_the_last_range_is_hashed_only_as_far_as_the_image_goes(tmp_path):
     short = BMAP_XML.replace("1031881728", str(556 * 4096 + 1024))
     node_with(board, ssh).flash(image(tmp_path, WIC, BMAP, bmap=short))
     assert "skip=8 count=549 2>/dev/null | head -c 2245632 |" in ssh.calls[-1][-1]
+
+
+def test_an_interface_without_an_address_yet_is_waited_for_then_recovery_timeout(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(rec, "has_link_local", lambda iface: False)
+    board = FakeBoard()
+    ssh = FakeSsh(board)
+    with pytest.raises(DriverError) as e:
+        node_with(board, ssh).flash(image(tmp_path, WIC))
+    assert e.value.code == "recovery_timeout" and "no link-local address" in str(e.value)
+    assert ssh.calls == []
+
+
+def test_has_link_local_skips_tentative_addresses(tmp_path):
+    p = tmp_path / "if_inet6"
+    p.write_text(
+        "fe80000000000000004a57fffe000001 07 40 20 c0 enx024a57000001\n"
+        "fe800000000000004e796efffe284fbf 03 40 20 80 wlp1s0\n"
+        "fd7a115ce1a000000000000000b936f0 04 80 00 80 wlp1s0\n"
+    )
+    assert REAL_HAS_LINK_LOCAL("enx024a57000001", path=str(p)) is False  # 0xc0: tentative
+    assert REAL_HAS_LINK_LOCAL("wlp1s0", path=str(p)) is True
+    assert REAL_HAS_LINK_LOCAL("eth9", path=str(p)) is False
+    assert REAL_HAS_LINK_LOCAL("wlp1s0", path=str(tmp_path / "missing")) is False
 
 
 def test_read_bmap(tmp_path):

@@ -190,6 +190,12 @@ counted in the record (criterion 7).
      ranges is for later.
    * 3c. Bootstrap (the recovery region written once, with the maintainer's OK) and the FRDM
      station on the Beelink. Done when Jigworks writes and boots the board unattended.
+     *Done Dec 11 2026:* recovery FIT at block 60547072 (last 256 MiB); station
+     `my-bench/frdm-imx93-a`. Unattended: U-Boot to recovery Linux 8 s, write 11 s
+     (1 GiB, zstd decompressed on the board), check 1.3 s, then our image to a shell in 34 s.
+     Found on the way: the initramfs needs its mount points made; P2's role must go through
+     `none` to `device`; the last `.bmap` range ends mid-block; and SSH must wait for the
+     bench host's link-local address on the new interface.
 4. **Tests on the board**: `ptest`, then `oeqa` through testexport. Done when both pass on the
    board in a nightly (criterion 2's hardware half).
 5. **Known-good image, lease reuse, drills**: power cut mid-write, mid-boot; a broken root

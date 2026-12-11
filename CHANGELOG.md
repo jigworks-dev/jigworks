@@ -36,7 +36,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * `recovery` flash driver (M6 step 3b, 0012 amendment 1): U-Boot starts the recovery Linux
   from the eMMC's last blocks; the image is streamed over SSH on the board's USB network link
   (found by its USB port, at a fixed link-local address), written, and its `.bmap` ranges read
-  back and checked. `recovery_timeout` (no recovery Linux, or no link) and
+  back and checked; it waits for the bench host's own link-local address on that interface
+  before connecting. `recovery_timeout` (no recovery Linux, or no link) and
   `image_write_failed`; an image that would reach the recovery blocks is refused.
 * The Linux boot sequence power-cycles a board with a bootloader stage (a board already running
   never shows U-Boot's banner after a plain power-on).
