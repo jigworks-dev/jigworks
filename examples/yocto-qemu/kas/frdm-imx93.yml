@@ -18,12 +18,11 @@ target:
 
 repos:
   # this example's own layer (layers/meta-jigworks): USB networking to the bench host and the
-  # recovery Linux. Jigworks builds a plan from its directory, so kas resolves this path from
-  # the kas file's directory.
+  # recovery Linux. No url or path: the kas file's own repo, which for Jigworks is always the
+  # kas file's directory (a plan is built from its directory, git stops there).
   jigworks:
-    path: ..
     layers:
-      layers/meta-jigworks:
+      ../layers/meta-jigworks:
   bitbake:
     url: https://git.openembedded.org/bitbake
     commit: 51fd94a67fa17650a9ff623492005972bbc7d26f # yocto-6.0.4
