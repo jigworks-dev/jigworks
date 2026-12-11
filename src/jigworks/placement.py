@@ -467,6 +467,10 @@ def job_requirements(job: Any, plan: Any = None) -> list[Requirement]:
         from jigworks.build.systems import system_for
 
         return system_for(build).requirements(job.target, in_container=job.runtime is not None)
+    if job.runner == "ptest" and job.provider == "qemu":
+        from jigworks.build.yocto import qemu_requirements
+
+        return qemu_requirements()
     if job.runner != "jigworks":
         return []
     reqs = provider_requirements(job.provider, job.target)

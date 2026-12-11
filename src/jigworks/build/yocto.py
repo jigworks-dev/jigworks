@@ -228,3 +228,96 @@ class Yocto:
 
     def preflight(self, plan_root: Path) -> str | None:
         return None
+
+
+# ------------------------------------------------------------------ booting in QEMU (step 2)
+
+QEMUBOOT = ".qemuboot.conf"
+# runqemu: no display, user-mode networking (no TAP, no root), the rootfs left untouched, and
+# the serial console on stdio, which the provider attaches to a PTY (decision 0011, section 5)
+RUNQEMU_ARGS = ("nographic", "slirp", "snapshot", "serialstdio")
+
+
+def qemu_requirements() -> list[Requirement]:
+    """What booting a Yocto image in QEMU needs from the machine: the build's QEMU runs on
+    Linux, through its runqemu (Python), from a decompressed rootfs."""
+    from jigworks.placement import Requirement
+
+    by = "a Yocto image in QEMU"
+    return [
+        Requirement("os", "linux", by, why="the build's QEMU is a Linux binary"),
+        Requirement("tool", "python3", by, why="runqemu"),
+        Requirement("tool", "zstd", by, why="the rootfs is zstd-compressed"),
+    ]
+
+
+def runqemu_script(build_dir: Path) -> Path | None:
+    """oe-core's ``scripts/runqemu`` among the layers kas checked out in ``build_dir``."""
+    for p in sorted(build_dir.glob("*/scripts/runqemu")):
+        return p
+    return None
+
+
+def deploy_dir(build_dir: Path, machine: str) -> Path:
+    return build_dir / "build" / "tmp" / "deploy" / "images" / machine
+
+
+def boot_dir(
+    files: dict[str, Path], build_dir: Path, machine: str, dest: Path
+) -> tuple[list[str], Path]:
+    """Lay out an image's stored files in ``dest`` for runqemu, and return its argv and the
+    conf. The stored files have no names (the store is content-addressed), so each is linked
+    under its own; the rootfs is decompressed (runqemu would follow the link and decompress
+    next to the store); the conf's paths, relative to the build's deploy dir, become absolute,
+    so QEMU is the build's own (``qemu-helper-native``'s sysroot) and boots exactly these
+    files. Raises ``FileNotFoundError`` saying what's missing."""
+    import shutil
+    import subprocess
+
+    conf_name = next((n for n in files if n.endswith(QEMUBOOT)), None)
+    if conf_name is None:
+        raise FileNotFoundError(f"the image has no {QEMUBOOT}")
+    script = runqemu_script(build_dir)
+    if script is None:
+        raise FileNotFoundError(
+            f"no scripts/runqemu under {build_dir}: QEMU tests run where the image was built"
+        )
+    deploy = deploy_dir(build_dir, machine)
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    conf: dict[str, str] = {}
+    lines = []
+    for line in files[conf_name].read_text().splitlines():
+        key, sep, value = line.partition(" = ")
+        if sep and value.startswith("../"):
+            value = os.path.normpath(deploy / value)
+            line = f"{key} = {value}"
+        if sep:
+            conf[key] = value
+        lines.append(line)
+    if "staging_bindir_native" in conf and not Path(conf["staging_bindir_native"]).is_dir():
+        raise FileNotFoundError(
+            f"the build's QEMU ({conf['staging_bindir_native']}) is gone: rebuild the image here"
+        )
+    (dest / Path(conf_name).name).write_text("\n".join(lines) + "\n")
+    rootfs = None
+    for name, src in files.items():
+        base = Path(name).name
+        if base == Path(conf_name).name:
+            continue
+        if base.endswith(".zst") and ".rootfs." in base:
+            if shutil.which("zstd") is None:
+                raise FileNotFoundError("zstd is needed to decompress the rootfs")
+            out = dest / base.removesuffix(".zst")
+            subprocess.run(["zstd", "-q", "-d", "-f", str(src), "-o", str(out)], check=True)
+            out.chmod(0o644)
+            rootfs = out
+        else:
+            (dest / base).symlink_to(src)
+            if ".rootfs." in base and base.split(".rootfs.")[-1] in ("ext4", "ext3", "wic"):
+                rootfs = dest / base
+    argv = ["python3", str(script), str(dest / Path(conf_name).name)]
+    if rootfs is not None:
+        argv.append(str(rootfs))
+    return [*argv, *RUNQEMU_ARGS], dest / Path(conf_name).name

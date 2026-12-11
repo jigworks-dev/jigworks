@@ -7,6 +7,9 @@
 The QEMU command line comes from the build (``ninja -t commands run``, captured into the artifact
 metadata, or a ``qemu-command.json`` written by a custom build command), with ``{kernel}`` and
 ``{workdir}`` placeholders. A small built-in table covers common targets as a fallback.
+
+A Yocto image (one with a ``*.qemuboot.conf``) boots through its build's own ``runqemu``,
+from a boot dir laid out in the attempt's work dir (``build/yocto.py``, decision 0011).
 """
 
 from __future__ import annotations
@@ -163,8 +166,11 @@ class QemuInstance:
         self.proc: subprocess.Popen[bytes] | None = None
         self.master_fd: int | None = None
         self.console: QemuConsole | None = None
+        self.boot: Path | None = None  # a Yocto image's boot dir: runqemu's argv is complete
 
     def argv(self) -> list[str]:
+        if self.boot is not None and self.command is not None:
+            return list(self.command)
         base = self.command or BUILTIN_COMMANDS.get(self.target.split("/")[0])
         if base is None:
             raise DriverError(
@@ -236,6 +242,12 @@ class QemuInstance:
 
     def verify_stopped(self) -> bool:
         return self.proc is None
+
+    def cleanup(self) -> None:
+        """Remove a Yocto image's boot dir (its decompressed rootfs is hundreds of MB)."""
+        if self.boot is not None:
+            shutil.rmtree(self.boot.parent, ignore_errors=True)
+            self.boot = None
 
 
 class QemuConsole(Console):
@@ -329,6 +341,9 @@ class QemuFlash:
 
     def flash(self, image: FlashImage) -> None:
         with self.actions.track(self.name, "flash"):
+            if image.pick(".qemuboot.conf") is not None:
+                self._yocto(image)
+                return
             kernel = image.pick("zephyr.elf", ".elf", ".exe", ".bin")
             if kernel is None:
                 raise DriverError(
@@ -338,6 +353,26 @@ class QemuFlash:
             if self.instance.powered:
                 self.instance.stop(power_off=False)
                 self.instance.start()  # like a real board: flashing resets into the new image
+
+    def _yocto(self, image: FlashImage) -> None:
+        from jigworks.build import yocto
+
+        inst = self.instance
+        if image.build_dir is None:
+            raise DriverError("the image has no build dir to boot from", code="sim_setup_failed")
+        if inst.powered:
+            inst.stop(power_off=False)
+        try:
+            argv, conf = yocto.boot_dir(
+                image.files, image.build_dir, inst.target, inst.workdir / "boot"
+            )
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise DriverError(
+                f"can't lay out the image for QEMU: {e}", code="sim_setup_failed"
+            ) from e
+        inst.command, inst.kernel, inst.boot = argv, conf, conf
+        if inst.powered:
+            inst.start()
 
     def erase(self) -> None:
         self.instance.kernel = None

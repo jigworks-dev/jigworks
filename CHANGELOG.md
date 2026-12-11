@@ -17,7 +17,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * A build interrupted mid-way (exit 130, 137, 143) is cleaned of the recipes that were running
   and retried once; one interrupted in an earlier run is cleaned first.
 * `jigworks check` reports a missing kas file (`missing_kas_file`). Builds gain `timeout:`.
-* Example: `examples/yocto-qemu` (core-image-minimal with ptests, `qemuarm64`, Yocto 6.0).
+* `runner: ptest` (M5 step 2) boots a Yocto image in QEMU through its build's `runqemu`
+  (headless, user-mode networking, snapshot), verifies the boot in stages (`kernel_timeout`,
+  `login_timeout`, `shell_timeout`: `broken`), runs `ptest-runner` with the test's `packages`
+  and records each package's results as cases `ptest:<package>`.
+* Example: `examples/yocto-qemu` (core-image-minimal with ptests, `qemuarm64`, Yocto 6.0), with
+  a ptest test of zlib, lzo and bzip2.
 
 ## 0.10.0 (Phase 2b, M4c)
 

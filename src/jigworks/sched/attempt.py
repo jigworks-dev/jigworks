@@ -91,6 +91,10 @@ def execute(spec: AttemptSpec, store: ArtifactStore | None = None) -> TestRecord
             from jigworks.runners import pytest_runner
 
             record = _run_on_node(pytest_runner.run, spec, record, attachments)
+        elif runner == "ptest":
+            from jigworks.runners import ptest
+
+            record = _run_on_node(ptest.run, spec, record, attachments)
         else:
             record.diagnoses.append(
                 DiagnosisRecord(
@@ -300,6 +304,7 @@ def _run_on_node(
                 record.status = "broken"
         if qemu is not None:
             qemu.stop()
+            qemu.cleanup()
             if not qemu.verify_stopped():
                 record.diagnoses.append(
                     DiagnosisRecord(

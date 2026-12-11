@@ -9,3 +9,12 @@ builds:
     system: yocto
     kas: kas/qemuarm64.yml
     machine: qemuarm64
+
+tests:
+  - id: ptest
+    build: image
+    runner: ptest
+    packages: [zlib, lzo, bzip2]
+    timeout: 30m # about 8 min under emulation, most of it bzip2's large samples
+    variants:
+      qemu: { provider: qemu }

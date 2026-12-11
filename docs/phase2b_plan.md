@@ -321,6 +321,10 @@ Step 1 done (Dec 11 2026): `jigworks run --local` built the example on homelab i
 from the hand build's sstate (3,988 of 4,006 tasks reused), with the six default artifacts and
 the kas lock (three layer commits) in the record; a rerun took 40 s and gave the same artifact.
 
+Step 2 done (Dec 11 2026): the example's `ptest` test passed on homelab with `jigworks run
+--local`: boot to a shell in 16 s, then zlib (1 case), lzo (5) and bzip2 (6) in 8 min 53 s,
+QEMU stopped and its boot dir removed afterwards.
+
 ### M6 · Linux stations (3 weeks)
 
 - `storage` driver (SDWire) and `shell` driver (SSH: commands, file transfer); a boot

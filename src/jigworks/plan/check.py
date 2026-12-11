@@ -7,7 +7,7 @@ from typing import Any
 
 from jigworks.plan.compile import CompileError, compile_plan, parse_selection, variant_targets
 from jigworks.plan.loader import LoadedPlan
-from jigworks.plan.models import BUILTIN_EVENTS, Build, ContainerRuntime, Plan, Topology
+from jigworks.plan.models import BUILTIN_EVENTS, Build, ContainerRuntime, Plan, Test, Topology
 from jigworks.plan.selectors import SelectorError, board_name, parse_requires, revision_scheme
 from jigworks.records.gate_rules import RuleError, parse_rule
 from jigworks.station.inventory import Inventory
@@ -65,7 +65,7 @@ def _runtime_name(rt: ContainerRuntime | None) -> str:
     return f"the container {rt.image}" if rt else "the host"
 
 
-SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
+SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest", "ptest"}
 
 
 def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
@@ -79,6 +79,30 @@ def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
                 "builds",
                 i,
                 "kas",
+            )
+
+
+def _check_ptest(lp: LoadedPlan, plan: Plan, t: Test, i: int) -> None:
+    """ptest boots a Yocto image, in QEMU for now (decision 0011; boards come with M6)."""
+    build = plan.build_by_id(t.build) if t.build else None
+    if build is None or build.system != "yocto":
+        lp.diag(
+            "error",
+            "ptest_needs_yocto",
+            f"test {t.id!r}: runner 'ptest' needs a Yocto build ('build:' naming one)",
+            "tests",
+            i,
+            "build",
+        )
+    for vname, v in t.variants.items():
+        if v.provider != "qemu":
+            lp.diag(
+                "error",
+                "unsupported",
+                f"{t.id}:{vname}: runner 'ptest' runs in QEMU only, for now",
+                "tests",
+                i,
+                "variants",
             )
 
 
@@ -306,6 +330,8 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
                 i,
                 "runner",
             )
+        if t.runner == "ptest":
+            _check_ptest(lp, plan, t, i)
         if t.runner == "pytest" and t.entry:
             path = t.entry.partition("::")[0]
             if not (lp.root / path).exists():

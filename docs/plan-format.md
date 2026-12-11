@@ -235,15 +235,43 @@ builds:
 | `id` | Test id |
 | `build` | The build whose artifact the test uses (required for `runner: jigworks` without a `topology`) |
 | `topology` | The topology (below) whose nodes the test runs on; its nodes carry the builds |
-| `runner` | `jigworks` (test kit), `pytest` (pytest tests, below), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`) |
+| `runner` | `jigworks` (test kit), `pytest` (pytest tests, below), `twister` (native_sim), `command` (JUnit XML in `$JIGWORKS_OUT`), `ptest` (a Yocto image's ptests, below) |
 | `entry` | `path/to/file.py:name` for the test kit; a file, directory or node id (`file.py::test_x`) for pytest |
-| `args` | Twister or pytest arguments (`["-k", "not slow"]`), or the command to run |
+| `args` | Twister, pytest or `ptest-runner` arguments (`["-k", "not slow"]`), or the command to run |
+| `packages` | `ptest` only: the packages whose ptests run (default: every installed one) |
 | `variants` | Map of name → variant (below); at least one |
 | `needs` | Tests that must pass first (each of their selected variants) |
 | `targets` | Narrow the targets this test runs on |
 | `timeout`, `retries` | Per attempt; `retries` re-runs `failed` attempts (pass after fail = flaky) |
 | `owner`, `severity` | Labels on the record (`blocker`, `critical`, `normal`, `minor`, `trivial`) |
 | `limits` | Measurement name → `min`, `max`, `marginal_min`, `marginal_max`, `equals`, `regex`. Overrides the test's own limits; units in the values (`15uA`, `2s`) must match the declared unit |
+
+### ptest tests
+
+With `runner: ptest`, the test boots its Yocto build's image in QEMU and runs `ptest-runner`
+on the console. The image needs `ptest-runner`, the packages' ptests and a root login without a
+password (`empty-root-password`), as in `examples/yocto-qemu`:
+
+```yaml
+tests:
+  - id: ptest
+    build: image
+    runner: ptest
+    packages: [zlib, lzo, bzip2]
+    timeout: 30m
+    variants:
+      qemu: { provider: qemu }
+```
+
+* QEMU is the build's own, run by its `runqemu` headless, with user-mode networking and in
+  snapshot mode (nothing the test does persists), from the stored kernel and rootfs. So the
+  test runs on the machine that built the image, which needs Python and `zstd`.
+* The boot is checked in stages: the kernel (`Linux version`, 60 s), a login prompt (300 s),
+  then a root shell (30 s). A stage that doesn't arrive is `kernel_timeout`, `login_timeout`
+  or `shell_timeout`, and the test is `broken`. The phase `boot` measures `boot_time`.
+* Each package becomes a group of cases `ptest:<package>`, one case per `PASS:`/`FAIL:`/`SKIP:`
+  line, with the package's `DURATION:`. A package that times out or is cut off gets a failed
+  case (`timeout`, `incomplete`). The output is the attachment `ptest.log`.
 
 ### pytest tests
 
