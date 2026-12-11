@@ -6,6 +6,10 @@ for homelab. Open questions below are answered as the work reaches them. Builds 
 (its open question 3), amends D32 and criterion 2 of the [Phase 2b plan](../phase2b_plan.md),
 adds D38 and settles milestone M6.
 
+*Amendment 1 (Dec 11 2026), proposed:* this FRDM's U-Boot can't use USB at all (a dead I2C bus,
+open question 4), so its eMMC is written by a recovery Linux at the end of the eMMC instead
+(section 3a). The `fastboot` driver stays, for boards whose U-Boot has USB.
+
 ## Context
 
 M6 adds Linux stations: a board that boots an image Jigworks built, through a fixed boot
@@ -88,6 +92,48 @@ Recovery when U-Boot itself is broken needs serial download: SW1 to `0001` by ha
 device on the bench host; fastboot needs only a USB device (a udev rule for NXP's IDs, like
 `52-jigworks-uhubctl.rules`).
 
+### 3a. Amendment 1: a recovery Linux writes the eMMC (proposed, Dec 11 2026)
+
+For boards whose U-Boot has no USB (this FRDM, open question 4), a second flash driver,
+`recovery`, writes the eMMC from a small Linux that U-Boot starts from the eMMC itself:
+
+1. **The recovery image.** A FIT image (NXP's kernel, the board's device tree, a busybox
+   initramfs with `dropbear`) built by the example alongside the test image: a small layer in
+   `examples/yocto-qemu` with one image recipe, so it is built and versioned as the test image
+   is, under the same EULA setting. Its init switches P2 to device mode (as above), starts a USB
+   Ethernet gadget (CDC NCM, MAC addresses fixed in the image) and `dropbear` with the station's
+   key, and prints `JW-RECOVERY-READY` on the console.
+2. **Where it lives.** A raw region at the *end* of the eMMC's user area (the last 256 MiB),
+   outside every partition. A test image is written from the start of the eMMC, so it never
+   reaches it; the driver refuses an image whose size (its `.bmap`'s `ImageSize`, ~1 GiB for
+   core-image-minimal) would (`bad_config`). The region is written once from the board's
+   running Linux with the maintainer's OK, as `boot0` was, and afterwards by the driver itself
+   (from the recovery Linux) when the recovery artifact changes.
+3. **Starting it.** The driver stops U-Boot (section 4's sequence), then at `=> `: `mmc dev 0;
+   mmc read ${loadaddr} <first block> <blocks>; bootm ${loadaddr}`. Nothing is stored in
+   U-Boot's environment: a power cycle without the driver boots the test image as before.
+4. **The link.** The Beelink side needs no configuration: the gadget's interface comes up with an
+   IPv6 link-local address (seen Dec 11 2026, NetworkManager), and the driver finds it by the
+   board's USB path (`usb: 1-1.2`, the station's P2 port) and reaches the board at the
+   link-local address derived from the image's fixed MAC (`fe80::…%<interface>`). No route, no
+   DHCP, no change to the Beelink's network config. If an interface isn't brought up by the
+   host, a static address is the fallback, with the maintainer's OK.
+5. **The write.** Over SSH: the image streamed, decompressed on the board, `dd` to
+   `/dev/mmcblk0` with `conv=fsync`, only the `.bmap`'s mapped ranges when a `.bmap` is there
+   (82 MB of the 1 GiB image). Then the written ranges are read back and hashed on the board
+   against the `.bmap`'s checksums. A failure is `image_write_failed`; the recovery Linux not
+   answering is `recovery_timeout`; both station kind.
+6. **Then** a power cycle, and section 4's boot sequence checks the test image, as after
+   fastboot.
+
+The same link carries SSH to the *test* image (open question 2) when that image runs the same
+gadget setup (a `jigworks-usbnet` package in the example's test image).
+
+What this costs: one more artifact per board (the recovery image, ~20 MB), ~1 min per write
+(boot into recovery, ~82 MB over USB 2), and a bootstrap write with the maintainer's OK. What it
+gains: it works whatever U-Boot's USB does, on any board whose Linux has a USB device port, and
+the bootloader in `boot0` is never touched by a test.
+
 ### 4. The boot sequence and its diagnoses
 
 One state machine for Linux stations, recorded as phases (as `ptest`'s boot is):
@@ -133,7 +179,14 @@ counted in the record (criterion 7).
 2. **Boot sequence and shell driver** (sections 4, 5), on fakes: a console script per
    failure. Done when each diagnosis has a test.
 3. **The fastboot driver** (section 3) and the station on the Beelink: `uuu` and the udev rule
-   there, P2 cabled. Done when Jigworks writes and boots the board unattended.
+   there, P2 cabled. *Driver built Dec 11 2026 (0055e2d); this FRDM can't use it (open
+   question 4).* Amendment 1 replaces the rest of this step for the FRDM:
+   * 3a. The recovery image in the example (section 3a, 1) and the `jigworks-usbnet` package.
+   * 3b. The `recovery` flash driver, on fakes: a scripted U-Boot and recovery console, a fake
+     SSH. Done when each failure (`recovery_timeout`, `image_write_failed`, an image too large)
+     has a test.
+   * 3c. Bootstrap (the recovery region written once, with the maintainer's OK) and the FRDM
+     station on the Beelink. Done when Jigworks writes and boots the board unattended.
 4. **Tests on the board**: `ptest`, then `oeqa` through testexport. Done when both pass on the
    board in a nightly (criterion 2's hardware half).
 5. **Known-good image, lease reuse, drills**: power cut mid-write, mid-boot; a broken root
@@ -170,13 +223,23 @@ counted in the record (criterion 7).
    0 <emmc_ack, 0 here> 1 0`). Jigworks does the same: NXP's `imx-boot` into `boot0`, then `mmc
    bootpart enable 1 0 /dev/mmcblk0` from Linux. Tests' `.wic` writes then leave the U-Boot in
    use alone (section 3); `mmc bootpart enable 0 0` goes back to the user area's.
+
+   *Found after writing it (Dec 11 2026):* NXP's U-Boot boots from `boot0`, and fails USB in the
+   same way. The cause is the board, not U-Boot: I2C bus 3 (`i2c@42530000`) answers nothing in
+   U-Boot *or* Linux (`tcpci 2-0050` and `rtc-pcf2127 2-0053` fail to probe with -110, `i2cget`
+   times out), with nothing plugged into the board. That bus carries the USB-C controller
+   (PTN5110), without which U-Boot won't start USB on either port, and Linux leaves P2's role
+   `none`. Linux *can* use P2 with its role set by hand (`echo device >
+   /sys/class/usb_role/ci_hdrc.0-role-switch/role`, then `g_ether`): the Beelink saw the
+   gadget and gave it an IPv6 link-local address. Hence amendment 1 (section 3a).
 5. **`uuu` on the Beelink.** *Answered:* Ubuntu 26.04's `uuu` 1.5.243, installed by the
    maintainer, with `53-jigworks-uuu.rules` giving the `dialout` group its USB devices.
 
 ## Amendments
 
 * **D32** becomes: the NXP FRDM-IMX93 as the Linux board, its eMMC written over USB through
-  U-Boot's fastboot (D38). The SDWire and the `storage` driver leave Phase 2b.
+  U-Boot's fastboot (D38), or by a recovery Linux on the eMMC where U-Boot has no USB
+  (amendment 1). The SDWire and the `storage` driver leave Phase 2b.
 * **Criterion 2** reads: a Yocto image (kas) passes ptest and oeqa on QEMU and on a real board
   written over USB.
 * **0011's open question 3** (the FRDM-IMX93 image): NXP's release, not the community BSP alone.
@@ -190,3 +253,11 @@ counted in the record (criterion 7).
 * **Buying an SDWire.** Keeps D32, but SD cards in muxes wear and fail; eMMC is how shipped
   i.MX products boot.
 * **`ums` instead of fastboot** (section 3): needs a block device writable on the bench host.
+* **For amendment 1:**
+  * *Repair the board's I2C bus.* Unknown fault on a second-hand board; the recovery route
+    doesn't depend on it, and other boards may have the same gap.
+  * *A mass-storage gadget from the recovery Linux* (the eMMC as a USB disk on the Beelink):
+    needs a writable block device on the bench host, as `ums` does.
+  * *The recovery Linux in `boot1`* (the second boot partition): 4 MB, too small for a kernel.
+  * *Boot the recovery Linux over USB serial download* (SW1 at `0001`): needs the switch moved
+    by hand, so not unattended.
