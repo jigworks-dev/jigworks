@@ -1,0 +1,176 @@
+# 0012 · Linux stations: the FRDM-IMX93 on eMMC, NXP's BSP, images written over USB
+
+Status: proposed (Dec 11 2026). The maintainer agreed to the direction: NXP's `meta-imx` BSP,
+the eMMC written over USB through U-Boot, and the NXP EULA left to each build machine's owner
+(section 2). Open questions below. Builds on [0011](0011-yocto.md) (Yocto) and amends it
+(its open question 3), amends D32 and criterion 2 of the [Phase 2b plan](../phase2b_plan.md),
+adds D38 and settles milestone M6.
+
+## Context
+
+M6 adds Linux stations: a board that boots an image Jigworks built, through a fixed boot
+sequence, with every lab failure diagnosed as the station's (criterion 6) and lease reuse
+(criterion 7, D33). The plan assumed a Raspberry Pi 4 as the board and an SDWire (USB SD mux)
+to write its card (D32). Neither is on the bench: the only Pi 4 is the bench host, and there is
+no SDWire.
+
+There is an NXP FRDM-IMX93 on the Beelink (0011's context), set to boot from its eMMC, which may
+be rewritten freely. What the bench shows of it (Dec 11 2026):
+
+* Its debug USB-C (P16, a CH342F) is on the Beelink's switchable hub (`1-1.3`, port 1): two
+  UARTs, `…USB_Dual_Serial_5B6D004166-if00` (Cortex-A55, the Linux console) and `-if02`
+  (Cortex-M33). Both were silent at 115200 when read, with a carriage return sent.
+* Its power comes only through P1, a USB-C PD input (5 to 20 V; the board's user manual).
+  Switching the hub port powers the CH342, not the board (open question 1).
+* Its USB-C OTG port (P2) wasn't seen; it enumerates only in serial download or fastboot.
+* SW1 is set to eMMC boot. The maintainer agreed it stays there.
+
+NXP's own BSP is now on the Yocto release the example uses: `meta-imx` has branches for
+wrynose (6.0), the newest release `imx-6.18.54-2.2.0` (Dec 4 2026) pins every layer at
+`yocto-6.0.4`. When 0011 was accepted NXP's release the board ran was on whinlatter, which is
+why 0011 chose the community BSP (meta-freescale) alone. `meta-imx-bsp` builds on
+`meta-freescale` and adds NXP's kernel (`linux-imx` 6.18), U-Boot (`u-boot-imx`) and firmware:
+what NXP tests and documents for this board, fastboot and `uuu` included.
+
+## Proposal
+
+### 1. The image: NXP's release, as a kas file
+
+The Yocto example gains a second build, its own kas file (`kas/frdm-imx93.yml`), so the
+`qemuarm64` build and its sstate stay untouched by NXP's bbappends:
+
+* Layers and commits from NXP's manifest `imx-6.18.54-2.2.0.xml`: bitbake, openembedded-core
+  and meta-yocto at `yocto-6.0.4`, the meta-openembedded layers `meta-imx-bsp` needs,
+  `meta-freescale`, and `meta-imx/meta-imx-bsp`. Not `meta-imx-sdk` (Qt, Chromium, Flutter,
+  Matter). The kas lock records them as for any build (D37).
+* Machine `imx93-11x11-lpddr4x-frdm`; the same `core-image-minimal` with the ptest packages and
+  an SSH server as the QEMU image.
+* Artifacts: the root filesystem `.wic.zst` (and its `.bmap`), the boot image
+  `imx-boot-…-flash_singleboot` and the testdata.
+
+A newer NXP release is a change to that kas file's commits, reviewed like any other.
+
+### 2. NXP's EULA: accepted by the build machine's owner, never by a plan
+
+NXP's i.MX firmware (DDR training, EdgeLock enclave) is under the NXP binary EULA; the build
+stops unless `ACCEPT_FSL_EULA = "1"`. A plan in a public repository must not accept it for
+whoever runs it. So:
+
+* `config.yaml` gains `yocto: { accept_licenses: [fsl-eula] }`, set by the machine's owner.
+  Jigworks adds `ACCEPT_FSL_EULA = "1"` to the build's kas overlay only on a machine that has
+  it, and records that it did.
+* Without it, a build that needs it fails before bitbake with `license_not_accepted` (setup
+  kind: the machine's config, not the code), naming the license and the setting. `jigworks
+  check` warns when a plan's build will need it.
+* The homelab's config accepts it (the maintainer agreed, Dec 11 2026).
+
+### 3. Writing the eMMC: U-Boot's fastboot over USB (D38)
+
+A new `flash` driver for Linux boards, `fastboot`:
+
+1. Power the board on, wait for U-Boot's banner on the console and stop autoboot
+   (`bootloader_timeout` if neither comes).
+2. At the `=> ` prompt, `fastboot 0`: the board appears on P2 as a fastboot device.
+3. On the bench host, NXP's `uuu` writes the root filesystem to the eMMC's user area
+   (`FB: flash -raw2sparse all <image>`; `uuu` takes `.zst`). A failed or short write is
+   `image_write_failed`.
+4. Reset; the boot sequence (section 4) checks the result.
+
+The boot image (U-Boot, in the eMMC's `boot0` hardware partition) is written only when a
+station's config asks for it (`flash: { bootloader: true }`), never by default. A test that
+breaks the root filesystem leaves U-Boot working, so the next write still works.
+
+Recovery when U-Boot itself is broken needs serial download: SW1 to `0001` by hand, then
+`uuu -b emmc_all`. Whether the i.MX93's boot ROM falls back to serial download by itself when
+`boot0` holds no valid image (which would make recovery unattended) is open question 3.
+
+`ums` (U-Boot exposing the eMMC as a USB disk) also works, but needs write access to a block
+device on the bench host; fastboot needs only a USB device (a udev rule for NXP's IDs, like
+`52-jigworks-uhubctl.rules`).
+
+### 4. The boot sequence and its diagnoses
+
+One state machine for Linux stations, recorded as phases (as `ptest`'s boot is):
+
+| State | Waits for | On timeout or error |
+| --- | --- | --- |
+| off → bootloader | U-Boot's banner, then `=> ` | `bootloader_timeout` |
+| bootloader → kernel | `Linux version` | `bootloader_timeout` |
+| kernel → login | `login:`; `Kernel panic` at any point | `login_timeout`, `kernel_panic` |
+| login → shell | a prompt after `root` | `login_timeout` |
+| shell → network | SSH answering | `ssh_unreachable` |
+
+All are station kind: `broken`, never `failed` (criterion 6). The canary runs the sequence on a
+known-good image. `ptest`'s QEMU boot (0011) becomes this machine's first user, so both boot
+the same way.
+
+### 5. The shell driver
+
+Commands and file transfer, over the console first (as `ptest` in QEMU does) and over SSH when
+the station has a network (`shell: { ssh: … }`). `ptest` runs over either; `oeqa` needs SSH
+(section 6).
+
+### 6. Tests on the board
+
+* `ptest` with `variant: frdm` (or any Linux station) runs on the bench agent: write the image,
+  boot, run `ptest-runner`, as in QEMU.
+* `oeqa` on hardware uses Yocto's `testexport`: the build exports the tests and their data
+  (an artifact), and the bench agent runs them against the board over SSH
+  (`TEST_TARGET_IP`), with no work dir there. That keeps the build agent (homelab) and the
+  bench (Beelink) separate.
+
+### 7. Known-good image and lease reuse (D33)
+
+Every Linux station names a known-good image (an artifact digest). Teardown writes it back
+unless the run's last job sharing the lease (`share_lease: true`) ended without failure, in
+which case the next lease may skip the write when it needs the same image. The writes are
+counted in the record (criterion 7).
+
+## Steps (milestone M6)
+
+1. **The image.** `kas/frdm-imx93.yml` from NXP's manifest, the EULA setting (section 2), the
+   build on homelab. Done when the example builds both machines on homelab.
+2. **Boot sequence and shell driver** (sections 4, 5), on fakes: a console script per
+   failure. Done when each diagnosis has a test.
+3. **The fastboot driver** (section 3) and the station on the Beelink: `uuu` and the udev rule
+   there, P2 cabled. Done when Jigworks writes and boots the board unattended.
+4. **Tests on the board**: `ptest`, then `oeqa` through testexport. Done when both pass on the
+   board in a nightly (criterion 2's hardware half).
+5. **Known-good image, lease reuse, drills**: power cut mid-write, mid-boot; a broken root
+   filesystem; the network unplugged. Done when each ends `broken` with its diagnosis and the
+   station returns to ready.
+
+## Open questions
+
+1. **Power.** P1 needs a USB-C PD supply, and the hub's ports don't provide one, so `uhubctl`
+   can't switch the board. Options: a USB-C PD supply on a switchable smart plug or relay (a
+   `power` driver for it), or a PD-capable switchable hub. Proposed: whatever the maintainer
+   has; until then step 3 can use a manual power step and the drills wait.
+2. **Network for SSH.** The Beelink is on Wi-Fi, so its Ethernet port is free. Proposed: a
+   cable from the board's Ethernet to the Beelink's, link-local addresses, no route beyond
+   (a change to the Beelink's network config, with the maintainer's OK). The alternative, USB
+   Ethernet from the board on P2 after boot, avoids a cable but shares the port with fastboot.
+3. **Unattended recovery.** Does the i.MX93's boot ROM enter serial download when `boot0` has
+   no valid image, with SW1 at eMMC boot? To confirm in the i.MX93 reference manual (chipdocs).
+   If yes, the canary can repair a broken bootloader itself; if no, it's a manual step,
+   diagnosed as `bootloader_timeout`.
+4. **`uuu` on the Beelink.** From Ubuntu's archive if its version knows the i.MX93, otherwise
+   NXP's release from GitHub (a download, with the maintainer's OK).
+
+## Amendments
+
+* **D32** becomes: the NXP FRDM-IMX93 as the Linux board, its eMMC written over USB through
+  U-Boot's fastboot (D38). The SDWire and the `storage` driver leave Phase 2b.
+* **Criterion 2** reads: a Yocto image (kas) passes ptest and oeqa on QEMU and on a real board
+  written over USB.
+* **0011's open question 3** (the FRDM-IMX93 image): NXP's release, not the community BSP alone.
+
+## Alternatives considered
+
+* **The community BSP alone** (0011's answer). Works, but not what NXP tests on this board, and
+  0011's reason (NXP's release on an older Yocto) no longer holds.
+* **A Raspberry Pi 3 with network boot** (TFTP and NFS). No card writes, but a TFTP and NFS
+  server on the bench and a boot path unlike most products. Kept for later as a second station.
+* **Buying an SDWire.** Keeps D32, but SD cards in muxes wear and fail; eMMC is how shipped
+  i.MX products boot.
+* **`ums` instead of fastboot** (section 3): needs a block device writable on the bench host.
