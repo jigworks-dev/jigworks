@@ -1,8 +1,8 @@
 # 0012 · Linux stations: the FRDM-IMX93 on eMMC, NXP's BSP, images written over USB
 
-Status: proposed (Dec 11 2026). The maintainer agreed to the direction: NXP's `meta-imx` BSP,
-the eMMC written over USB through U-Boot, and the NXP EULA left to each build machine's owner
-(section 2). Open questions below. Builds on [0011](0011-yocto.md) (Yocto) and amends it
+Status: accepted by the maintainer (Dec 11 2026): NXP's `meta-imx` BSP, the eMMC written over
+USB through U-Boot, and the NXP EULA left to each build machine's owner (section 2), accepted
+for homelab. Open questions below are answered as the work reaches them. Builds on [0011](0011-yocto.md) (Yocto) and amends it
 (its open question 3), amends D32 and criterion 2 of the [Phase 2b plan](../phase2b_plan.md),
 adds D38 and settles milestone M6.
 

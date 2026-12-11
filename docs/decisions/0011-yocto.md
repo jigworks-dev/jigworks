@@ -169,7 +169,8 @@ and 24 GB:
 3. **The FRDM-IMX93 image.** NXP's layers (meta-freescale, meta-imx) on wrynose, or NXP's own
    release manifest (`imx-6.18` on whinlatter, which the board runs today)? Accepted: build
    the community BSP (meta-freescale) in M5's example as a second target, so M6 starts with an
-   image Jigworks built; NXP's release stays possible through its own kas file.
+   image Jigworks built; NXP's release stays possible through its own kas file. *Amended by
+   [0012](0012-linux-stations.md): NXP's release (`meta-imx`, now on wrynose).*
 
 ## Alternatives considered
 

@@ -28,7 +28,7 @@ boards. Like Phase 2a's (decision 0005), the gate is checked on the reference be
 | # | Criterion | How it's checked |
 | --- | --- | --- |
 | 1 | An ESP-IDF project builds, is size-gated and passes a hardware test on ESP32-C3, through a bench agent | The ESP-IDF example in CI (build, sizes) and on the bench; a 20-run soak |
-| 2 | A Yocto image (kas) passes ptest and oeqa on QEMU and on a real board written through an SD mux | The Yocto example on the Linux host and the bench |
+| 2 | A Yocto image (kas) passes ptest and oeqa on QEMU and on a real board written over USB (amended by [0012](decisions/0012-linux-stations.md)) | The Yocto example on the Linux host and the bench |
 | 3 | A two-node BLE test passes on BabbleSim and on two nRF52840 DKs; a two-node IP test passes on native_sim with impairments | The multi-node examples in CI (simulated) and on the bench |
 | 4 | A simulated run replays: same artifacts and seed give the same record (outcomes, measurements, console) | CI: run twice, compare |
 | 5 | Simulation teardown always cleans up: no FIFO, shared memory, TAP device, namespace or process left after pass, fail, timeout or kill | CI: 100 runs mixing those endings, then a scan of the host |
@@ -52,12 +52,13 @@ Numbered on from Phase 2a's D12–D23.
 | D29 | A Linux host for builds and simulation | One x86_64 Linux machine (≥ 8 cores, 32 GB, ≥ 300 GB disk) becomes the reference coordinator, as a systemd service with a nightly schedule. Yocto, BabbleSim and native_sim need Linux; this also closes Phase 2a's "coordinator as a service" item. The Mac stays a development machine. | M2 |
 | D30 | Simulated networks without root | Each topology runs in its own user and network namespace (`unshare`), where Jigworks can create TAP devices, a bridge and `tc netem` rules unprivileged; teardown is the namespace going away. Hosts without unprivileged user namespaces get a documented error. **Amended Dec 9, 2026:** Ubuntu (24.04 on, so the Linux host too) blocks unprivileged user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns=1`). Jigworks ships a small `jigworks-netns` helper and an AppArmor profile allowing user namespaces for that helper only, installed once with `sudo`; the rest of the system keeps the restriction. Turning the restriction off system-wide and a `CAP_NET_ADMIN` helper without namespaces were rejected (the first weakens every program, the second loses cleanup by the namespace going away). | M3 |
 | D31 | BabbleSim | Zephyr's `nrf52_bsim` and the BabbleSim components from the west manifest, built on the Linux host. Worker slots per provider (CPU, memory) as the spec describes; all nodes of a medium on one worker. | M4 |
-| D32 | Yocto board and SD mux | A Raspberry Pi 4 as the Linux DUT (well supported by `meta-raspberrypi`) and an SDWire (USB SD mux, `sd-mux-ctrl`) as the `storage` driver's first hardware. The bench Pi stays the bench host. | M6 |
+| D32 | Yocto board | Amended by [0012](decisions/0012-linux-stations.md): the NXP FRDM-IMX93 as the Linux board, built from NXP's `meta-imx` release, its eMMC written over USB through U-Boot's fastboot (D38). The SDWire and the `storage` driver leave Phase 2b. (Was: a Raspberry Pi 4 and an SDWire.) | M6 |
 | D33 | Lease reuse | `share_lease: true` on a test lets the scheduler keep a Linux station leased across consecutive jobs of one run that need the same image; the known-good image and teardown run when the run's last such job ends or on any failure. Not offered for MCU stations (flashing takes seconds). | M6 |
 | D34 | Runtimes | Where a job's processes run, independent of the provider: `host` (default) or `container` (an image pinned by digest, run by Docker or Podman). A build and the simulated tests of its artifact share a runtime; paths are the same inside and out; one container per simulated attempt; containers are labelled and swept like the ledger's processes. `native_sim` and `bsim` need a Linux runtime, which a container gives on a Mac. Refines D29: the reference platform stays Linux. [Decision 0008](decisions/0008-runtimes.md) | M4b |
 | D35 | Tool placement | Tools (in providers, build systems, drivers) declare what they need: `os`, `arch`, `access` (USB, serial, probe, GPIO, `NET_ADMIN`/tun, display, dongle). Places (the coordinator, each agent host, each container runtime) describe themselves in probed profiles: OS, architecture, emulation, reachable and passable resources, tools. One matcher behind `jigworks check` and the scheduler replaces the special cases. Emulation meets `arch`, never `access`, and is recorded in provenance; emulated timing is kept apart. Hardware binds a tool to the station's host; a Windows-only tool goes through a shim (a Windows VM beside a Linux agent) before any Windows agent. [Decision 0009](decisions/0009-tool-placement.md) | M4c |
 | D36 | Environments | A plan names its framework by manifest (`zephyr: { manifest: west.yml }`) or version (`zephyr: v4.5.0`, optionally narrowed to `projects:`; `esp-idf: v6.1.1`; kas for Yocto), at defaults, build or variant. A run resolves each to a lock (frozen manifest, derived SDK and toolchains, Python requirements) whose hash is the environment key, recorded with the lock. Instances are immutable, side by side under `<home>/envs/<kind>/<key>`, sharing SDKs, venvs per place, git mirrors and Yocto caches; existing workspaces are adopted; plans naming nothing use the ambient one. Jigworks builds missing instances by default (off per machine); unused ones go after 90 days unless a kept record needs them; a free-space floor. [Decision 0010](decisions/0010-environments.md) | M4d |
 | D37 | Yocto | `system: yocto` builds a kas file in the kas image (a runtime); targets are machines. The kas lock is the environment's lock; layers are an instance, while downloads and sstate are per-machine caches (100 GB sstate, 50 GB downloads by default, trimmed least recently used) and `TMPDIR` is kept per build. Build limits come from the machine's config. Heavy builds go to build agents (homelab), which fetch the source, build with their own caches and send back records and artifacts. QEMU boots headless in snapshot mode with staged verification (kernel, login, shell; failures are `broken`); `ptest` and `oeqa` results are cases. An interrupted build is retried once after cleaning the recipes that were running. [Decision 0011](decisions/0011-yocto.md) | M5 |
+| D38 | Writing a Linux board | The `fastboot` flash driver: stop U-Boot, `fastboot 0`, and `uuu` writes the root filesystem to the eMMC's user area; the bootloader only when a station asks. One boot sequence (bootloader, kernel, login, shell, SSH) with station-kind diagnoses; NXP's EULA accepted per build machine in `config.yaml`, never by a plan. | M6 |
 
 ---
 
@@ -338,12 +339,24 @@ from the 03:00 schedule.
 
 ### M6 · Linux stations (3 weeks)
 
+[Decision 0012](decisions/0012-linux-stations.md), D32 (amended), D38. Steps:
+
+1. **The image:** NXP's release `imx-6.18.54-2.2.0` as a second kas build of the Yocto example
+   (`imx93-11x11-lpddr4x-frdm`), NXP's EULA accepted in the build machine's config; built on
+   homelab.
+2. **Boot sequence and shell driver**, on fakes.
+3. **The `fastboot` driver** and the FRDM-IMX93 station on the Beelink.
+4. **ptest and oeqa (testexport) on the board** in a nightly.
+5. **Known-good image, lease reuse, drills.**
+
+Originally:
+
 - `storage` driver (SDWire) and `shell` driver (SSH: commands, file transfer); a boot
   strategy state machine (off → bootloader → shell) checked by the canary.
 - Diagnosers: `image_write_failed`, `bootloader_timeout`, `kernel_panic`, `login_timeout`,
   `ssh_unreachable`, all station kind (criterion 6).
 - Known-good image on teardown; lease reuse (D33, criterion 7).
-- Bench: the Yocto example on the Pi 4 DUT (criterion 2, hardware half); drills.
+- Bench: the Yocto example on the FRDM-IMX93 (criterion 2, hardware half); drills.
 
 ### M7 · Gate (2 weeks)
 
@@ -385,5 +398,5 @@ from the 03:00 schedule.
 | The ESP-IDF version to support first (a v5.x release, or v6 if out) | M1 |
 | An x86_64 Linux machine for the coordinator, builds and simulation (D29) | M2 |
 | A second GitHub account for the live fork-PR test | M2 |
-| A Raspberry Pi 4 with an SD card as the Linux DUT, and an SDWire (D32) | M6 |
+| A Linux board for M6 (D32): the FRDM-IMX93 on the Beelink, per 0012 | M6 |
 | Optional: a PPK2 (Phase 2a carry-over), a second ESP32 family board (S3 or C6) | any time |
