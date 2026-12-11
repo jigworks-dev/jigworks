@@ -69,7 +69,15 @@ trust: { untrusted: wait }     # or build: fork PRs build and run host/QEMU test
 build_cache_size: 20
 environments: { build: auto, keep_days: 90, min_free_gb: 20 }  # build: off to only use adopted ones
 builds: { cpus: 10, memory: 24g }  # limits for Yocto builds on this machine (default: none)
+# builds: { accept_licenses: [fsl-eula] }  # licenses you, this machine's owner, accept for builds
 ```
+
+`builds.accept_licenses` is for licenses a build can't proceed without and a plan must not
+accept for whoever runs it ([decision 0012](decisions/0012-linux-stations.md)). The one known
+today, `fsl-eula`, is NXP's binary EULA for i.MX firmware (Yocto's `ACCEPT_FSL_EULA`): read it
+(`EULA.txt` in meta-freescale) before adding it. A build that needs a license the machine hasn't
+accepted is `broken` with `license_not_accepted`; one that had it records
+`environment.accepted_licenses`.
 
 The daemon reads `config.yaml` at start; restart it after changes.
 

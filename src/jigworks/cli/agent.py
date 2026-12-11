@@ -97,7 +97,12 @@ def agent(
 
         limits = h.config().builds
         jobs = AgentJobs(
-            h, offers, lambda d: a.artifact_path(d), cpus=limits.cpus, memory=limits.memory
+            h,
+            offers,
+            lambda d: a.artifact_path(d),
+            cpus=limits.cpus,
+            memory=limits.memory,
+            accept_licenses=limits.accept_licenses,
         )
     a = Agent(inv, h.root / "agent", h.locks, name=agent_name, key=_key(h), jobs=jobs)
     a.start_expiry()

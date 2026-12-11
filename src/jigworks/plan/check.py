@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -68,6 +69,9 @@ def _runtime_name(rt: ContainerRuntime | None) -> str:
 SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest", "ptest", "oeqa"}
 
 
+_NXP_LAYERS = re.compile(r"^\s*(meta-freescale|meta-imx)\s*:", re.M)
+
+
 def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
     """The kas files a Yocto build names exist (decision 0011)."""
     for f in (b.kas or "").split(":"):
@@ -76,6 +80,18 @@ def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
                 "error",
                 "missing_kas_file",
                 f"build {b.id!r}: kas file {f} not found",
+                "builds",
+                i,
+                "kas",
+            )
+        elif f and _NXP_LAYERS.search((lp.root / f).read_text(errors="replace")):
+            # decision 0012: the plan can't accept NXP's EULA; each build machine's owner does
+            lp.diag(
+                "warning",
+                "needs_license",
+                f"build {b.id!r}: {f} uses NXP's layers, whose firmware is under NXP's EULA; "
+                "a machine builds it only if its owner accepted it "
+                "(config.yaml builds: {accept_licenses: [fsl-eula]})",
                 "builds",
                 i,
                 "kas",

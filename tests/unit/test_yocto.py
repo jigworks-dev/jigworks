@@ -228,6 +228,64 @@ def test_a_failed_kas_build_names_bitbakes_error(fake_kas, tmp_path):
     assert not (work / yocto.MARKER).exists()  # it ended on its own: nothing to clean next time
 
 
+def test_a_build_stopped_by_nxps_eula_is_broken_and_says_who_accepts_it(fake_kas, tmp_path):
+    """Decision 0012: a plan never accepts a license; the machine's owner does, in config."""
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "img.yml").write_text("header: {version: 14}\n")
+    fake_kas.write_text(
+        "#!/bin/sh\n"
+        "echo \"ERROR: To use 'firmware-ele-imx' you need to accept the NXP EULA at "
+        "'/work/EULA.txt'. Please read it and in case you accept it, write: "
+        'ACCEPT_FSL_EULA = \\"1\\" in your local.conf."\n'
+        "exit 1\n"
+    )
+    build = Build(id="img", system="yocto", kas="img.yml", machine="imx93-11x11-lpddr4x-frdm")
+    build.runtime = "host"
+    rec = run_build(_ctx(tmp_path, build), build, "imx93-11x11-lpddr4x-frdm")
+    assert rec.status == "broken"
+    assert [d.code for d in rec.diagnoses] == ["license_not_accepted"]
+    assert "accept_licenses: [fsl-eula]" in rec.message
+    assert "accepted_licenses" not in rec.environment
+
+
+def test_a_license_the_machines_owner_accepted_reaches_bitbake(fake_kas, tmp_path):
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "img.yml").write_text("header: {version: 14}\n")
+    build = Build(id="img", system="yocto", kas="img.yml", machine="qemuarm64", runtime="host")
+    ctx = _ctx(tmp_path, build)
+    ctx.accept_licenses = ("fsl-eula",)
+    rec = run_build(ctx, build, "qemuarm64")
+    assert rec.status == "passed", rec.message
+    assert rec.environment["accepted_licenses"] == "fsl-eula"
+    site = (Path(rec.environment["build_dir"]) / "site.conf.seen").read_text()
+    assert 'ACCEPT_FSL_EULA = "1"' in site
+    # without it, nothing is accepted
+    rec2 = run_build(_ctx(tmp_path, build, "j_2"), build, "qemuarm64")
+    site2 = (Path(rec2.environment["build_dir"]) / "site.conf.seen").read_text()
+    assert "ACCEPT_FSL_EULA" not in site2
+
+
+def test_check_warns_that_a_build_with_nxps_layers_needs_its_license(tmp_path):
+    from jigworks.plan.check import check_plan
+    from jigworks.plan.loader import load_plan
+
+    (tmp_path / "kas").mkdir()
+    (tmp_path / "kas" / "frdm.yml").write_text(
+        "header: {version: 14}\nrepos:\n  meta-freescale:\n    url: x\n"
+    )
+    (tmp_path / "kas" / "qemu.yml").write_text("header: {version: 14}\nrepos:\n  meta-yocto:\n")
+    (tmp_path / "jigworks.yaml").write_text(
+        'schema_version: "1"\nname: x\nbuilds:\n'
+        "  - {id: a, system: yocto, kas: kas/frdm.yml, machine: imx93-11x11-lpddr4x-frdm}\n"
+        "  - {id: b, system: yocto, kas: kas/qemu.yml, machine: qemuarm64}\n"
+    )
+    lp = load_plan(tmp_path)
+    check_plan(lp)
+    codes = [(d.code, d.message.split(":")[0]) for d in lp.diagnostics]
+    assert ("needs_license", "build 'a'") in codes
+    assert not any(c == "needs_license" and "'b'" in m for c, m in codes)
+
+
 def test_kas_in_a_container_runs_as_kas_container_does(tmp_path):
     from jigworks.station.container import ContainerEngine
 

@@ -138,6 +138,9 @@ class BuildsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cpus: float | None = None  # the container's --cpus; bitbake's threads and make jobs
     memory: str | None = None  # the container's --memory (and --memory-swap), e.g. "24g"
+    # licenses this machine's owner accepts for its builds (decision 0012): never a plan's to
+    # accept. fsl-eula: NXP's binary EULA (i.MX firmware), ACCEPT_FSL_EULA in Yocto.
+    accept_licenses: list[Literal["fsl-eula"]] = Field(default_factory=list)
 
 
 class Config(BaseModel):

@@ -1,0 +1,56 @@
+# The same core-image-minimal for NXP's FRDM-IMX93 board (decision 0012), from NXP's own BSP
+# release imx-6.18.54-2.2.0 (Yocto 6.0.4 "wrynose"): NXP's kernel (linux-imx), U-Boot
+# (u-boot-imx) and firmware. Layers and commits are those of NXP's release manifest
+# (github.com/nxp-imx/imx-manifest, imx-6.18.54-2.2.0.xml), without its SDK, multimedia and
+# demo layers. A new NXP release is a change to these commits.
+#
+# NXP's firmware is under NXP's binary EULA. This file doesn't accept it: a machine builds it
+# only if its owner did (config.yaml builds: {accept_licenses: [fsl-eula]}).
+header:
+  version: 14
+
+machine: imx93-11x11-lpddr4x-frdm
+distro: poky
+target: core-image-minimal
+
+repos:
+  bitbake:
+    url: https://git.openembedded.org/bitbake
+    commit: 51fd94a67fa17650a9ff623492005972bbc7d26f # yocto-6.0.4
+    layers:
+      .: disabled
+  openembedded-core:
+    url: https://git.openembedded.org/openembedded-core
+    commit: 0f03c732a0a2d0506b41b1abe60b3f368b2300dc # yocto-6.0.4
+    layers:
+      meta:
+  meta-yocto:
+    url: https://git.yoctoproject.org/meta-yocto
+    commit: 7c25b11156553145fa6b241a2d4f65d94438f804 # yocto-6.0.4
+    layers:
+      meta-poky:
+  meta-openembedded:
+    url: https://github.com/openembedded/meta-openembedded
+    commit: f28a144aa0a0ae05ca2ee91e1aef6aa05f6a12db # wrynose
+    layers:
+      meta-oe:
+      meta-python:
+  meta-freescale:
+    url: https://github.com/Freescale/meta-freescale
+    commit: 0d494991c90f33a16b9a39cd11bc817518aada03 # wrynose
+  meta-imx:
+    url: https://github.com/nxp-imx/meta-imx
+    tag: rel_imx_6.18.54_2.2.0
+    layers:
+      meta-imx-bsp:
+
+local_conf_header:
+  nxp-bsp: |
+    # NXP's kernel, U-Boot and firmware rather than mainline's (meta-freescale's imx-base.inc)
+    IMX_DEFAULT_BSP = "nxp"
+  testing: |
+    # as kas/qemuarm64.yml
+    DISTRO_FEATURES:append = " ptest"
+    IMAGE_INSTALL:append = " ptest-runner zlib-ptest lzo-ptest bzip2-ptest"
+    EXTRA_IMAGE_FEATURES += "ssh-server-dropbear allow-empty-password empty-root-password allow-root-login"
+    IMAGE_ROOTFS_EXTRA_SPACE = "524288"

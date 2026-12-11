@@ -56,7 +56,7 @@ NXP's i.MX firmware (DDR training, EdgeLock enclave) is under the NXP binary EUL
 stops unless `ACCEPT_FSL_EULA = "1"`. A plan in a public repository must not accept it for
 whoever runs it. So:
 
-* `config.yaml` gains `yocto: { accept_licenses: [fsl-eula] }`, set by the machine's owner.
+* `config.yaml` gains `builds: { accept_licenses: [fsl-eula] }`, set by the machine's owner.
   Jigworks adds `ACCEPT_FSL_EULA = "1"` to the build's kas overlay only on a machine that has
   it, and records that it did.
 * Without it, a build that needs it fails before bitbake with `license_not_accepted` (setup

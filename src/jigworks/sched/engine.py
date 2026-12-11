@@ -993,6 +993,7 @@ class Engine:
             home_root=self.home.root,
             cpus=self.config.builds.cpus,
             memory=self.config.builds.memory,
+            accept_licenses=tuple(self.config.builds.accept_licenses),
         )
         record = run_build(ctx, build, js.job.target)
         # where it ran (decision 0009): after the build, when a runtime's image is surely here

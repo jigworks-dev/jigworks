@@ -24,7 +24,7 @@ import fcntl
 import hashlib
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -68,15 +68,35 @@ def locked(d: Path) -> Iterator[Path]:
         yield d
 
 
-def write_site_conf(build_dir: Path, cpus: float | None) -> None:
-    """This machine's share for bitbake: threads and make jobs from ``builds.cpus``."""
+# licenses a machine's owner may accept (config.yaml builds.accept_licenses) and how bitbake
+# is told; a plan never sets these (decision 0012)
+LICENSES = {"fsl-eula": 'ACCEPT_FSL_EULA = "1"'}
+_LICENSE_NEEDED = {"fsl-eula": re.compile(r"ACCEPT_FSL_EULA")}
+
+
+def write_site_conf(build_dir: Path, cpus: float | None, licenses: Iterable[str] = ()) -> None:
+    """This machine's share for bitbake: threads and make jobs from ``builds.cpus``, and the
+    licenses its owner accepted (``builds.accept_licenses``)."""
     conf = build_dir / "conf"
     conf.mkdir(parents=True, exist_ok=True)
     lines = ["# Written by Jigworks for each build: this machine's limits (config.yaml builds:)."]
     if cpus:
         n = max(1, int(cpus))
         lines += [f'BB_NUMBER_THREADS = "{n}"', f'PARALLEL_MAKE = "-j {n}"']
+    for lic in sorted(set(licenses)):
+        lines += [f"# accepted by this machine's owner ({lic})", LICENSES[lic]]
     (conf / "site.conf").write_text("\n".join(lines) + "\n")
+
+
+def license_needed(log_text: str) -> str | None:
+    """The license a failed build stopped on, if it was one (bitbake's own error names it)."""
+    for line in log_text.splitlines():
+        if "ERROR" not in line:
+            continue
+        for lic, pat in _LICENSE_NEEDED.items():
+            if pat.search(line):
+                return lic
+    return None
 
 
 _STARTED = re.compile(r"NOTE: recipe (\S+): task (\w+): Started")
@@ -193,6 +213,7 @@ class Yocto:
         "zImage",
         "bzImage",
         "*.dtb",
+        "imx-boot",  # i.MX's boot image (U-Boot, firmware), for boards (decision 0012)
     )
 
     def command(

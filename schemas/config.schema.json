@@ -35,6 +35,14 @@
       "additionalProperties": false,
       "description": "This machine's share for builds in a container runtime (decision 0011): a Yocto build\ntakes every core it's given, and a shared machine has other work.",
       "properties": {
+        "accept_licenses": {
+          "items": {
+            "const": "fsl-eula",
+            "type": "string"
+          },
+          "title": "Accept Licenses",
+          "type": "array"
+        },
         "cpus": {
           "anyOf": [
             {

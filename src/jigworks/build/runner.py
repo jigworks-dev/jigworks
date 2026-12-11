@@ -51,6 +51,7 @@ class BuildContext:
     home_root: Path | None = None  # Yocto's caches live under it (default: work's parent)
     cpus: float | None = None  # this machine's share for a build (config.yaml builds:)
     memory: str | None = None
+    accept_licenses: tuple[str, ...] = ()  # config.yaml builds.accept_licenses (decision 0012)
     source: str | None = None  # the plan's name when its path isn't one (yocto.work_dir)
 
 
@@ -411,7 +412,9 @@ def _run_yocto(
     downloads, sstate = yocto.caches(home_root)
     for d in (downloads, sstate, work / "build"):
         d.mkdir(parents=True, exist_ok=True)
-    yocto.write_site_conf(work / "build", ctx.cpus)
+    yocto.write_site_conf(work / "build", ctx.cpus, ctx.accept_licenses)
+    if ctx.accept_licenses:
+        record.environment["accepted_licenses"] = ",".join(sorted(ctx.accept_licenses))
     kasfile = system.command(build, target, work, ctx.plan_root, ctx.plan_root)[2]
     own = {
         **ctx.plan.defaults.env,
@@ -532,6 +535,14 @@ def _run_yocto(
             msg = f"build interrupted twice (exit {rc})"
             diag = DiagnosisRecord(
                 code="build_interrupted", kind="test", message=msg, phase="build"
+            )
+        elif lic := yocto.license_needed(log_text):
+            msg = (
+                f"the build needs {lic} accepted on this machine: its owner adds it to "
+                f"config.yaml (builds: {{accept_licenses: [{lic}]}}) after reading it"
+            )
+            diag = DiagnosisRecord(
+                code="license_not_accepted", kind="test", message=msg, phase="build"
             )
         else:
             msg = f"build failed with exit code {rc}"

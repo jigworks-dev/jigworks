@@ -2,13 +2,22 @@ schema_version: "1"
 name: yocto-qemu
 
 # A small Yocto image (decision 0011): core-image-minimal on Yocto 6.0 "wrynose" for QEMU's
-# arm64 machine, with an SSH server and the ptests of zlib, lzo and bzip2. Built with kas in the
-# kas image; downloads and sstate are shared by every Yocto build on the machine.
+# arm64 machine and NXP's FRDM-IMX93 board (decision 0012), with an SSH server and the ptests
+# of zlib, lzo and bzip2. Built with kas in the kas image; downloads and sstate are shared by
+# every Yocto build on the machine.
 builds:
   - id: image
     system: yocto
     kas: kas/qemuarm64.yml
     machine: qemuarm64
+
+  # The same image for NXP's FRDM-IMX93 (decision 0012), from NXP's BSP: its own kas file, so
+  # NXP's layers don't touch the QEMU build. Needs NXP's EULA accepted by the build machine's
+  # owner (config.yaml builds: {accept_licenses: [fsl-eula]}). Its tests come in M6.
+  - id: frdm
+    system: yocto
+    kas: kas/frdm-imx93.yml
+    machine: imx93-11x11-lpddr4x-frdm
 
 tests:
   - id: ptest

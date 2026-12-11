@@ -221,7 +221,12 @@ builds:
   `BB_NUMBER_THREADS` and `PARALLEL_MAKE`.
 * Artifacts come from `tmp/deploy/images/<machine>/` under their stable (symlink) names. The
   default set: `*.rootfs.wic*`, `*.rootfs.ext4*`, the manifest, the SPDX SBOM,
-  `*.qemuboot.conf`, `*.testdata.json`, the kernel (`Image`, `zImage`, `bzImage`) and `*.dtb`.
+  `*.qemuboot.conf`, `*.testdata.json`, the kernel (`Image`, `zImage`, `bzImage`), `*.dtb`
+  and i.MX's boot image `imx-boot`.
+* A kas file with NXP's layers (meta-freescale, meta-imx) builds only on a machine whose owner
+  accepted NXP's EULA (`builds: {accept_licenses: [fsl-eula]}` in its `config.yaml`); `jigworks
+  check` warns (`needs_license`). The plan can't accept it ([decision
+  0012](decisions/0012-linux-stations.md)).
 * The record keeps the kas lock (`kas dump --lock`) as the attachment `kas.lock.yml`, its hash
   as `environment.kas.lock` and each layer's commit as `environment.layer.<repo>`.
 * A build killed mid-way (exit 130, 137 or 143: a Docker restart, say) leaves half-written

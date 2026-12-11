@@ -71,11 +71,13 @@ class AgentJobs:
         *,
         cpus: float | None = None,
         memory: str | None = None,
+        accept_licenses: Any = (),
     ):
         self.home = home
         self.offers = list(offers)
         self.source_path = source_path
         self.cpus = cpus
+        self.accept_licenses = tuple(accept_licenses)
         self.memory = memory
         self.root = home.root / "agent" / "jobs"
         self.sources = home.root / "agent" / "sources"
@@ -223,6 +225,7 @@ class AgentJobs:
             home_root=self.home.root,
             cpus=self.cpus,
             memory=self.memory,
+            accept_licenses=self.accept_licenses,
             source=str(body.get("source_name") or "") or None,
         )
         record = run_build(ctx, build, str(body["target"]))

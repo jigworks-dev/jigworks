@@ -2,6 +2,18 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+### Linux stations ([decision 0012](https://jigworks-dev.github.io/jigworks/decisions/0012-linux-stations/), M6)
+
+* `config.yaml` `builds.accept_licenses: [fsl-eula]`: licenses this machine's owner accepts for
+  its builds (NXP's EULA for i.MX firmware, `ACCEPT_FSL_EULA`); a plan can't accept one. A
+  build stopped by one is `broken` with `license_not_accepted`, and `jigworks check` warns about
+  kas files with NXP's layers (`needs_license`).
+* Yocto builds collect i.MX's boot image (`imx-boot`) by default.
+* `examples/yocto-qemu` also builds its image for NXP's FRDM-IMX93 from NXP's BSP release
+  `imx-6.18.54-2.2.0` (`kas/frdm-imx93.yml`).
+
 ## 0.11.0 (Phase 2b, M5)
 
 ### Yocto: builds, QEMU, ptest, oeqa and build agents ([decision 0011](https://jigworks-dev.github.io/jigworks/decisions/0011-yocto/), M5)
