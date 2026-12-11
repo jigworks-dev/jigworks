@@ -33,6 +33,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   addresses) in the FRDM image, and `jigworks-recovery`, a FIT image (kernel, device tree,
   busybox initramfs with SSH) that writes a board's eMMC where U-Boot has no USB (0012
   amendment 1). Yocto builds collect FIT images (`*.itb`).
+* `recovery` flash driver (M6 step 3b, 0012 amendment 1): U-Boot starts the recovery Linux
+  from the eMMC's last blocks; the image is streamed over SSH on the board's USB network link
+  (found by its USB port, at a fixed link-local address), written, and its `.bmap` ranges read
+  back and checked. `recovery_timeout` (no recovery Linux, or no link) and
+  `image_write_failed`; an image that would reach the recovery blocks is refused.
+* The Linux boot sequence power-cycles a board with a bootloader stage (a board already running
+  never shows U-Boot's banner after a plain power-on).
 * kas builds stop git at the plan's directory (`GIT_CEILING_DIRECTORIES`), so a kas file's own
   layers are found the same way in a git checkout and on a build agent.
 * `uhubctl` power `powers_console: false`, for boards whose console bridge has its own power:

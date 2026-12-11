@@ -19,6 +19,7 @@ STATION_CODES: dict[str, tuple[str, str]] = {
     # Linux boards (decision 0012): the write to the eMMC, or U-Boot before it
     "image_write_failed": ("image_write_failed", "station"),
     "bootloader_timeout": ("bootloader_timeout", "station"),
+    "recovery_timeout": ("recovery_timeout", "station"),
     "reset_failed": ("reset_failed", "station"),
     "power_failed": ("power_failed", "station"),
     "device_gone": ("device_gone", "station"),

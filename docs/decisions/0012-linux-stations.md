@@ -182,9 +182,12 @@ counted in the record (criterion 7).
    there, P2 cabled. *Driver built Dec 11 2026 (0055e2d); this FRDM can't use it (open
    question 4).* Amendment 1 replaces the rest of this step for the FRDM:
    * 3a. The recovery image in the example (section 3a, 1) and the `jigworks-usbnet` package.
+     *Done Dec 11 2026:* `jigworks-recovery-<machine>.itb`, 44 MB (36 MB of it the kernel).
    * 3b. The `recovery` flash driver, on fakes: a scripted U-Boot and recovery console, a fake
      SSH. Done when each failure (`recovery_timeout`, `image_write_failed`, an image too large)
-     has a test.
+     has a test. *Done Dec 11 2026.* The write is the whole image, decompressed on the board
+     (~1 GiB for core-image-minimal); the `.bmap` is used to check it. Writing only its mapped
+     ranges is for later.
    * 3c. Bootstrap (the recovery region written once, with the maintainer's OK) and the FRDM
      station on the Beelink. Done when Jigworks writes and boots the board unattended.
 4. **Tests on the board**: `ptest`, then `oeqa` through testexport. Done when both pass on the

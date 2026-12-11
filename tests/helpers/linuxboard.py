@@ -33,8 +33,18 @@ LOGIN = "\r\nPoky (Yocto Project Reference Distro) 6.0.4 imx93-11x11-lpddr4x-frd
 
 
 class FakeBoard:
-    def __init__(self, *, fail_at: str | None = None, uboot: bool = True, usb: bool = True):
+    def __init__(
+        self,
+        *,
+        fail_at: str | None = None,
+        uboot: bool = True,
+        usb: bool = True,
+        recovery: str | None = "ready",
+    ):
         self.fail_at = fail_at
+        # the recovery Linux at the end of the eMMC (decision 0012, amendment 1): "ready", "hang"
+        # (starts, never says ready) or None (no FIT image there)
+        self.recovery = recovery
         self.usb = usb  # False: U-Boot can't start fastboot (the board's first U-Boot)
         self.uboot = uboot
         self.state = "off"
@@ -108,6 +118,16 @@ class FakeBoard:
             self.say(line.replace("\n", "\r\n"))
             if text == "boot":
                 self._boot_kernel()
+            elif text.startswith("mmc read") and "bootm" in text:
+                if self.recovery is None:
+                    self.say(
+                        "Wrong Image Format for bootm command\r\nERROR: can't get kernel image!\r\nu-boot=> "
+                    )
+                else:
+                    self.say("## Loading kernel from FIT Image\r\nStarting kernel ...\r\n")
+                    if self.recovery == "ready":
+                        self.say("JW-RECOVERY-READY 6.18.54-lts-next\r\n")
+                    self.state = "recovery"
             elif text.startswith("fastboot") and not self.usb:
                 self.say(
                     "Failed to configure default pinctrl\r\nFailed to initialize board for USB\r\n"

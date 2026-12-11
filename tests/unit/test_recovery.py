@@ -1,0 +1,182 @@
+"""The recovery flash driver (decision 0012, amendment 1): U-Boot starts a recovery Linux from
+the end of the eMMC, which takes the image over SSH. On a scripted board and a fake ssh."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from jigworks.station import linux
+from jigworks.station.drivers import make_flash
+from jigworks.station.drivers import recovery as rec
+from jigworks.station.drivers.base import ActionLog, DriverError, ExecResult, FlashImage
+from jigworks.station.drivers.recovery import RecoveryFlash, read_bmap
+from jigworks.station.handle import Node
+from tests.helpers.linuxboard import FakeBoard
+
+WIC = "core-image-minimal-imx93-11x11-lpddr4x-frdm.rootfs.wic.zst"
+BMAP = "core-image-minimal-imx93-11x11-lpddr4x-frdm.rootfs.wic.bmap"
+H1, H2 = "a" * 64, "b" * 64
+BMAP_XML = f"""<?xml version="1.0" ?>
+<bmap version="2.0">
+    <ImageSize> 1031881728 </ImageSize>
+    <BlockSize> 4096 </BlockSize>
+    <BlocksCount> 251924 </BlocksCount>
+    <MappedBlocksCount> 554 </MappedBlocksCount>
+    <ChecksumType> sha256 </ChecksumType>
+    <BlockMap>
+        <Range chksum="{H1}"> 0-4 </Range>
+        <Range chksum="{H2}"> 8-556 </Range>
+    </BlockMap>
+</bmap>
+"""
+REAL_FIND_INTERFACE = rec.find_interface  # before the fixture replaces it
+RECOVERY_BLOCK = 60547072  # the last 256 MiB of the FRDM's 29.1 GiB eMMC
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch):
+    s = linux.BOOTLOADER
+    monkeypatch.setattr(linux, "BOOTLOADER", linux.Stage(s.name, s.pattern, 0.5, s.code))
+    monkeypatch.setattr(linux, "UBOOT_PROMPT_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(RecoveryFlash, "READY_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(RecoveryFlash, "LINK_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(
+        rec, "find_interface", lambda usb: "enp0s21f0u1u2i1" if usb == "1-1.2" else None
+    )
+
+
+class FakeSsh:
+    """The bench host's side: the write (sh -c 'ssh … < image') and the read-back hashes."""
+
+    def __init__(self, board: FakeBoard, hashes: tuple[str, ...] = (H1, H2), write_rc: int = 0):
+        self.board, self.hashes, self.write_rc = board, hashes, write_rc
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv, timeout):
+        self.calls.append(list(argv))
+        assert self.board.state == "recovery", "ssh before the recovery Linux was up"
+        if argv[0] == "sh":
+            return ExecResult(
+                self.write_rc, "dd: error writing '/dev/mmcblk0'\n" if self.write_rc else ""
+            )
+        return ExecResult(0, "".join(h + "\n" for h in self.hashes))
+
+
+def node_with(board: FakeBoard, ssh: FakeSsh, **settings) -> Node:
+    settings = {"usb": "1-1.2", "recovery_block": RECOVERY_BLOCK, **settings}
+    flash = RecoveryFlash(exec_=ssh, actions=ActionLog(), **settings)
+    return Node("dut", None, {}, board.power, flash, board.console, ActionLog())
+
+
+def image(tmp_path: Path, *names: str, bmap: str = BMAP_XML) -> FlashImage:
+    files = {}
+    for n in names:
+        (tmp_path / n).write_text(bmap if n.endswith(".bmap") else "x")
+        files[n] = tmp_path / n
+    return FlashImage(artifact="a1", files=files)
+
+
+def test_writes_the_image_from_the_recovery_linux_and_checks_it(tmp_path):
+    board = FakeBoard()
+    ssh = FakeSsh(board)
+    node_with(board, ssh).flash(image(tmp_path, WIC, BMAP, "imx-boot"))
+    # U-Boot read the FIT from the end of the eMMC and booted it
+    sent = "".join(board.sent)
+    assert f"mmc read 0x90000000 {RECOVERY_BLOCK:#x} 0x30000; bootm 0x90000000" in sent
+    write, verify = ssh.calls
+    cmd = write[2]
+    assert "root@fe80::4a:57ff:fe00:2%enp0s21f0u1u2i1" in cmd
+    assert "zstd -dc | dd of=/dev/mmcblk0 bs=4M conv=fsync" in cmd
+    assert cmd.endswith(f"< {tmp_path / WIC}")
+    assert "skip=0 count=5" in verify[-1] and "skip=8 count=549" in verify[-1]
+
+
+def test_a_differing_range_is_image_write_failed(tmp_path):
+    board = FakeBoard()
+    with pytest.raises(DriverError) as e:
+        node_with(board, FakeSsh(board, hashes=(H1, "c" * 64))).flash(image(tmp_path, WIC, BMAP))
+    assert e.value.code == "image_write_failed" and "8-556" in str(e.value)
+
+
+def test_a_failed_write_is_image_write_failed(tmp_path):
+    board = FakeBoard()
+    with pytest.raises(DriverError) as e:
+        node_with(board, FakeSsh(board, write_rc=1)).flash(image(tmp_path, WIC, BMAP))
+    assert e.value.code == "image_write_failed" and "error writing" in (e.value.detail or "")
+
+
+def test_an_image_reaching_the_recovery_blocks_is_refused_before_anything_runs(tmp_path):
+    board = FakeBoard()
+    ssh = FakeSsh(board)
+    with pytest.raises(DriverError) as e:
+        node_with(board, ssh, recovery_block=1000).flash(image(tmp_path, WIC, BMAP))
+    assert e.value.code == "bad_config" and "recovery Linux" in str(e.value)
+    assert board.state == "off" and ssh.calls == []
+
+
+def test_no_recovery_linux_on_the_emmc_says_so(tmp_path):
+    board = FakeBoard(recovery=None)
+    with pytest.raises(DriverError) as e:
+        node_with(board, FakeSsh(board)).flash(image(tmp_path, WIC))
+    assert e.value.code == "recovery_timeout" and "no recovery Linux" in str(e.value)
+
+
+def test_a_recovery_linux_that_never_gets_ready_is_recovery_timeout(tmp_path):
+    board = FakeBoard(recovery="hang")
+    with pytest.raises(DriverError) as e:
+        node_with(board, FakeSsh(board)).flash(image(tmp_path, WIC))
+    assert e.value.code == "recovery_timeout" and "didn't start" in str(e.value)
+
+
+def test_no_usb_network_interface_is_recovery_timeout(tmp_path):
+    board = FakeBoard()
+    ssh = FakeSsh(board)
+    with pytest.raises(DriverError) as e:
+        node_with(board, ssh, usb="1-1.4").flash(image(tmp_path, WIC))
+    assert e.value.code == "recovery_timeout" and "1-1.4" in str(e.value)
+    assert ssh.calls == []
+
+
+def test_uboots_silence_is_bootloader_timeout(tmp_path):
+    board = FakeBoard(fail_at="bootloader")
+    with pytest.raises(DriverError) as e:
+        node_with(board, FakeSsh(board)).flash(image(tmp_path, WIC))
+    assert e.value.code == "bootloader_timeout"
+
+
+def test_a_board_left_running_is_power_cycled_into_uboot(tmp_path):
+    board = FakeBoard()
+    node = node_with(board, FakeSsh(board))
+    node.flash(image(tmp_path, WIC, BMAP))
+    assert board.state == "recovery"
+    node.flash(image(tmp_path, WIC, BMAP))  # again, from the running recovery Linux
+    assert board.state == "recovery"
+
+
+def test_read_bmap(tmp_path):
+    p = tmp_path / "a.bmap"
+    p.write_text(BMAP_XML)
+    assert read_bmap(p) == (1031881728, 4096, [(0, 4, H1), (8, 556, H2)])
+
+
+def test_find_interface_by_usb_port(tmp_path):
+    (tmp_path / "1-1.2:1.0" / "net" / "enp0s21f0u1u2i1").mkdir(parents=True)
+    real = REAL_FIND_INTERFACE
+    assert real("1-1.2", root=str(tmp_path)) == "enp0s21f0u1u2i1"
+    assert real("1-1.3", root=str(tmp_path)) is None
+
+
+def test_the_driver_comes_from_inventory():
+    from jigworks.station.inventory import Device
+
+    dev = Device.model_validate(
+        {
+            "role": "dut",
+            "target": "imx93",
+            "flash": {"driver": "recovery", "usb": "1-1.2", "recovery_block": "0x39BE000"},
+        }
+    )
+    flash = make_flash(dev.flash, dev, ActionLog())
+    assert isinstance(flash, RecoveryFlash) and flash.recovery_block == 0x39BE000

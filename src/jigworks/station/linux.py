@@ -111,7 +111,12 @@ class BootSequence:
         if self._t0 is None:
             self._t0 = time.monotonic()
             if self.power is not None:
-                self.power.on()
+                # a board may already be running (at U-Boot's prompt, in a recovery Linux): only
+                # a power cycle brings U-Boot's banner. QEMU (no bootloader stage) is started.
+                if self.bootloader and hasattr(self.power, "cycle"):
+                    self.power.cycle()
+                else:
+                    self.power.on()
 
     def _reached(self, name: str) -> None:
         assert self._t0 is not None

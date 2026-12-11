@@ -58,6 +58,11 @@ def make_flash(
 
         s.pop("serial", None)
         return FastbootFlash(actions=actions, exec_=exec_, **s)
+    if cfg.driver == "recovery":
+        from jigworks.station.drivers.recovery import RecoveryFlash
+
+        s.pop("serial", None)
+        return RecoveryFlash(actions=actions, exec_=exec_, **s)
     if cfg.driver == "pyocd":
         from jigworks.station.drivers.pyocd import PyocdFlash
 
@@ -134,6 +139,7 @@ _REQUIRES = {
     ("flash", "esptool"): ("esptool", "EsptoolFlash"),
     ("flash", "pyocd"): ("pyocd", "PyocdFlash"),
     ("flash", "fastboot"): ("fastboot", "FastbootFlash"),
+    ("flash", "recovery"): ("recovery", "RecoveryFlash"),
     ("console", "serial"): ("serial", "SerialConsole"),
     ("power", "uhubctl"): ("uhubctl", "UhubctlPower"),
     ("gpio", "gpiod"): ("gpio", "GpiodGpio"),
