@@ -1,8 +1,9 @@
 # The same core-image-minimal for NXP's FRDM-IMX93 board (decision 0012), from NXP's own BSP
 # release imx-6.18.54-2.2.0 (Yocto 6.0.4 "wrynose"): NXP's kernel (linux-imx), U-Boot
 # (u-boot-imx) and firmware. Layers and commits are those of NXP's release manifest
-# (github.com/nxp-imx/imx-manifest, imx-6.18.54-2.2.0.xml), without its SDK, multimedia and
-# demo layers. A new NXP release is a change to these commits.
+# (github.com/nxp-imx/imx-manifest, imx-6.18.54-2.2.0.xml), with the layers meta-imx-bsp and
+# meta-imx-sdk need and without NXP's Qt, browser, ML and demo layers. A new NXP release is a
+# change to these commits.
 #
 # NXP's firmware is under NXP's binary EULA. This file doesn't accept it: a machine builds it
 # only if its owner did (config.yaml builds: {accept_licenses: [fsl-eula]}).
@@ -36,14 +37,21 @@ repos:
       meta-oe:
       meta-python:
       meta-multimedia: # meta-imx-bsp extends some of its recipes (wireplumber)
+      meta-perl: # meta-imx-sdk depends on it
   meta-freescale:
     url: https://github.com/Freescale/meta-freescale
     commit: 0d494991c90f33a16b9a39cd11bc817518aada03 # wrynose
+  meta-freescale-distro: # meta-imx-sdk depends on it
+    url: https://github.com/Freescale/meta-freescale-distro
+    commit: 9289f671dffc0311a5bb87f9175b94fcd5003788 # wrynose
   meta-imx:
     url: https://github.com/nxp-imx/meta-imx
     commit: ffccad6c7c7c430879db4db47f96c81c2d5bc43e # tag rel_imx_6.18.54_2.2.0
     layers:
       meta-imx-bsp:
+      # U-Boot as NXP builds it: meta-imx-sdk adds efitools-native, which NXP's U-Boot config
+      # needs to sign EFI capsule updates (cert-to-efi-sig-list)
+      meta-imx-sdk:
 
 local_conf_header:
   nxp-bsp: |
