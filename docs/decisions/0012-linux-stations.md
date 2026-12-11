@@ -158,11 +158,20 @@ counted in the record (criterion 7).
 4. **The board's U-Boot can't use USB.** Found Dec 11 2026: the U-Boot the board came with (a
    Yocto build of 2025.04, `bootflow scan`) fails `fastboot` and `ums` on either controller
    (`Failed to initialize board for USB`, -19). NXP's U-Boot for the FRDM supports fastboot
-   on P2 (NXP's `uuu` flashes the board through it). Proposed: write NXP's boot image from the
-   example's build once, from the running Linux on the board (`/dev/mmcblk0boot0`), with the
-   maintainer's OK; a bad write would need SW1 set to serial download by hand.
-5. **`uuu` on the Beelink.** From Ubuntu's archive if its version knows the i.MX93, otherwise
-   NXP's release from GitHub (a download, with the maintainer's OK).
+   on P2 (NXP's `uuu` flashes the board through it). The maintainer agreed (Dec 11 2026) to
+   write NXP's boot image from the example's build once, from the running Linux on the board;
+   if NXP's U-Boot then didn't start, SW1 would have to be set to serial download by hand.
+
+   How the board boots today (read from Linux, Dec 11 2026): its eMMC's boot partitions are
+   off (`PARTITION_CONFIG` 0x00), `boot0` and `boot1` are empty, and U-Boot is in the user area
+   at 32 KB, where a `.wic` puts it, so writing a `.wic` replaces the bootloader too. NXP's
+   `uuu emmc_all` instead writes the `.wic` to the user area, the bootloader to `boot0` (offset
+   0 on i.MX9, per u-boot-imx's `bootloader_mmc_offset`) and boots from `boot0` (`mmc partconf
+   0 <emmc_ack, 0 here> 1 0`). Jigworks does the same: NXP's `imx-boot` into `boot0`, then `mmc
+   bootpart enable 1 0 /dev/mmcblk0` from Linux. Tests' `.wic` writes then leave the U-Boot in
+   use alone (section 3); `mmc bootpart enable 0 0` goes back to the user area's.
+5. **`uuu` on the Beelink.** *Answered:* Ubuntu 26.04's `uuu` 1.5.243, installed by the
+   maintainer, with `53-jigworks-uuu.rules` giving the `dialout` group its USB devices.
 
 ## Amendments
 
