@@ -68,6 +68,20 @@ def _runtime_name(rt: ContainerRuntime | None) -> str:
 SUPPORTED_RUNNERS = {"jigworks", "twister", "command", "pytest"}
 
 
+def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
+    """The kas files a Yocto build names exist (decision 0011)."""
+    for f in (b.kas or "").split(":"):
+        if f and not (lp.root / f).is_file():
+            lp.diag(
+                "error",
+                "missing_kas_file",
+                f"build {b.id!r}: kas file {f} not found",
+                "builds",
+                i,
+                "kas",
+            )
+
+
 def check_plan(
     lp: LoadedPlan,
     inventory: Inventory | None = None,
@@ -214,7 +228,8 @@ def _check_references(lp: LoadedPlan, plan: Plan) -> None:
     for tid in graph:
         if tid not in state:
             visit(tid, [tid])
-    if not plan.defaults.toolchain:
+    if not plan.defaults.toolchain and any(b.system != "yocto" for b in plan.builds):
+        # (a Yocto build builds its own toolchain, pinned by its layers)
         lp.diag(
             "warning",
             "no_toolchain",
@@ -271,6 +286,8 @@ def _check_supported(lp: LoadedPlan, plan: Plan) -> None:
     for i, b in enumerate(plan.builds):
         if b.system == "esp-idf":
             _check_esp_idf(lp, b, i)
+        elif b.system == "yocto":
+            _check_yocto(lp, b, i)
         elif b.system != "zephyr":
             lp.diag(
                 "error",

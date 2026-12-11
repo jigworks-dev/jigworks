@@ -442,7 +442,13 @@ class EspIdf:
         return problem
 
 
-SYSTEMS: dict[str, BuildSystem] = {"zephyr": Zephyr(), "esp-idf": EspIdf()}
+def _systems() -> dict[str, BuildSystem]:
+    from jigworks.build.yocto import Yocto
+
+    return {"zephyr": Zephyr(), "esp-idf": EspIdf(), "yocto": Yocto()}
+
+
+SYSTEMS: dict[str, BuildSystem] = _systems()
 
 
 def system_for(build: Build) -> BuildSystem:

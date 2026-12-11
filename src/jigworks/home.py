@@ -131,6 +131,15 @@ class EnvironmentsConfig(BaseModel):
     min_free_gb: float = 20  # below this, the least recently used go; none is built
 
 
+class BuildsConfig(BaseModel):
+    """This machine's share for builds in a container runtime (decision 0011): a Yocto build
+    takes every core it's given, and a shared machine has other work."""
+
+    model_config = ConfigDict(extra="forbid")
+    cpus: float | None = None  # the container's --cpus; bitbake's threads and make jobs
+    memory: str | None = None  # the container's --memory (and --memory-swap), e.g. "24g"
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["1"] = "1"
@@ -144,6 +153,7 @@ class Config(BaseModel):
     notify: list[NotifyConfig] = Field(default_factory=list)
     trust: TrustConfig = Field(default_factory=TrustConfig)
     build_cache_size: int = 20
+    builds: BuildsConfig = Field(default_factory=BuildsConfig)
     environments: EnvironmentsConfig = Field(default_factory=EnvironmentsConfig)
 
 

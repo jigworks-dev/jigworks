@@ -68,6 +68,7 @@ notify:
 trust: { untrusted: wait }     # or build: fork PRs build and run host/QEMU tests before approval
 build_cache_size: 20
 environments: { build: auto, keep_days: 90, min_free_gb: 20 }  # build: off to only use adopted ones
+builds: { cpus: 10, memory: 24g }  # limits for Yocto builds on this machine (default: none)
 ```
 
 The daemon reads `config.yaml` at start; restart it after changes.

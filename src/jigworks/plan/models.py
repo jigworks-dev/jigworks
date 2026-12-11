@@ -76,6 +76,12 @@ class ContainerRuntime(StrictModel):
         return self.image.partition("@")[2] or None
 
 
+# The kas image Yocto builds run in by default (decision 0011): kas 5.5, by digest.
+KAS_IMAGE = (
+    "ghcr.io/siemens/kas/kas:5.5"
+    "@sha256:4b210b0be3c887875973c4f4c35470b4ecf3edd2346c9de1bdd33feae5b86e94"
+)
+
 # Where a job's processes run: on the host (the default) or in a container.
 RuntimeSpec = Literal["host"] | ContainerRuntime
 
@@ -141,18 +147,29 @@ class Build(StrictModel):
     # globs in the build dir; unset: the system's own (zephyr: zephyr.elf, .hex and .bin)
     artifacts: list[str] | None = None
     command: str | list[str] | None = None
-    # yocto (Phase 2b)
+    # yocto (decision 0011): the kas file (``a.yml:b.yml`` to combine), the machine (short for
+    # ``targets: [machine]``; unset: the kas file's) and the image recipe (unset: the kas file's)
     kas: str | None = None
     machine: str | None = None
     image: str | None = None
-    runtime: RuntimeSpec | None = None  # default: defaults.runtime
+    timeout: Duration | None = None  # default: defaults.timeout (yocto: 6h)
+    runtime: RuntimeSpec | None = None  # default: defaults.runtime (yocto: the kas image)
     # the framework it builds against (decision 0010); default: defaults.zephyr / esp-idf
     zephyr: ZephyrSpec | None = None
     esp_idf: str | None = Field(default=None, alias="esp-idf")
 
     @model_validator(mode="after")
     def _targets_required(self) -> Build:
-        if self.system in ("zephyr", "esp-idf") and not self.targets:
+        if self.system == "yocto":
+            if self.kas is None and self.command is None:
+                raise ValueError("a yocto build needs a kas file (kas: kas/image.yml)")
+            if not self.targets:
+                if self.machine is None:
+                    raise ValueError("a yocto build needs targets (machines) or a machine")
+                self.targets = [self.machine]
+            elif self.machine is not None and self.targets != [self.machine]:
+                raise ValueError("set a yocto build's targets or its machine, not both")
+        elif not self.targets:
             raise ValueError(f"a {self.system} build needs at least one target")
         return self
 
@@ -363,9 +380,21 @@ class Plan(StrictModel):
         return self
 
     def build_runtime(self, build: Build) -> ContainerRuntime | None:
-        """The build's container runtime, or None for the host."""
-        rt = build.runtime if build.runtime is not None else self.defaults.runtime
+        """The build's container runtime, or None for the host. A Yocto build runs in the kas
+        image unless it names its own runtime (``host``: kas installed here), whatever the
+        plan's default (an image for Zephyr builds isn't one for bitbake; decision 0011)."""
+        if build.system == "yocto" and build.command is None:
+            rt = build.runtime if build.runtime is not None else ContainerRuntime(image=KAS_IMAGE)
+        else:
+            rt = build.runtime if build.runtime is not None else self.defaults.runtime
         return rt if isinstance(rt, ContainerRuntime) else None
+
+    def build_timeout(self, build: Build) -> str | int:
+        if build.timeout is not None:
+            return build.timeout
+        if build.system == "yocto" and "timeout" not in self.defaults.model_fields_set:
+            return "6h"  # a first build takes hours; later ones minutes (decision 0011)
+        return self.defaults.timeout
 
     def variant_runtime(self, variant: Variant) -> ContainerRuntime | None:
         """The variant's container runtime, or None for the host."""

@@ -142,6 +142,21 @@
           "title": "Targets",
           "type": "array"
         },
+        "timeout": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeout"
+        },
         "zephyr": {
           "anyOf": [
             {

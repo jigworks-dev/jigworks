@@ -15,6 +15,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO, TYPE_CHECKING
 
 from jigworks.build import size
 from jigworks.build.artifacts import ArtifactStore
@@ -27,6 +28,9 @@ from jigworks.records.models import (
     TestRecord,
 )
 from jigworks.util.timefmt import iso
+
+if TYPE_CHECKING:
+    from jigworks.station.container import ContainerEngine
 
 
 @dataclass
@@ -44,6 +48,9 @@ class BuildContext:
     base_env: dict[str, str] | None = None  # util/env.run_env; None: this process's environment
     runtime: ContainerRuntime | None = None  # None: on the host (decision 0008)
     workspace: Path | None = None  # Zephyr: the chosen environment's west workspace (0010)
+    home_root: Path | None = None  # Yocto's caches live under it (default: work's parent)
+    cpus: float | None = None  # this machine's share for a build (config.yaml builds:)
+    memory: str | None = None
 
 
 def build_command(
@@ -118,6 +125,12 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
     attachments_dir.mkdir(parents=True, exist_ok=True)
     log_path = attachments_dir / "build.log"
     source = (ctx.plan_root / build.source).resolve()
+    if build.system == "yocto" and build.command is None:
+        from jigworks.build import yocto
+
+        d = yocto.work_dir(ctx.work, ctx.plan_root, build.id, target)
+        with yocto.locked(d):
+            return _run_yocto(ctx, build, target, d, started, t0, log_path)
     with _build_dir(ctx, build, target, source) as tmp_dir:
         return _run_build(ctx, build, target, source, tmp_dir, started, t0, log_path)
 
@@ -356,6 +369,264 @@ def _run_build(
     phase.duration_ms = int(elapsed * 1000)
     record.duration_ms = phase.duration_ms
     return record
+
+
+def _new_record(
+    ctx: BuildContext, build: Build, target: str, started: str, runner: str
+) -> tuple[TestRecord, PhaseRecord]:
+    record = TestRecord(
+        kind="build",
+        test_id=f"{ctx.plan.name}/build:{build.id}",
+        job_id=ctx.job_id,
+        attempt=ctx.attempt,
+        run_id=ctx.run_id,
+        target=target,
+        runner=runner,
+        status="passed",
+        started_at=started,
+        environment=dict(ctx.environment),
+        attachments=["attachments/build.log"],
+    )
+    phase = PhaseRecord(name="build", started_at=started)
+    record.phases.append(phase)
+    return record, phase
+
+
+def _run_yocto(
+    ctx: BuildContext,
+    build: Build,
+    target: str,
+    work: Path,
+    started: str,
+    t0: float,
+    log_path: Path,
+) -> TestRecord:
+    """A kas build in its persistent work dir (decision 0011; see ``build/yocto.py``)."""
+    from jigworks.build import yocto
+
+    system = yocto.Yocto()
+    record, phase = _new_record(ctx, build, target, started, system.runner)
+    home_root = ctx.home_root or ctx.work.parent
+    downloads, sstate = yocto.caches(home_root)
+    for d in (downloads, sstate, work / "build"):
+        d.mkdir(parents=True, exist_ok=True)
+    yocto.write_site_conf(work / "build", ctx.cpus)
+    kasfile = system.command(build, target, work, ctx.plan_root, ctx.plan_root)[2]
+    own = {
+        **ctx.plan.defaults.env,
+        **system.kas_env(build, target, work, home_root),
+        "JIGWORKS_TARGET": target,
+        "JIGWORKS_BUILD_DIR": str(work / "build"),
+        "JIGWORKS_BUILD_ID": build.id,
+    }
+    base = dict(os.environ if ctx.base_env is None else ctx.base_env)
+    engine = None
+    if ctx.runtime is not None:
+        from jigworks.station.container import ContainerEngine, RuntimeUnavailable
+
+        try:
+            engine = ContainerEngine(ctx.runtime)
+        except RuntimeUnavailable as e:
+            return _broken(record, phase, str(e), "runtime_unavailable", t0)
+        record.environment["runtime"] = ctx.runtime.image
+    mounts = {ctx.plan_root, work, downloads, sstate}
+
+    def argv(kas_args: list[str], name: str) -> list[str]:
+        if engine is None:
+            return ["kas", *kas_args]
+        # the kas image's entrypoint runs kas with these arguments
+        from jigworks.station.container import owner_labels
+
+        return engine.run_argv(
+            kas_args,
+            cwd=ctx.plan_root,
+            env=own,
+            mounts=mounts,
+            labels={**owner_labels(), "job": ctx.job_id},
+            name=name,
+            entry_user=True,
+            cpus=ctx.cpus,
+            memory=ctx.memory,
+        )
+
+    env = base | own
+    deadline = t0 + ctx.timeout_s
+    name = f"jw-build-{ctx.job_id}-{ctx.attempt}".lower()
+    rc: int | None = 0
+    with log_path.open("w") as log:
+        for attempt in (1, 2):
+            # what a build killed before this one left half-written goes first (yocto.py)
+            marker = work / yocto.MARKER
+            if marker.exists():
+                last = work / yocto.LAST_LOG
+                recipes = yocto.unfinished_recipes(
+                    last.read_text(errors="replace") if last.exists() else ""
+                )
+                if recipes:
+                    log.write(
+                        f"# the last build here was interrupted: cleaning {' '.join(recipes)}\n"
+                    )
+                    log.flush()
+                    clean = argv(
+                        ["shell", kasfile, "-c", f"bitbake -c clean {' '.join(recipes)}"],
+                        f"{name}-clean",
+                    )
+                    rc = _run_logged(clean, ctx.plan_root, env, log, deadline, engine, name)
+                    if rc != 0:
+                        break
+            marker.write_text(str(log_path))
+            start = log.tell()
+            cmd = argv(["build", kasfile], name)
+            log.write(f"$ {shlex.join(cmd)}\n")
+            log.flush()
+            rc = _run_logged(cmd, ctx.plan_root, env, log, deadline, engine, name)
+            log.flush()
+            _save_last_log(log_path, start, work / yocto.LAST_LOG)
+            if rc == 0:
+                marker.unlink(missing_ok=True)
+                lock = _kas_lock(
+                    argv(["dump", "--lock", kasfile], f"{name}-lock"),
+                    ctx.plan_root,
+                    env,
+                    log,
+                    engine,
+                    f"{name}-lock",
+                )
+                if lock is not None:
+                    (log_path.parent / "kas.lock.yml").write_text(lock)
+                    record.attachments.append("attachments/kas.lock.yml")
+                    digest = hashlib.sha256(lock.encode()).hexdigest()
+                    record.environment["kas.lock"] = f"sha256:{digest}"
+                    for repo, commit in yocto.lock_commits(lock).items():
+                        record.environment[f"layer.{repo}"] = commit
+                break
+            if rc in yocto.INTERRUPTED and attempt == 1 and time.monotonic() < deadline:
+                log.write(f"\n# the build was interrupted (exit {rc}): retrying once\n")
+                continue
+            if rc not in yocto.INTERRUPTED and rc is not None:
+                marker.unlink(missing_ok=True)  # it ended on its own: nothing half-written
+            break
+    elapsed = time.monotonic() - t0
+    log_text = log_path.read_text(errors="replace")
+    record.environment["build_dir"] = str(work)
+    if rc != 0:
+        if rc is None:
+            msg = f"build timed out after {ctx.timeout_s:.0f}s"
+            diag = DiagnosisRecord(code="build_timeout", kind="code", message=msg, phase="build")
+        elif rc == 127:
+            msg = "build command not found (is kas on PATH?)"
+            diag = DiagnosisRecord(
+                code="build_tool_missing", kind="test", message=msg, phase="build"
+            )
+        elif rc in yocto.INTERRUPTED:
+            msg = f"build interrupted twice (exit {rc})"
+            diag = DiagnosisRecord(
+                code="build_interrupted", kind="test", message=msg, phase="build"
+            )
+        else:
+            msg = f"build failed with exit code {rc}"
+            reason = _bitbake_error(log_text) or _error_line(log_text)
+            if reason:
+                msg += f": {reason}"
+            diag = DiagnosisRecord(code="build_failed", kind="code", message=msg, phase="build")
+        record.status = "broken" if diag.kind == "test" else "failed"
+        record.message = phase.message = msg
+        record.diagnoses.append(diag)
+        phase.result = "fail"
+        phase.duration_ms = record.duration_ms = int(elapsed * 1000)
+        phase.measurements.append(_measurement("build_time", round(elapsed, 3), "s"))
+        return record
+    files = yocto.collect(system.deploy_dir(work, target), artifact_patterns(build))
+    if not files:
+        msg = f"build produced none of the declared artifacts {artifact_patterns(build)}"
+        record.status = "broken"
+        record.message = phase.message = msg
+        record.diagnoses.append(
+            DiagnosisRecord(code="no_artifacts", kind="test", message=msg, phase="build")
+        )
+        phase.result = "fail"
+    else:
+        meta: dict[str, object] = {"build": build.id, "target": target, "size_source": "none"}
+        artifact, manifest = ctx.store.put_build(files, meta)
+        record.artifact = artifact
+        record.artifacts = manifest
+    phase.measurements.append(_measurement("build_time", round(elapsed, 3), "s"))
+    phase.duration_ms = record.duration_ms = int(elapsed * 1000)
+    return record
+
+
+def _run_logged(
+    cmd: list[str],
+    cwd: Path,
+    env: dict[str, str],
+    log: IO[str],
+    deadline: float,
+    engine: ContainerEngine | None,
+    name: str,
+) -> int | None:
+    """Run ``cmd`` into ``log`` until ``deadline``: its exit code, None on timeout."""
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            timeout=max(1.0, deadline - time.monotonic()),
+            check=False,
+        )
+        return proc.returncode
+    except subprocess.TimeoutExpired:
+        return None
+    except FileNotFoundError as e:
+        log.write(f"\n{e}\n")
+        return 127
+    finally:
+        if engine is not None:
+            engine.remove(name)  # a client killed by the timeout leaves its container running
+            engine.remove(f"{name}-clean")
+
+
+def _kas_lock(
+    cmd: list[str],
+    cwd: Path,
+    env: dict[str, str],
+    log: IO[str],
+    engine: ContainerEngine | None,
+    name: str,
+) -> str | None:
+    """What ``kas dump --lock`` prints: the commit each repo was built at (provenance)."""
+    log.write(f"$ {shlex.join(cmd)}\n")
+    log.flush()
+    try:
+        proc = subprocess.run(
+            cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=log, text=True, timeout=300
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        log.write(f"# no kas lock: {e}\n")
+        return None
+    finally:
+        if engine is not None:
+            engine.remove(name)
+    if proc.returncode != 0 or not proc.stdout.strip():
+        log.write(f"# no kas lock: kas dump exited {proc.returncode}\n")
+        return None
+    return proc.stdout
+
+
+def _save_last_log(log_path: Path, start: int, dest: Path) -> None:
+    with log_path.open("rb") as f:
+        f.seek(start)
+        dest.write_bytes(f.read())
+
+
+_BB_ERROR_RX = re.compile(r"ERROR: (\S+ do_\w+: .+|Nothing PROVIDES .+|ParseError.+)")
+
+
+def _bitbake_error(log_text: str) -> str | None:
+    """bitbake's own first error: the failed task, or what it couldn't find."""
+    m = _BB_ERROR_RX.search(_ANSI_RX.sub("", log_text))
+    return m.group(1)[:200] if m else None
 
 
 NO_BSIM_SOURCES = (

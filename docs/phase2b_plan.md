@@ -317,6 +317,10 @@ Progress: the example built and passed by hand on homelab (Dec 11 2026): a first
 about 2 h 40 min on 10 CPUs (64 GB `TMPDIR`, 6 GB downloads, 4.4 GB sstate), a rebuild after a
 config change in 5.5 min, boot in 15–20 s, `TOTAL: 3 FAIL: 0` (decision 0011, section 7).
 
+Step 1 done (Dec 11 2026): `jigworks run --local` built the example on homelab in 2 min 52 s
+from the hand build's sstate (3,988 of 4,006 tasks reused), with the six default artifacts and
+the kas lock (three layer commits) in the record; a rerun took 40 s and gave the same artifact.
+
 ### M6 · Linux stations (3 weeks)
 
 - `storage` driver (SDWire) and `shell` driver (SSH: commands, file transfer); a boot

@@ -209,7 +209,7 @@ def compile_plan(
                 kind="build",
                 build_id=b.id,
                 target=target,
-                timeout_s=default_timeout,
+                timeout_s=parse_duration(plan.build_timeout(b)),
                 runtime=plan.build_runtime(b),
             )
 

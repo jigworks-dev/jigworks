@@ -83,13 +83,25 @@ class ContainerEngine:
         mounts: Iterable[Path],
         labels: Mapping[str, str],
         root: bool = False,
+        entry_user: bool = False,
     ) -> list[str]:
         out: list[str] = []
         for k, v in sorted(labels.items()):
             out += ["--label", f"{LABEL}.{k}={v}"]
         for m in sorted({Path(p).resolve() for p in mounts}):
             out += ["-v", f"{m}:{m}"]
-        if root:
+        if entry_user:
+            # the image's entrypoint switches to the user itself (the kas image: root, then a
+            # user "builder" given the caller's ids), as kas-container runs it
+            out += [
+                "--user",
+                "0:0",
+                "-e",
+                f"USER_ID={os.getuid()}",
+                "-e",
+                f"GROUP_ID={os.getgid()}",
+            ]
+        elif root:
             out += ["--user", "0:0"]  # in a container started as the user: network setup
         elif self.maps_user:
             # files written to the mounts belong to the user, not root; such a user has no
@@ -113,15 +125,23 @@ class ContainerEngine:
         labels: Mapping[str, str] | None = None,
         name: str | None = None,
         interactive: bool = False,
+        entry_user: bool = False,
+        cpus: float | None = None,
+        memory: str | None = None,
     ) -> list[str]:
         """``argv`` in a new container removed when it exits. ``env`` names variables whose
-        values the caller gives the client process."""
+        values the caller gives the client process; ``cpus`` and ``memory`` cap it."""
         head = [self.cli, "run", "--rm"]
         if interactive:
             head.append("-i")
         if name:
             head += ["--name", name]
-        return head + self._common(cwd, env, mounts, labels or {}) + [self.image, *argv]
+        if cpus:
+            head += ["--cpus", f"{cpus:g}"]
+        if memory:
+            head += ["--memory", memory, "--memory-swap", memory]
+        common = self._common(cwd, env, mounts, labels or {}, entry_user=entry_user)
+        return head + common + [self.image, *argv]
 
     def start(
         self,

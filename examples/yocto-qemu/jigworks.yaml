@@ -1,0 +1,11 @@
+schema_version: "1"
+name: yocto-qemu
+
+# A small Yocto image (decision 0011): core-image-minimal on Yocto 6.0 "wrynose" for QEMU's
+# arm64 machine, with an SSH server and the ptests of zlib, lzo and bzip2. Built with kas in the
+# kas image; downloads and sstate are shared by every Yocto build on the machine.
+builds:
+  - id: image
+    system: yocto
+    kas: kas/qemuarm64.yml
+    machine: qemuarm64

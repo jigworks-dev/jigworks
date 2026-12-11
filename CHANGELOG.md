@@ -2,6 +2,23 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+### Yocto builds ([decision 0011](https://jigworks-dev.github.io/jigworks/decisions/0011-yocto/), M5 step 1)
+
+* `system: yocto` builds a kas file (`kas:`) for each machine (`machine:` or `targets:`) in the
+  kas image, by digest, with a default timeout of `6h`. Each build keeps its work dir (layers
+  and `TMPDIR`) under `<home>/work/yocto/` between runs; downloads and sstate are per-machine
+  caches under `<home>/cache/yocto/`.
+* `config.yaml` gains `builds: {cpus, memory}`: the build container's limits and bitbake's
+  thread counts.
+* Records keep the kas lock (`kas.lock.yml`), its hash and each layer's commit; artifacts are
+  the deploy directory's images under their stable names.
+* A build interrupted mid-way (exit 130, 137, 143) is cleaned of the recipes that were running
+  and retried once; one interrupted in an earlier run is cleaned first.
+* `jigworks check` reports a missing kas file (`missing_kas_file`). Builds gain `timeout:`.
+* Example: `examples/yocto-qemu` (core-image-minimal with ptests, `qemuarm64`, Yocto 6.0).
+
 ## 0.10.0 (Phase 2b, M4c)
 
 ### Tool placement ([decision 0009](https://jigworks-dev.github.io/jigworks/decisions/0009-tool-placement/), M4c)

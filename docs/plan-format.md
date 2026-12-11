@@ -170,9 +170,11 @@ devices whose `chip` label matches the target: the label defaults to the esptool
 | Key | Meaning |
 | --- | --- |
 | `id` | Build id |
-| `system` | `zephyr` (default, `west build`) or `esp-idf` (`idf.py build`) |
+| `system` | `zephyr` (default, `west build`), `esp-idf` (`idf.py build`) or `yocto` (`kas build`, [below](#yocto-builds)) |
 | `source` | App directory, relative to the plan (default `.`) |
-| `targets` | Zephyr: board targets, e.g. `nrf52840dk/nrf52840`, `qemu_cortex_m3`. ESP-IDF: chips, e.g. `esp32c3`, `esp32s3` |
+| `targets` | Zephyr: board targets, e.g. `nrf52840dk/nrf52840`, `qemu_cortex_m3`. ESP-IDF: chips, e.g. `esp32c3`, `esp32s3`. Yocto: machines, e.g. `qemuarm64` |
+| `kas`, `machine`, `image` | Yocto only: the kas file (relative to the plan; several joined with `:`), the machine (the same as `targets: [<machine>]`) and the image, if not the kas file's `target` |
+| `timeout` | This build's time limit (default `defaults.timeout`; for Yocto `6h` unless `defaults.timeout` is set) |
 | `extra_args` | Zephyr: passed to CMake (`west build -- ...`). ESP-IDF: passed to `idf.py` before `build`, e.g. `-DSDKCONFIG_DEFAULTS=sdkconfig.ci` |
 | `snippets` | Zephyr only: `west build -S ...` |
 | `artifacts` | Globs relative to the build dir. Default: Zephyr `zephyr/zephyr.{elf,hex,bin}`; ESP-IDF `flasher_args.json`, `*.elf`, `*.bin`, and every image `flasher_args.json` names |
@@ -196,6 +198,35 @@ A debugger finds the sources through a substitution, e.g. in gdb
 `set substitute-path /jigworks/src <your source>` (and `/jigworks/ws` for Zephyr's own).
 `command:` builds and ESP-IDF builds aren't mapped (ESP-IDF has
 `CONFIG_APP_REPRODUCIBLE_BUILD` for the same purpose).
+
+### Yocto builds
+
+A `system: yocto` build runs `kas build <kas file>` once per machine, in the kas image
+(`ghcr.io/siemens/kas/kas:5.5`, by digest) unless the build names its own `runtime`
+(`host` runs the `kas` on `PATH`). [Decision 0011](decisions/0011-yocto.md) has the design.
+
+```yaml
+builds:
+  - id: image
+    system: yocto
+    kas: kas/qemuarm64.yml
+    machine: qemuarm64
+```
+
+* Each build keeps a work dir per machine under `<home>/work/yocto/` (the layers kas checks out
+  and bitbake's `TMPDIR`), so the next build reuses it. Downloads and sstate are shared by
+  every build on the machine: `<home>/cache/yocto/{downloads,sstate}`.
+* The machine's `config.yaml` limits builds (`builds: {cpus, memory}`,
+  [Operating](operating.md#configyaml)): the container's CPUs and memory, and bitbake's
+  `BB_NUMBER_THREADS` and `PARALLEL_MAKE`.
+* Artifacts come from `tmp/deploy/images/<machine>/` under their stable (symlink) names. The
+  default set: `*.rootfs.wic*`, `*.rootfs.ext4*`, the manifest, the SPDX SBOM,
+  `*.qemuboot.conf`, `*.testdata.json`, the kernel (`Image`, `zImage`, `bzImage`) and `*.dtb`.
+* The record keeps the kas lock (`kas dump --lock`) as the attachment `kas.lock.yml`, its hash
+  as `environment.kas.lock` and each layer's commit as `environment.layer.<repo>`.
+* A build killed mid-way (exit 130, 137 or 143: a Docker restart, say) leaves half-written
+  objects. The runner cleans the recipes whose tasks were running (`bitbake -c clean`) and
+  retries once; a build interrupted in an earlier run is cleaned before the next one starts.
 
 ## `tests[]`
 

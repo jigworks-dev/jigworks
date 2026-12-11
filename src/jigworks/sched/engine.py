@@ -975,6 +975,9 @@ class Engine:
             base_env=self._build_env(p, [build.id]),
             runtime=js.job.runtime,
             workspace=p.envs.workspaces.get(build.id),
+            home_root=self.home.root,
+            cpus=self.config.builds.cpus,
+            memory=self.config.builds.memory,
         )
         record = run_build(ctx, build, js.job.target)
         # where it ran (decision 0009): after the build, when a runtime's image is surely here

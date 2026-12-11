@@ -31,6 +31,38 @@
       "title": "ApiConfig",
       "type": "object"
     },
+    "BuildsConfig": {
+      "additionalProperties": false,
+      "description": "This machine's share for builds in a container runtime (decision 0011): a Yocto build\ntakes every core it's given, and a shared machine has other work.",
+      "properties": {
+        "cpus": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cpus"
+        },
+        "memory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Memory"
+        }
+      },
+      "title": "BuildsConfig",
+      "type": "object"
+    },
     "EnvironmentsConfig": {
       "additionalProperties": false,
       "description": "Environments Jigworks builds itself (decision 0010).",
@@ -424,6 +456,9 @@
       "default": 20,
       "title": "Build Cache Size",
       "type": "integer"
+    },
+    "builds": {
+      "$ref": "#/$defs/BuildsConfig"
     },
     "environments": {
       "$ref": "#/$defs/EnvironmentsConfig"
