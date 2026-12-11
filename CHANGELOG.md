@@ -28,6 +28,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   goes to the user area; `bootloader: true` also writes `imx-boot` to `boot0`, as `uuu -b
   emmc_all` does. Failures: `bootloader_timeout`, `image_write_failed`, or `device_gone` when
   the board's fastboot device never appears on the bench host.
+* `examples/yocto-qemu` has its own layer (`layers/meta-jigworks`): `jigworks-usbnet` (a USB
+  network link to the bench host on the board's USB device port, CDC NCM with fixed MAC
+  addresses) in the FRDM image, and `jigworks-recovery`, a FIT image (kernel, device tree,
+  busybox initramfs with SSH) that writes a board's eMMC where U-Boot has no USB (0012
+  amendment 1). Yocto builds collect FIT images (`*.itb`).
+* kas builds stop git at the plan's directory (`GIT_CEILING_DIRECTORIES`), so a kas file's own
+  layers are found the same way in a git checkout and on a build agent.
 * `uhubctl` power `powers_console: false`, for boards whose console bridge has its own power:
   the console keeps reading through a power cycle, so the bootloader's first lines are seen.
 

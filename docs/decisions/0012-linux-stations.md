@@ -6,7 +6,7 @@ for homelab. Open questions below are answered as the work reaches them. Builds 
 (its open question 3), amends D32 and criterion 2 of the [Phase 2b plan](../phase2b_plan.md),
 adds D38 and settles milestone M6.
 
-*Amendment 1 (Dec 11 2026), proposed:* this FRDM's U-Boot can't use USB at all (a dead I2C bus,
+*Amendment 1, accepted by the maintainer (Dec 11 2026):* this FRDM's U-Boot can't use USB at all (a dead I2C bus,
 open question 4), so its eMMC is written by a recovery Linux at the end of the eMMC instead
 (section 3a). The `fastboot` driver stays, for boards whose U-Boot has USB.
 
@@ -92,7 +92,7 @@ Recovery when U-Boot itself is broken needs serial download: SW1 to `0001` by ha
 device on the bench host; fastboot needs only a USB device (a udev rule for NXP's IDs, like
 `52-jigworks-uhubctl.rules`).
 
-### 3a. Amendment 1: a recovery Linux writes the eMMC (proposed, Dec 11 2026)
+### 3a. Amendment 1: a recovery Linux writes the eMMC (accepted, Dec 11 2026)
 
 For boards whose U-Boot has no USB (this FRDM, open question 4), a second flash driver,
 `recovery`, writes the eMMC from a small Linux that U-Boot starts from the eMMC itself:

@@ -422,6 +422,10 @@ def _run_yocto(
         "JIGWORKS_TARGET": target,
         "JIGWORKS_BUILD_DIR": str(work / "build"),
         "JIGWORKS_BUILD_ID": build.id,
+        # kas finds the kas file's own layers relative to the git repo holding it, or, outside
+        # one, to the kas file's directory. A plan is built from its own directory (an agent
+        # gets only that), so stop git at the plan root: always the kas file's directory.
+        "GIT_CEILING_DIRECTORIES": str(ctx.plan_root),
     }
     base = dict(os.environ if ctx.base_env is None else ctx.base_env)
     engine = None

@@ -12,9 +12,18 @@ header:
 
 machine: imx93-11x11-lpddr4x-frdm
 distro: poky
-target: core-image-minimal
+target:
+  - core-image-minimal
+  - jigworks-recovery # the recovery Linux that writes the eMMC (decision 0012, amendment 1)
 
 repos:
+  # this example's own layer (layers/meta-jigworks): USB networking to the bench host and the
+  # recovery Linux. Jigworks builds a plan from its directory, so kas resolves this path from
+  # the kas file's directory.
+  jigworks:
+    path: ..
+    layers:
+      layers/meta-jigworks:
   bitbake:
     url: https://git.openembedded.org/bitbake
     commit: 51fd94a67fa17650a9ff623492005972bbc7d26f # yocto-6.0.4
@@ -63,3 +72,6 @@ local_conf_header:
     IMAGE_INSTALL:append = " ptest-runner zlib-ptest lzo-ptest bzip2-ptest"
     EXTRA_IMAGE_FEATURES += "ssh-server-dropbear allow-empty-password empty-root-password allow-root-login"
     IMAGE_ROOTFS_EXTRA_SPACE = "524288"
+  bench: |
+    # the USB link to the bench host on P2 (decision 0012): SSH for oeqa and the tests
+    IMAGE_INSTALL:append = " jigworks-usbnet"

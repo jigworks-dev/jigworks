@@ -96,7 +96,7 @@ if [ "$1" = "dump" ]; then
   exit 0
 fi
 echo "kas $*" >> "$KAS_WORK_DIR/calls"
-env | grep -E '^(KAS_|DL_DIR|SSTATE_DIR)' | sort > "$KAS_WORK_DIR/env"
+env | grep -E '^(KAS_|DL_DIR|SSTATE_DIR|GIT_CEILING)' | sort > "$KAS_WORK_DIR/env"
 cp "$KAS_BUILD_DIR/conf/site.conf" "$KAS_WORK_DIR/site.conf.seen"
 [ "$1" = "shell" ] && exit 0
 if [ -f "$KAS_WORK_DIR/interrupt-once" ]; then
@@ -158,6 +158,8 @@ def test_a_kas_build_keeps_its_work_dir_and_shares_the_machines_caches(fake_kas,
     assert env["DL_DIR"] == str(cache / "downloads")
     assert env["SSTATE_DIR"] == str(cache / "sstate")
     assert env["KAS_MACHINE"] == "qemuarm64" and env["KAS_BUILD_DIR"] == str(work / "build")
+    # kas finds the plan's own layers from the kas file's directory, in a git repo or not
+    assert env["GIT_CEILING_DIRECTORIES"] == str(tmp_path / "proj")
     site = (work / "site.conf.seen").read_text()
     assert 'BB_NUMBER_THREADS = "10"' in site and 'PARALLEL_MAKE = "-j 10"' in site
     assert (work / "calls").read_text() == f"kas build {tmp_path / 'proj' / 'kas' / 'img.yml'}\n"

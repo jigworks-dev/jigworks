@@ -214,6 +214,7 @@ class Yocto:
         "bzImage",
         "*.dtb",
         "imx-boot",  # i.MX's boot image (U-Boot, firmware), for boards (decision 0012)
+        "*.itb",  # FIT images, e.g. the recovery Linux that writes a board (decision 0012)
     )
 
     def command(

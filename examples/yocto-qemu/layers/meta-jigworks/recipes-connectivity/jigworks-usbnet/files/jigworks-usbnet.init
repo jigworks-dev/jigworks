@@ -1,0 +1,11 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          jigworks-usbnet
+# Required-Start:    $local_fs
+# Default-Start:     S
+# Short-Description: USB network link to the Jigworks bench host
+### END INIT INFO
+case "$1" in
+    start|stop) /usr/sbin/jw-usbnet "$1" ;;
+    restart) /usr/sbin/jw-usbnet stop; /usr/sbin/jw-usbnet start ;;
+esac

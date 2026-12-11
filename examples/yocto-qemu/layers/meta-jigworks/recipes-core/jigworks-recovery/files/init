@@ -1,0 +1,25 @@
+#!/bin/sh
+# Jigworks' recovery Linux (decision 0012, amendment 1): started by U-Boot from the end of the
+# eMMC, it brings up the USB link to the bench host and an SSH server; the bench writes the
+# test image to /dev/mmcblk0 over SSH. Nothing on the eMMC is mounted.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /tmp /run /var/log
+mount -t devpts devpts /dev/pts
+mount -t configfs none /sys/kernel/config
+hostname jigworks-recovery
+ip link set lo up
+dmesg -n 1
+
+jw-usbnet start || echo "JW-RECOVERY-FAILED: usbnet"
+mkdir -p /etc/dropbear
+# root has no password (a private USB link to the bench host): -B allows it, -R makes host keys
+dropbear -R -B -E 2>/var/log/dropbear.log || echo "JW-RECOVERY-FAILED: dropbear"
+echo "JW-RECOVERY-READY $(cat /proc/version | cut -d' ' -f3)"
+
+# a shell on the console for anyone looking; respawned if it exits
+while true; do
+    setsid sh -c 'exec sh </dev/console >/dev/console 2>&1'
+done
