@@ -57,6 +57,7 @@ Numbered on from Phase 2a's D12–D23.
 | D34 | Runtimes | Where a job's processes run, independent of the provider: `host` (default) or `container` (an image pinned by digest, run by Docker or Podman). A build and the simulated tests of its artifact share a runtime; paths are the same inside and out; one container per simulated attempt; containers are labelled and swept like the ledger's processes. `native_sim` and `bsim` need a Linux runtime, which a container gives on a Mac. Refines D29: the reference platform stays Linux. [Decision 0008](decisions/0008-runtimes.md) | M4b |
 | D35 | Tool placement | Tools (in providers, build systems, drivers) declare what they need: `os`, `arch`, `access` (USB, serial, probe, GPIO, `NET_ADMIN`/tun, display, dongle). Places (the coordinator, each agent host, each container runtime) describe themselves in probed profiles: OS, architecture, emulation, reachable and passable resources, tools. One matcher behind `jigworks check` and the scheduler replaces the special cases. Emulation meets `arch`, never `access`, and is recorded in provenance; emulated timing is kept apart. Hardware binds a tool to the station's host; a Windows-only tool goes through a shim (a Windows VM beside a Linux agent) before any Windows agent. [Decision 0009](decisions/0009-tool-placement.md) | M4c |
 | D36 | Environments | A plan names its framework by manifest (`zephyr: { manifest: west.yml }`) or version (`zephyr: v4.5.0`, optionally narrowed to `projects:`; `esp-idf: v6.1.1`; kas for Yocto), at defaults, build or variant. A run resolves each to a lock (frozen manifest, derived SDK and toolchains, Python requirements) whose hash is the environment key, recorded with the lock. Instances are immutable, side by side under `<home>/envs/<kind>/<key>`, sharing SDKs, venvs per place, git mirrors and Yocto caches; existing workspaces are adopted; plans naming nothing use the ambient one. Jigworks builds missing instances by default (off per machine); unused ones go after 90 days unless a kept record needs them; a free-space floor. [Decision 0010](decisions/0010-environments.md) | M4d |
+| D37 | Yocto | `system: yocto` builds a kas file in the kas image (a runtime); targets are machines. The kas lock is the environment's lock; layers are an instance, while downloads and sstate are per-machine caches (100 GB sstate, 50 GB downloads by default, trimmed least recently used) and `TMPDIR` is kept per build. Build limits come from the machine's config. Heavy builds go to build agents (homelab), which fetch the source, build with their own caches and send back records and artifacts. QEMU boots headless in snapshot mode with staged verification (kernel, login, shell; failures are `broken`); `ptest` and `oeqa` results are cases. An interrupted build is retried once after cleaning the recipes that were running. [Decision 0011](decisions/0011-yocto.md) | M5 |
 
 ---
 
@@ -297,14 +298,24 @@ decision).
 
 ### M5 · Yocto builds, QEMU and Linux runners (3 weeks)
 
-- `system: yocto` through kas on the Linux host: image artifacts (`.wic`, manifest, SBOM),
-  layer revisions and the kas lock in provenance, sstate and download caches shared between
-  runs.
-- The `qemu` provider for Yocto `qemu*` machines; boot verification (bootloader, kernel, login
-  or systemd target, each with a timeout).
-- `ptest` and `oeqa` (`testimage`) runners, their results as cases in the test record.
-- Example: a small image with a few ptest packages, passing on `qemuarm64` (criterion 2, QEMU
-  half).
+[Decision 0011](decisions/0011-yocto.md), D37. Steps:
+
+1. **kas builds** on any Linux host with Docker: `system: yocto`, the kas image as runtime,
+   caches and `TMPDIR`, build limits from config, the kas lock in provenance, artifacts, and
+   the retry of an interrupted build. Example `examples/yocto-qemu` (core-image-minimal with
+   zlib, lzo and bzip2 ptests, `qemuarm64`, wrynose), verified on homelab with `jigworks run
+   --local`.
+2. **QEMU boots** (headless, snapshot, staged verification) and the **ptest** runner.
+3. **oeqa** (testimage).
+4. **Build agents:** homelab registers as one; the Lenovo coordinator's nightly builds the
+   example there and runs its QEMU tests.
+
+**Done when:** the example's ptests pass on `qemuarm64` in the Lenovo's nightly, built on
+homelab (criterion 2, QEMU half).
+
+Progress: the example built and passed by hand on homelab (Dec 11 2026): a first build of
+about 2 h 40 min on 10 CPUs (64 GB `TMPDIR`, 6 GB downloads, 4.4 GB sstate), a rebuild after a
+config change in 5.5 min, boot in 15–20 s, `TOTAL: 3 FAIL: 0` (decision 0011, section 7).
 
 ### M6 · Linux stations (3 weeks)
 

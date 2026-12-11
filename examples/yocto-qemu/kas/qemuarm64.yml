@@ -1,0 +1,39 @@
+# core-image-minimal for QEMU's arm64 machine, on Yocto 6.0 "wrynose" (LTS), with a few small
+# packages' ptests and an SSH server, for Jigworks's ptest and oeqa runners (decision 0011).
+# Since Yocto 5.3 there's no combined poky repository: bitbake, openembedded-core and
+# meta-yocto are separate, checked out side by side (oe-core finds ../bitbake).
+header:
+  version: 14
+
+machine: qemuarm64
+distro: poky
+target: core-image-minimal
+
+repos:
+  bitbake:
+    url: https://git.openembedded.org/bitbake
+    branch: "2.18"
+    layers:
+      .: disabled
+  openembedded-core:
+    url: https://git.openembedded.org/openembedded-core
+    branch: wrynose
+    layers:
+      meta:
+  meta-yocto:
+    url: https://git.yoctoproject.org/meta-yocto
+    branch: wrynose
+    layers:
+      meta-poky:
+
+local_conf_header:
+  testing: |
+    DISTRO_FEATURES:append = " ptest"
+    IMAGE_INSTALL:append = " ptest-runner zlib-ptest lzo-ptest bzip2-ptest"
+    EXTRA_IMAGE_FEATURES += "ssh-server-dropbear allow-empty-password empty-root-password allow-root-login"
+    # Room for the ptests' own files (bzip2's decompress 45 MB samples).
+    IMAGE_ROOTFS_EXTRA_SPACE = "524288"
+  headless-qemu: |
+    # Tests boot the image headless; QEMU's graphics (SDL, virgl, epoxy) would need Mesa, and
+    # Mesa needs LLVM and Clang: the longest compiles in a first build.
+    PACKAGECONFIG:remove:pn-qemu-system-native = "sdl virglrenderer epoxy"
