@@ -35,12 +35,13 @@ repos:
     layers:
       meta-oe:
       meta-python:
+      meta-multimedia: # meta-imx-bsp extends some of its recipes (wireplumber)
   meta-freescale:
     url: https://github.com/Freescale/meta-freescale
     commit: 0d494991c90f33a16b9a39cd11bc817518aada03 # wrynose
   meta-imx:
     url: https://github.com/nxp-imx/meta-imx
-    tag: rel_imx_6.18.54_2.2.0
+    commit: ffccad6c7c7c430879db4db47f96c81c2d5bc43e # tag rel_imx_6.18.54_2.2.0
     layers:
       meta-imx-bsp:
 

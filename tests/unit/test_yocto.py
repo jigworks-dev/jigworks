@@ -286,6 +286,19 @@ def test_check_warns_that_a_build_with_nxps_layers_needs_its_license(tmp_path):
     assert not any(c == "needs_license" and "'b'" in m for c, m in codes)
 
 
+def test_a_bbappend_without_its_recipe_names_the_recipe():
+    from jigworks.build.runner import _bitbake_error
+
+    log = (
+        "2026-12-11 17:11:45 - ERROR    - ERROR: No recipes in default available for:\n"
+        "2026-12-11 17:11:45 - ERROR    - /w/meta-imx/meta-imx-bsp/recipes-multimedia/"
+        "wireplumber/wireplumber_%.bbappend\n"
+    )
+    assert _bitbake_error(log) == (
+        "no layer has the recipe wireplumber_%.bbappend extends (a missing layer?)"
+    )
+
+
 def test_kas_in_a_container_runs_as_kas_container_does(tmp_path):
     from jigworks.station.container import ContainerEngine
 

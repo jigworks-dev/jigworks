@@ -644,10 +644,23 @@ def _save_last_log(log_path: Path, start: int, dest: Path) -> None:
 _BB_ERROR_RX = re.compile(r"ERROR: (\S+ do_\w+: .+|Nothing PROVIDES .+|ParseError.+)")
 
 
+# a bbappend whose recipe no layer has: bitbake names it on the next line (after kas's prefix)
+_BB_DANGLING_RX = re.compile(
+    r"ERROR: No recipes in \S+ available for:\s*\n(?:.* - ERROR +- )?\s*(\S+)"
+)
+
+
 def _bitbake_error(log_text: str) -> str | None:
-    """bitbake's own first error: the failed task, or what it couldn't find."""
-    m = _BB_ERROR_RX.search(_ANSI_RX.sub("", log_text))
-    return m.group(1)[:200] if m else None
+    """bitbake's own first error: the failed task, what it couldn't find, or a bbappend whose
+    recipe is in a layer the kas file doesn't have."""
+    text = _ANSI_RX.sub("", log_text)
+    m = _BB_ERROR_RX.search(text)
+    if m:
+        return m.group(1)[:200]
+    m = _BB_DANGLING_RX.search(text)
+    if m:
+        return f"no layer has the recipe {Path(m.group(1)).name} extends (a missing layer?)"
+    return None
 
 
 NO_BSIM_SOURCES = (
