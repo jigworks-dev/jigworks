@@ -136,6 +136,13 @@ class RecoveryFlash(ToolFlash):
                 detail=console.output[start:][-2000:],
             ) from e
         out = console.output[start:]
+        failed = re.search(r"JW-RECOVERY-FAILED: [^\r\n]*", out)
+        if failed:
+            raise DriverError(
+                f"the recovery Linux started but {failed.group(0).split(': ', 1)[1]} didn't",
+                code="recovery_timeout",
+                detail=out[-2000:],
+            )
         if not re.search(READY_RX, out):
             raise DriverError(
                 f"no recovery Linux at block {self.recovery_block} of the eMMC (U-Boot: "

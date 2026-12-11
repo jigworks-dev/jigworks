@@ -130,6 +130,15 @@ def test_a_recovery_linux_that_never_gets_ready_is_recovery_timeout(tmp_path):
     assert e.value.code == "recovery_timeout" and "didn't start" in str(e.value)
 
 
+def test_a_recovery_linux_whose_usb_link_failed_says_so(tmp_path):
+    board = FakeBoard(recovery="no-usbnet")
+    ssh = FakeSsh(board)
+    with pytest.raises(DriverError) as e:
+        node_with(board, ssh).flash(image(tmp_path, WIC))
+    assert e.value.code == "recovery_timeout" and "usbnet didn't" in str(e.value)
+    assert ssh.calls == []
+
+
 def test_no_usb_network_interface_is_recovery_timeout(tmp_path):
     board = FakeBoard()
     ssh = FakeSsh(board)

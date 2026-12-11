@@ -125,6 +125,8 @@ class FakeBoard:
                     )
                 else:
                     self.say("## Loading kernel from FIT Image\r\nStarting kernel ...\r\n")
+                    if self.recovery == "no-usbnet":
+                        self.say("JW-RECOVERY-FAILED: usbnet\r\nJW-RECOVERY-READY 6.18.54\r\n")
                     if self.recovery == "ready":
                         self.say("JW-RECOVERY-READY 6.18.54-lts-next\r\n")
                     self.state = "recovery"
