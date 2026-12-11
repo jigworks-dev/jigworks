@@ -11,6 +11,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   build stopped by one is `broken` with `license_not_accepted`, and `jigworks check` warns about
   kas files with NXP's layers (`needs_license`).
 * Yocto builds collect i.MX's boot image (`imx-boot`) by default.
+* The Linux boot sequence (M6 step 2, `station/linux.py`): U-Boot (stop at its prompt, run
+  commands, boot), kernel, login and shell, each with its own timeout and diagnosis
+  (`bootloader_timeout`, `kernel_timeout`, `kernel_panic`, `login_timeout`, `shell_timeout`,
+  `ssh_unreachable`; all station kind). A shell over the console (commands with exit codes,
+  files as base64) or SSH (scp). `ptest` boots through it, so it now also reports a kernel
+  panic as `kernel_panic`.
 * macOS bench hosts: after a power cycle the console reattaches only to the board's new USB
   device (macOS keeps the old one listed until the new one replaces it), and the wiring check
   passes when the device is replaced rather than waiting for its port to go away. Verified on

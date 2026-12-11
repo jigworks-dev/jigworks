@@ -220,14 +220,9 @@ def test_a_failing_ptest_fails_the_test(tmp_path):
 
 
 def test_a_boot_that_stops_short_names_the_stage_and_is_broken(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        ptest,
-        "BOOT_STAGES",
-        (
-            ptest.Stage("kernel", r"Linux version", 10, "kernel_timeout"),
-            ptest.Stage("login", r"login: ?", 1, "login_timeout"),
-        ),
-    )
+    from jigworks.station import linux
+
+    monkeypatch.setattr(linux, "LOGIN", linux.Stage("login", r"login: ?", 1, "login_timeout"))
     build, files = _image(tmp_path, "no-login")
     rec = execute(_spec(tmp_path, build, files))
     assert rec.status == "broken"

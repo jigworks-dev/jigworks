@@ -1,11 +1,10 @@
 """The ``ptest`` runner: boot a Yocto image, run ``ptest-runner`` in it, and turn its output into
 cases (decision 0011, sections 5 and 6).
 
-The boot is verified in stages, each with its own timeout: the kernel (``Linux version``), then
-userspace (a login prompt), then a shell (``root`` logs in without a password, as images with
-``empty-root-password`` allow). A stage that doesn't arrive names itself (``kernel_timeout``,
-``login_timeout``, ``shell_timeout``): station-kind, so a boot failure is ``broken``, never
-``failed``.
+The boot is the Linux boot sequence (``station/linux.py``, decision 0012) without its bootloader
+stage: the kernel, a login prompt, then a root shell. A step that doesn't come names itself
+(``kernel_timeout``, ``kernel_panic``, ``login_timeout``, ``shell_timeout``): station-kind, so a
+boot failure is ``broken``, never ``failed``.
 
 ``ptest-runner`` runs on the console with the test's ``args`` and ``packages`` (none: every
 installed ptest). Per package it prints ``BEGIN:``, its cases as ``PASS:``/``FAIL:``/``SKIP:``,
@@ -18,7 +17,6 @@ import contextlib
 import re
 import shlex
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 from jigworks.plan.models import Test
@@ -33,63 +31,17 @@ from jigworks.runners.caseutil import rollup
 from jigworks.runners.spec import AttemptSpec, node_images
 from jigworks.station.drivers.base import DriverError, ExpectTimeout
 from jigworks.station.handle import StationHandle
+from jigworks.station.linux import BootFailed, BootSequence
 from jigworks.util.timefmt import iso
 
-
-@dataclass(frozen=True)
-class Stage:
-    name: str
-    pattern: str
-    timeout_s: float
-    code: str
-
-
-# TCG emulation of aarch64 on x86-64 reaches the login prompt in 15-20 s (decision 0011,
-# section 7); the limits leave room for a loaded machine
-BOOT_STAGES = (
-    Stage("kernel", r"Linux version \S+", 60, "kernel_timeout"),
-    Stage("login", r"login: ?", 300, "login_timeout"),
-)
-PROMPT = "JW-SHELL# "
-SHELL_TIMEOUT_S = 30
 RC_RX = r"JW-PTEST-RC=(\d+)"
 
 
-class BootFailed(Exception):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-
-
 def boot_to_shell(station: StationHandle, role: str = "dut") -> float:
-    """Power the node on and wait for each boot stage, then log in as root and set a known
-    prompt. Returns the seconds to the shell; raises ``BootFailed`` naming the stage."""
+    """Power the node on and boot it to a root shell (``station/linux.py``: QEMU has no
+    bootloader stage). Returns the seconds to the shell; raises ``BootFailed`` naming the step."""
     node = station.nodes[role]
-    console = node.console
-    t0 = time.monotonic()
-    node.power.on()
-    for stage in BOOT_STAGES:
-        try:
-            console.expect(stage.pattern, timeout=stage.timeout_s)
-        except ExpectTimeout as e:
-            raise BootFailed(
-                stage.code, f"no {stage.name} within {stage.timeout_s:.0f}s ({e})"
-            ) from e
-    try:
-        # a newline first: getty answers it with a fresh prompt, and whatever the console sent
-        # before (its primer, line noise) isn't taken for the user name
-        console.send("\n")
-        console.expect(r"login: ?", timeout=SHELL_TIMEOUT_S)
-        console.send("root\n")
-        console.expect(r"# ", timeout=SHELL_TIMEOUT_S)
-        # kernel messages stay off the console; a prompt nothing else prints
-        console.send(f"dmesg -n 1; PS1='{PROMPT}'\n")
-        console.expect(re.escape(PROMPT), timeout=SHELL_TIMEOUT_S)
-    except ExpectTimeout as e:
-        raise BootFailed(
-            "shell_timeout", f"no shell within {SHELL_TIMEOUT_S}s of the login prompt ({e})"
-        ) from e
-    return time.monotonic() - t0
+    return BootSequence(node.console, node.power, bootloader=False).to_shell().total_s
 
 
 _LINE_RX = re.compile(r"^(BEGIN|END|PASS|FAIL|SKIP|DURATION|TIMEOUT|ERROR): ?(.*)$")

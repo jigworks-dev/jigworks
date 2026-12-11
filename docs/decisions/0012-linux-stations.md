@@ -95,14 +95,14 @@ One state machine for Linux stations, recorded as phases (as `ptest`'s boot is):
 | State | Waits for | On timeout or error |
 | --- | --- | --- |
 | off → bootloader | U-Boot's banner, then `=> ` | `bootloader_timeout` |
-| bootloader → kernel | `Linux version` | `bootloader_timeout` |
+| bootloader → kernel | `Linux version` | `bootloader_timeout` (`kernel_timeout` without a bootloader stage: QEMU) |
 | kernel → login | `login:`; `Kernel panic` at any point | `login_timeout`, `kernel_panic` |
-| login → shell | a prompt after `root` | `login_timeout` |
+| login → shell | a prompt after `root` | `shell_timeout` (as `ptest` already named it) |
 | shell → network | SSH answering | `ssh_unreachable` |
 
 All are station kind: `broken`, never `failed` (criterion 6). The canary runs the sequence on a
 known-good image. `ptest`'s QEMU boot (0011) becomes this machine's first user, so both boot
-the same way.
+the same way. *Built in step 2 (`station/linux.py`), Dec 11 2026.*
 
 ### 5. The shell driver
 
@@ -146,15 +146,22 @@ counted in the record (criterion 7).
    USBC-HUB7BC: two VIA VL817 hubs, 5 V BC 1.2 ports), `1-1.3` port 4. P1 accepts 5 V/3 A, the
    board boots on it, and cycling that port with `uhubctl` reboots the board (U-Boot SPL on the
    console). So the station's power is `uhubctl`, as the DKs'; no PD switching needed.
-2. **Network for SSH.** The Beelink is on Wi-Fi, so its Ethernet port is free. Proposed: a
-   cable from the board's Ethernet to the Beelink's, link-local addresses, no route beyond
-   (a change to the Beelink's network config, with the maintainer's OK). The alternative, USB
-   Ethernet from the board on P2 after boot, avoids a cable but shares the port with fastboot.
+2. **Network for SSH.** *Changed (Dec 11 2026): no spare Ethernet cable on the bench.*
+   Proposed now: USB Ethernet from the board on P2 once Linux runs (a USB gadget; P2 carries
+   fastboot only in U-Boot, so they don't overlap), link-local addresses, no route beyond (a
+   change to the Beelink's network config, with the maintainer's OK). The Ethernet cable stays
+   the alternative.
 3. **Unattended recovery.** Does the i.MX93's boot ROM enter serial download when `boot0` has
    no valid image, with SW1 at eMMC boot? To confirm in the i.MX93 reference manual (chipdocs).
    If yes, the canary can repair a broken bootloader itself; if no, it's a manual step,
    diagnosed as `bootloader_timeout`.
-4. **`uuu` on the Beelink.** From Ubuntu's archive if its version knows the i.MX93, otherwise
+4. **The board's U-Boot can't use USB.** Found Dec 11 2026: the U-Boot the board came with (a
+   Yocto build of 2025.04, `bootflow scan`) fails `fastboot` and `ums` on either controller
+   (`Failed to initialize board for USB`, -19). NXP's U-Boot for the FRDM supports fastboot
+   on P2 (NXP's `uuu` flashes the board through it). Proposed: write NXP's boot image from the
+   example's build once, from the running Linux on the board (`/dev/mmcblk0boot0`), with the
+   maintainer's OK; a bad write would need SW1 set to serial download by hand.
+5. **`uuu` on the Beelink.** From Ubuntu's archive if its version knows the i.MX93, otherwise
    NXP's release from GitHub (a download, with the maintainer's OK).
 
 ## Amendments
