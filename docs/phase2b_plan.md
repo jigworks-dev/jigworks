@@ -329,6 +329,13 @@ Step 3 done (Dec 11 2026): the example's `oeqa` test (ping, ssh, scp, date, df) 
 homelab with `jigworks run --local -T oeqa` in 34 s: testimage in the build's work dir and kas
 image, no rebuild, five cases.
 
+Step 4 done (Dec 11 2026): homelab runs `jigworks agent --builds yocto` as a user service and
+the Lenovo coordinator polls the jigworks repo's `examples/yocto-qemu` plan, nightly only. The
+first nightly run, started by hand, passed with every job on homelab: the build in 2 min 52 s
+(a new work dir, from sstate), ptest (zlib 1, lzo 5, bzip2 402 cases) in 9 min, oeqa (5 cases)
+in 65 s. The six artifacts came back into the Lenovo's store. Left for the done-when: the same
+from the 03:00 schedule.
+
 ### M6 · Linux stations (3 weeks)
 
 - `storage` driver (SDWire) and `shell` driver (SSH: commands, file transfer); a boot
