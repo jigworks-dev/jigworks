@@ -2,9 +2,9 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased
+## 0.11.0 (Phase 2b, M5)
 
-### Yocto builds ([decision 0011](https://jigworks-dev.github.io/jigworks/decisions/0011-yocto/), M5 step 1)
+### Yocto: builds, QEMU, ptest, oeqa and build agents ([decision 0011](https://jigworks-dev.github.io/jigworks/decisions/0011-yocto/), M5)
 
 * `system: yocto` builds a kas file (`kas:`) for each machine (`machine:` or `targets:`) in the
   kas image, by digest, with a default timeout of `6h`. Each build keeps its work dir (layers
