@@ -21,7 +21,7 @@ be rewritten freely. What the bench shows of it (Dec 11 2026):
   UARTs, `…USB_Dual_Serial_5B6D004166-if00` (Cortex-A55, the Linux console) and `-if02`
   (Cortex-M33). Both were silent at 115200 when read, with a carriage return sent.
 * Its power comes only through P1, a USB-C PD input (5 to 20 V; the board's user manual).
-  Switching the hub port powers the CH342, not the board (open question 1).
+  Switching the debug port's hub port powers the CH342, not the board (open question 1).
 * Its USB-C OTG port (P2) wasn't seen; it enumerates only in serial download or fastboot.
 * SW1 is set to eMMC boot. The maintainer agreed it stays there.
 
@@ -142,10 +142,10 @@ counted in the record (criterion 7).
 
 ## Open questions
 
-1. **Power.** P1 needs a USB-C PD supply, and the hub's ports don't provide one, so `uhubctl`
-   can't switch the board. Options: a USB-C PD supply on a switchable smart plug or relay (a
-   `power` driver for it), or a PD-capable switchable hub. Proposed: whatever the maintainer
-   has; until then step 3 can use a manual power step and the drills wait.
+1. **Power.** *Answered (Dec 11 2026):* P1 is cabled to the Beelink's hub (a Plugable
+   USBC-HUB7BC: two VIA VL817 hubs, 5 V BC 1.2 ports), `1-1.3` port 4. P1 accepts 5 V/3 A, the
+   board boots on it, and cycling that port with `uhubctl` reboots the board (U-Boot SPL on the
+   console). So the station's power is `uhubctl`, as the DKs'; no PD switching needed.
 2. **Network for SSH.** The Beelink is on Wi-Fi, so its Ethernet port is free. Proposed: a
    cable from the board's Ethernet to the Beelink's, link-local addresses, no route beyond
    (a change to the Beelink's network config, with the maintainer's OK). The alternative, USB
