@@ -1,8 +1,8 @@
 """The ``ptest`` runner: boot a Yocto image, run ``ptest-runner`` in it, and turn its output into
 cases (decision 0011, sections 5 and 6).
 
-The boot is the Linux boot sequence (``station/linux.py``, decision 0012) without its bootloader
-stage: the kernel, a login prompt, then a root shell. A step that doesn't come names itself
+The boot is the Linux boot sequence (``station/linux.py``, decision 0012): U-Boot on a board
+(a lab station), straight to the kernel in QEMU; then a login prompt and a root shell. A step that doesn't come names itself
 (``kernel_timeout``, ``kernel_panic``, ``login_timeout``, ``shell_timeout``): station-kind, so a
 boot failure is ``broken``, never ``failed``.
 
@@ -38,10 +38,12 @@ RC_RX = r"JW-PTEST-RC=(\d+)"
 
 
 def boot_to_shell(station: StationHandle, role: str = "dut") -> float:
-    """Power the node on and boot it to a root shell (``station/linux.py``: QEMU has no
-    bootloader stage). Returns the seconds to the shell; raises ``BootFailed`` naming the step."""
+    """Power the node on and boot it to a root shell (``station/linux.py``): through U-Boot on
+    a board, straight to the kernel in QEMU. Returns the seconds to the shell; raises
+    ``BootFailed`` naming the step."""
     node = station.nodes[role]
-    return BootSequence(node.console, node.power, bootloader=False).to_shell().total_s
+    bootloader = bool(getattr(node, "bootloader", False))
+    return BootSequence(node.console, node.power, bootloader=bootloader).to_shell().total_s
 
 
 _LINE_RX = re.compile(r"^(BEGIN|END|PASS|FAIL|SKIP|DURATION|TIMEOUT|ERROR): ?(.*)$")

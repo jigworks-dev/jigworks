@@ -228,3 +228,36 @@ def test_a_boot_that_stops_short_names_the_stage_and_is_broken(tmp_path, monkeyp
     assert rec.status == "broken"
     assert [d.code for d in rec.diagnoses] == ["login_timeout"]
     assert rec.diagnoses[0].kind == "station"
+
+
+BOARD_PLAN = """\
+schema_version: "1"
+name: yocto-board
+builds:
+  - id: frdm
+    system: yocto
+    kas: kas/frdm.yml
+    machine: imx93-11x11-lpddr4x-frdm
+tests:
+  - id: on-board
+    build: frdm
+    runner: {runner}
+    variants:
+      hw: {{ provider: lab }}
+events:
+  manual: {{}}
+"""
+
+
+@pytest.mark.parametrize(("runner", "codes"), [("ptest", []), ("oeqa", ["unsupported"])])
+def test_ptest_runs_on_a_lab_station_oeqa_not_yet(tmp_path, runner, codes):
+    from jigworks.plan.check import check_plan
+    from jigworks.plan.loader import load_plan
+
+    (tmp_path / "kas").mkdir()
+    (tmp_path / "kas" / "frdm.yml").write_text("header: {version: 14}\n")
+    (tmp_path / "jigworks.yaml").write_text(BOARD_PLAN.format(runner=runner))
+    lp = load_plan(tmp_path / "jigworks.yaml")
+    check_plan(lp)
+    errors = [d for d in lp.diagnostics if d.severity == "error"]
+    assert [d.code for d in errors] == codes, [d.message for d in errors]

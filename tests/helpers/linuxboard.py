@@ -42,6 +42,12 @@ class FakeBoard:
         recovery: str | None = "ready",
     ):
         self.fail_at = fail_at
+        # what ptest-runner prints on this board, and its exit code
+        self.ptest_output = (
+            "BEGIN: /usr/lib/zlib/ptest\nPASS: example\nDURATION: 1\nEND: /usr/lib/zlib/ptest\n"
+        )
+        self.ptest_rc = 0
+        self.ptest_cmds: list[str] = []
         # the recovery Linux at the end of the eMMC (decision 0012, amendment 1): "ready", "hang"
         # (starts, never says ready) or None (no FIT image there)
         self.recovery = recovery
@@ -153,6 +159,10 @@ class FakeBoard:
     def _run(self, text: str) -> str:
         m = re.match(r"^(?P<cmd>.*); echo (?P<marker>JW-RC-\d+)=\$\?$", text)
         prompt = "JW-SHELL# "
+        if text.startswith("ptest-runner") and text.endswith("; echo JW-PTEST-RC=$?"):
+            self.ptest_cmds.append(text)
+            out = self.ptest_output.replace("\n", "\r\n")
+            return out + f"JW-PTEST-RC={self.ptest_rc}\r\n" + prompt
         if text.startswith("dmesg -n 1; PS1="):
             return prompt
         if not m:

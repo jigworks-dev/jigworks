@@ -513,6 +513,9 @@ class RemoteNode:
         self.labels = labels
         self.actions = actions
         self.allow_protection_writes = device.allow_protection_writes
+        from jigworks.station.linux import BOOTLOADER_FLASH
+
+        self.bootloader = device.flash is not None and device.flash.driver in BOOTLOADER_FLASH
         driver = device.power.driver if device.power else "none"
         self.power: Any = _RemotePower(self, driver)
         self._console = (

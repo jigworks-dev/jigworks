@@ -125,6 +125,10 @@ class Node:
         has_power = power is not None and getattr(power, "name", "none") != "none"
         self.power: Any = _ConsoleAwarePower(power, self) if has_power else power
         self._flash = flash_driver
+        from jigworks.station.linux import BOOTLOADER_FLASH
+
+        # a Linux board whose boot starts in U-Boot (station/linux.py); QEMU's doesn't
+        self.bootloader = getattr(flash_driver, "name", None) in BOOTLOADER_FLASH
         if hasattr(flash_driver, "bind"):
             flash_driver.bind(self)  # drivers that reach the bootloader through the console
         self._console = console

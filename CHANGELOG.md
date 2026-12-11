@@ -39,6 +39,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   back and checked; it waits for the bench host's own link-local address on that interface
   before connecting. `recovery_timeout` (no recovery Linux, or no link) and
   `image_write_failed`; an image that would reach the recovery blocks is refused.
+* `ptest` runs on lab stations too (M6 step 4): a Linux board is written by its flash driver,
+  booted through U-Boot (stations whose flash driver is `recovery` or `fastboot`) and runs
+  `ptest-runner` on its console. Such jobs run on the coordinator with the station leased,
+  not on the build agent as QEMU's do. The example's `ptest-frdm` test runs on the FRDM-IMX93.
 * The Linux boot sequence power-cycles a board with a bootloader stage (a board already running
   never shows U-Boot's banner after a plain power-on).
 * kas builds stop git at the plan's directory (`GIT_CEILING_DIRECTORIES`), so a kas file's own

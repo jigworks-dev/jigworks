@@ -77,6 +77,10 @@ class BootResult:
         return max(self.reached.values(), default=0.0)
 
 
+# flash drivers that write a board through its bootloader: its boot shows U-Boot first
+BOOTLOADER_FLASH = frozenset({"fastboot", "recovery"})
+
+
 class BootSequence:
     """Boot one Linux target over its console: ``to_bootloader()`` (stop in U-Boot, to write
     an image), ``to_shell()`` (all the way to a root shell), or both in turn.

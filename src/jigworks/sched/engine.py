@@ -78,7 +78,8 @@ HANG_CODES = {"console_went_silent"}
 CONFIRM_CODES = BOOT_FAILURE_CODES | HANG_CODES
 
 
-# tests that run where their build did, when it ran on a build agent (they use its work dir)
+# tests that run where their build did, when it ran on a build agent (they use its work dir);
+# in QEMU only: on a lab station they run here, as any test on a board does
 REMOTE_RUNNERS = ("ptest", "oeqa")
 
 
@@ -1247,7 +1248,7 @@ class Engine:
     def _run_test(self, p: PreparedRun, js: JobState) -> None:
         n = len(js.attempts) + 1
         test = p.plan.test_by_id(js.job.test_id or "")
-        if test is not None and test.runner in REMOTE_RUNNERS:
+        if test is not None and test.runner in REMOTE_RUNNERS and js.job.provider != "lab":
             on = next(
                 (
                     p.jobs[k].agent

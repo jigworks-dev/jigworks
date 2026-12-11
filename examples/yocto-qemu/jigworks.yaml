@@ -13,7 +13,7 @@ builds:
 
   # The same image for NXP's FRDM-IMX93 (decision 0012), from NXP's BSP: its own kas file, so
   # NXP's layers don't touch the QEMU build. Needs NXP's EULA accepted by the build machine's
-  # owner (config.yaml builds: {accept_licenses: [fsl-eula]}). Its tests come in M6.
+  # owner (config.yaml builds: {accept_licenses: [fsl-eula]}).
   - id: frdm
     system: yocto
     kas: kas/frdm-imx93.yml
@@ -27,6 +27,17 @@ tests:
     timeout: 30m # about 8 min under emulation, most of it bzip2's large samples
     variants:
       qemu: { provider: qemu }
+
+  # The same ptests on the board: a lab station whose target is the FRDM's machine (one with a
+  # Linux flash driver, e.g. recovery: decision 0012) is written with the image, booted through
+  # U-Boot, and runs ptest-runner on its console.
+  - id: ptest-frdm
+    build: frdm
+    runner: ptest
+    packages: [zlib, lzo, bzip2]
+    timeout: 30m
+    variants:
+      hw: { provider: lab }
 
   - id: oeqa # Yocto's own runtime tests (testimage), booting the image in QEMU itself
     build: image

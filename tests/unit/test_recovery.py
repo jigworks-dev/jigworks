@@ -226,3 +226,81 @@ def test_the_driver_comes_from_inventory():
     )
     flash = make_flash(dev.flash, dev, ActionLog())
     assert isinstance(flash, RecoveryFlash) and flash.recovery_block == 0x39BE000
+
+
+def _ptest_spec(tmp_path: Path, files: dict[str, Path]):
+    from jigworks.runners.spec import AttemptSpec, NodeImage
+
+    return AttemptSpec(
+        run_id="r",
+        job_id="j",
+        job_key="k",
+        attempt=1,
+        attempt_dir=str(tmp_path / "attempt"),
+        results_root=str(tmp_path / "results"),
+        plan_root=str(tmp_path),
+        plan_name="yocto-qemu",
+        test={
+            "id": "ptest-frdm",
+            "runner": "ptest",
+            "build": "frdm",
+            "packages": ["zlib"],
+            "variants": {"hw": {"provider": "lab"}},
+        },
+        variant="hw",
+        provider="lab",
+        target="imx93-11x11-lpddr4x-frdm",
+        nodes={
+            "dut": NodeImage(
+                build="frdm", artifact="sha256:a", files={k: str(v) for k, v in files.items()}
+            )
+        },
+        timeout_s=60,
+        work_dir=str(tmp_path / "work"),
+    )
+
+
+def _record():
+    from jigworks.records.models import TestRecord
+
+    return TestRecord(
+        test_id="yocto-qemu/ptest-frdm", job_id="j", run_id="r", status="passed", started_at="t"
+    )
+
+
+def test_ptest_on_a_board_writes_it_then_boots_through_uboot(tmp_path):
+    from jigworks.runners import ptest
+    from jigworks.station.handle import StationHandle
+
+    board = FakeBoard()
+    node = node_with(board, FakeSsh(board))
+    assert node.bootloader  # a recovery-flashed board boots through U-Boot
+    img = image(tmp_path, WIC, BMAP, "imx-boot")
+    (tmp_path / "attempt" / "attachments").mkdir(parents=True)  # as the attempt makes it
+    rec = ptest.run(
+        _ptest_spec(tmp_path, dict(img.files)),
+        StationHandle("my-bench/frdm-imx93-a", {"dut": node}, ActionLog()),
+        _record(),
+    )
+    assert rec.status == "passed", (rec.message, rec.diagnoses)
+    assert board.ptest_cmds == ["ptest-runner zlib; echo JW-PTEST-RC=$?"]
+    assert [c.name for c in rec.cases] == ["ptest:zlib"]
+    # flashed through the recovery Linux, then power-cycled into U-Boot and the image
+    out = board.console.output
+    assert out.index("JW-RECOVERY-READY") < out.rindex("U-Boot") < out.rindex("Linux version")
+
+
+def test_ptest_on_a_board_whose_write_fails_is_broken(tmp_path):
+    from jigworks.runners import ptest
+    from jigworks.station.handle import StationHandle
+
+    board = FakeBoard(recovery=None)
+    node = node_with(board, FakeSsh(board))
+    img = image(tmp_path, WIC, BMAP)
+    rec = ptest.run(
+        _ptest_spec(tmp_path, dict(img.files)),
+        StationHandle("s", {"dut": node}, ActionLog()),
+        _record(),
+    )
+    assert rec.status == "broken"
+    assert [(d.code, d.kind) for d in rec.diagnoses] == [("recovery_timeout", "station")]
