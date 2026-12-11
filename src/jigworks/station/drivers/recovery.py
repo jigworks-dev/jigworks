@@ -107,7 +107,7 @@ class RecoveryFlash(ToolFlash):
         host = self._link()
         self._write(host, disk, decompress)
         if ranges:
-            self._verify(host, ranges, block)
+            self._verify(host, ranges, block, size)
 
     def _to_recovery(self) -> None:
         from jigworks.station.linux import BootFailed, BootSequence
@@ -176,10 +176,12 @@ class RecoveryFlash(ToolFlash):
         ssh = shlex.join([*self._ssh(host), remote])
         self.run("write", ["sh", "-c", f"{ssh} < {shlex.quote(str(disk))}"], "image_write_failed")
 
-    def _verify(self, host: str, ranges: list[tuple[int, int, str]], block: int) -> None:
-        """Hash each mapped range of the eMMC on the board; compare with the ``.bmap``'s."""
+    def _verify(self, host: str, ranges: list[tuple[int, int, str]], block: int, size: int) -> None:
+        """Hash each mapped range of the eMMC on the board; compare with the ``.bmap``'s. A
+        range's checksum covers the image's bytes only: the last one may end mid-block."""
         script = "\n".join(
             f"dd if={self.device} bs={block} skip={first} count={last - first + 1} 2>/dev/null"
+            f" | head -c {min((last + 1) * block, size) - first * block}"
             " | sha256sum | cut -d' ' -f1"
             for first, last, _ in ranges
         )

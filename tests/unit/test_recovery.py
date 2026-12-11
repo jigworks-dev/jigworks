@@ -90,7 +90,8 @@ def test_writes_the_image_from_the_recovery_linux_and_checks_it(tmp_path):
     assert "root@fe80::4a:57ff:fe00:2%enp0s21f0u1u2i1" in cmd
     assert "zstd -dc | dd of=/dev/mmcblk0 bs=4M conv=fsync" in cmd
     assert cmd.endswith(f"< {tmp_path / WIC}")
-    assert "skip=0 count=5" in verify[-1] and "skip=8 count=549" in verify[-1]
+    assert "skip=0 count=5 2>/dev/null | head -c 20480 |" in verify[-1]
+    assert "skip=8 count=549 2>/dev/null | head -c 2248704 |" in verify[-1]
 
 
 def test_a_differing_range_is_image_write_failed(tmp_path):
@@ -162,6 +163,15 @@ def test_a_board_left_running_is_power_cycled_into_uboot(tmp_path):
     assert board.state == "recovery"
     node.flash(image(tmp_path, WIC, BMAP))  # again, from the running recovery Linux
     assert board.state == "recovery"
+
+
+def test_the_last_range_is_hashed_only_as_far_as_the_image_goes(tmp_path):
+    board = FakeBoard()
+    ssh = FakeSsh(board)
+    # the FRDM image: 1033847808 bytes, its last 4096-byte block only a quarter used
+    short = BMAP_XML.replace("1031881728", str(556 * 4096 + 1024))
+    node_with(board, ssh).flash(image(tmp_path, WIC, BMAP, bmap=short))
+    assert "skip=8 count=549 2>/dev/null | head -c 2245632 |" in ssh.calls[-1][-1]
 
 
 def test_read_bmap(tmp_path):

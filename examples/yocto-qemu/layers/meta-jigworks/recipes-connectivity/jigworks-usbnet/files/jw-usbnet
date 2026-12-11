@@ -22,8 +22,15 @@ start() {
     [ -d /sys/kernel/config/usb_gadget ] || mount -t configfs none /sys/kernel/config
     u=$(udc)
     [ -n "$u" ] || { echo "jw-usbnet: no USB device controller" >&2; exit 1; }
+    # through "none": on the FRDM (6.18.54) writing "device" alone left the port unseen by the
+    # host; the transition is what starts the device controller
     role=/sys/class/usb_role/$u-role-switch/role
-    [ -w "$role" ] && echo device > "$role"
+    if [ -w "$role" ]; then
+        echo none > "$role"
+        sleep 0.5
+        echo device > "$role"
+        sleep 0.5
+    fi
     [ -d "$G" ] && stop
     mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/ncm.usb0"
     echo 0x1d6b > "$G/idVendor"   # Linux Foundation
