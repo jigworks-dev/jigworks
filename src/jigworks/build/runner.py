@@ -51,6 +51,7 @@ class BuildContext:
     home_root: Path | None = None  # Yocto's caches live under it (default: work's parent)
     cpus: float | None = None  # this machine's share for a build (config.yaml builds:)
     memory: str | None = None
+    source: str | None = None  # the plan's name when its path isn't one (yocto.work_dir)
 
 
 def build_command(
@@ -128,7 +129,7 @@ def run_build(ctx: BuildContext, build: Build, target: str) -> TestRecord:
     if build.system == "yocto" and build.command is None:
         from jigworks.build import yocto
 
-        d = yocto.work_dir(ctx.work, ctx.plan_root, build.id, target)
+        d = yocto.work_dir(ctx.work, ctx.plan_root, build.id, target, ctx.source)
         with yocto.locked(d):
             return _run_yocto(ctx, build, target, d, started, t0, log_path)
     with _build_dir(ctx, build, target, source) as tmp_dir:

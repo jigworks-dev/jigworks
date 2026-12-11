@@ -44,6 +44,14 @@ def agent(
     name: Annotated[
         str | None, typer.Option("--name", help="Agent name (default: the host name).")
     ] = None,
+    builds: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--builds",
+            help="Offer builds of this system to the coordinator (repeatable; e.g. yocto). "
+            "They run in this home with its config.yaml's build limits.",
+        ),
+    ] = None,
     home: HomeOpt = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
@@ -63,14 +71,35 @@ def agent(
     )
     h = Home.resolve(home).ensure()
     inv = resolve_inventory(inventory, h, Path.cwd(), with_agents=False)
-    if inv is None or not inv.stations:
-        typer.echo("no inventory: pass --inventory (or set `inventory:` in config.yaml)", err=True)
+    offers = sorted(set(builds or []))
+    if (inv is None or not inv.stations) and not offers:
+        typer.echo(
+            "no inventory: pass --inventory (or set `inventory:` in config.yaml), "
+            "or offer builds (--builds yocto)",
+            err=True,
+        )
+        raise typer.Exit(2)
+    if inv is None:
+        from jigworks.station.inventory import Inventory
+
+        inv = Inventory()
+    unknown = [s for s in offers if s != "yocto"]
+    if unknown:
+        typer.echo(f"can't offer builds of {', '.join(unknown)}: only yocto, for now", err=True)
         raise typer.Exit(2)
     host, _, port_s = listen.rpartition(":")
     port = int(port_s)
     agent_name = name or socket.gethostname().split(".")[0]
     url = advertise or f"http://{socket.gethostname()}:{port}"
-    a = Agent(inv, h.root / "agent", h.locks, name=agent_name, key=_key(h))
+    jobs = None
+    if offers:
+        from jigworks.remote.jobs import AgentJobs
+
+        limits = h.config().builds
+        jobs = AgentJobs(
+            h, offers, lambda d: a.artifact_path(d), cpus=limits.cpus, memory=limits.memory
+        )
+    a = Agent(inv, h.root / "agent", h.locks, name=agent_name, key=_key(h), jobs=jobs)
     a.start_expiry()
     token = os.environ.get("JIGWORKS_AGENT_TOKEN")
     if coordinator:
@@ -90,7 +119,9 @@ def agent(
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
     typer.echo(
-        f"jigworks agent {agent_name}: {len(inv.stations)} stations, serving on {listen} as {url}"
+        f"jigworks agent {agent_name}: {len(inv.stations)} stations"
+        + (f", builds of {', '.join(offers)}" if offers else "")
+        + f", serving on {listen} as {url}"
         + (f", registering with {coordinator}" if coordinator else "")
     )
     try:

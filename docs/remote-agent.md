@@ -57,6 +57,32 @@ without registering: write such a file yourself with `key: env:NAME`.
 Run the agent with the same `--home` as anything else on that host, so they share its station
 locks (see [Sharing a bench host](#sharing-a-bench-host)).
 
+## Build agents (decision 0011)
+
+An agent can also run whole build jobs, for builds too heavy for the coordinator (Yocto). Start
+it with the systems it builds; it needs no inventory then:
+
+```sh
+jigworks agent --builds yocto --home ~/jw --coordinator http://ci-host:8780 --advertise http://homelab:8790
+```
+
+* The coordinator sends every build of an offered system to a connected agent that offers it,
+  preferring one that already holds that build's work dir (a Yocto rebuild there takes minutes,
+  not hours), and builds locally when none is connected.
+* It sends the plan's directory as a tarball (its git-tracked and untracked-but-not-ignored
+  files; once per content, by hash). The agent unpacks it, builds in its own home (store, work
+  dirs, Yocto caches) with its own `config.yaml` limits (`builds: {cpus, memory}`), and keeps
+  the record, attachments and artifacts until the coordinator fetches them. A build's work dir
+  is keyed by the plan's repo (or the coordinator's host and path), not where the source
+  unpacked, so each commit reuses it.
+* `ptest` and `oeqa` tests of an image built on an agent run on that agent, where the build's
+  work dir is. Their records say `environment.agent`.
+* Artifacts come back into the coordinator's store, verified by hash, so other tests, reports
+  and `repro` use them as a local build's.
+* Builds run one at a time on an agent; tests as they come. A job keeps running when the
+  coordinator goes away, and the coordinator gives up on an agent that doesn't answer for 10
+  minutes (`agent_error`, `broken`).
+
 ## Timing across the network (decision D20)
 
 Test code runs on the coordinator, so a test that times two console lines with `t.clock()` would

@@ -25,3 +25,8 @@ tests:
     args: [ping, ssh, scp, date, df] # TEST_SUITES
     variants:
       qemu: { provider: qemu }
+
+# Nightly only (no push event): a coordinator that polls this repo runs it at 03:00, on a build
+# agent that offers yocto if one is connected (decision 0011).
+events:
+  nightly: { cron: "0 3 * * *" }

@@ -25,8 +25,16 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   QEMU headless on user-mode networking and the test's `args` as `TEST_SUITES`, and records
   `testresults.json` as cases `oeqa:<module>`. The image in the deploy dir must still be the
   test's (`image_changed` otherwise); QEMU that doesn't start is `boot_failed`.
+* Build agents (M5 step 4): `jigworks agent --builds yocto` runs whole build jobs. The
+  coordinator sends every build of an offered system to such an agent (preferring one that
+  holds the build's work dir), with the plan's directory as a tarball; the record, attachments
+  and artifacts come back, and the image's `ptest`/`oeqa` tests run on the same agent. An agent
+  can offer builds without stations. A Yocto work dir on an agent is keyed by the plan's repo,
+  not its unpacked path.
+* A daemon run of a repo loads the plan from the repo entry's `plan:` path (it loaded the
+  checkout's root `jigworks.yaml`), so a plan can live in a subdirectory.
 * Example: `examples/yocto-qemu` (core-image-minimal with ptests, `qemuarm64`, Yocto 6.0), with
-  a ptest test of zlib, lzo and bzip2 and an oeqa test (ping, ssh, scp, date, df).
+  a ptest test of zlib, lzo and bzip2 and an oeqa test (ping, ssh, scp, date, df), run nightly.
 
 ## 0.10.0 (Phase 2b, M4c)
 

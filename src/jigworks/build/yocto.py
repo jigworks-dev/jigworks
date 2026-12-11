@@ -41,8 +41,14 @@ LAST_LOG = "last-build.log"  # a copy of the last build's log, for the next run 
 INTERRUPTED = (130, 137, 143)
 
 
-def work_dir(work: Path, plan_root: Path, build_id: str, target: str) -> Path:
-    key = hashlib.sha256(f"{plan_root.resolve()}\0{build_id}\0{target}".encode()).hexdigest()
+def work_dir(
+    work: Path, plan_root: Path, build_id: str, target: str, source: str | None = None
+) -> Path:
+    """A build's work dir: one per plan, build and machine. ``source`` names the plan when
+    its path doesn't (a build agent unpacks each commit's source somewhere new, so the
+    coordinator names it: the repo, or its own host and path)."""
+    where = source if source is not None else str(plan_root.resolve())
+    key = hashlib.sha256(f"{where}\0{build_id}\0{target}".encode()).hexdigest()
     return work / "yocto" / key[:16]
 
 

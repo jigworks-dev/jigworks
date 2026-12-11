@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from jigworks.remote.protocol import HEARTBEAT_S, LOST_S, PROTOCOL_VERSION, error_json
 from jigworks.station.drivers.base import ActionLog, DriverError, FlashImage
@@ -93,6 +93,7 @@ class Agent:
         name: str,
         key: str | None = None,
         lost_s: float = LOST_S,
+        jobs: Any = None,  # AgentJobs: whole jobs, for an agent that offers builds
     ):
         self.inventory = inventory
         self.home = home
@@ -109,6 +110,7 @@ class Agent:
         self.started_at = time.time()
         self._profile: dict[str, Any] | None = None
         self._profiled_at = 0.0
+        self.jobs = jobs
 
     # ------------------------------------------------------------------ auth
     def check_key(self, presented: str | None) -> None:
@@ -139,6 +141,12 @@ class Agent:
             "leases": {lid: lz.station.qualified_id for lid, lz in self.leases.items()},
             "busy": self.busy(),
             "profile": self.profile(),
+            # a build agent (decision 0011): the systems it builds, the work dirs it holds
+            **(
+                {"builds": self.jobs.offers, "holds": self.jobs.holds()}
+                if self.jobs is not None
+                else {}
+            ),
         }
 
     def profile(self) -> dict[str, Any]:
@@ -515,6 +523,50 @@ def create_agent_app(agent: Agent) -> Any:
             agent.check_key(bearer(request))
         agent.put_artifact(digest, await request.body())
         return {"ok": True}
+
+    @app.get("/artifacts/{digest}")
+    def get_artifact(digest: str, request: Request) -> Response:
+        """A file of a build this agent ran, for the coordinator's store."""
+        agent.check_key(bearer(request))
+        agent.artifact_path(digest)  # checks the name
+        path = agent.jobs.artifact(digest) if agent.jobs is not None else None
+        if path is None:
+            raise AgentError(404, f"no artifact {digest[:12]} here")
+        return FileResponse(path, media_type="application/octet-stream")
+
+    def _jobs() -> Any:
+        if agent.jobs is None:
+            raise AgentError(404, "this agent runs no jobs (start it with --builds)")
+        return agent.jobs
+
+    def _job_call(fn: Any, *args: Any) -> Any:
+        from jigworks.remote.jobs import JobError
+
+        try:
+            return fn(*args)
+        except JobError as e:
+            raise AgentError(e.status, str(e)) from None
+
+    @app.post("/jobs", status_code=201)
+    async def start_job(request: Request) -> dict[str, Any]:
+        agent.check_key(bearer(request))
+        return _job_call(_jobs().start, await request.json())
+
+    @app.get("/jobs/{job_id}")
+    def get_job(job_id: str, request: Request) -> dict[str, Any]:
+        agent.check_key(bearer(request))
+        return _job_call(lambda: _jobs().get(job_id).to_json())
+
+    @app.post("/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str, request: Request) -> dict[str, Any]:
+        agent.check_key(bearer(request))
+        return _job_call(_jobs().cancel, job_id)
+
+    @app.get("/jobs/{job_id}/attachments")
+    async def job_attachments(job_id: str, request: Request) -> Response:
+        agent.check_key(bearer(request))
+        data = await asyncio.to_thread(_job_call, _jobs().attachments, job_id)
+        return Response(data, media_type="application/gzip")
 
     @app.post("/stations/{station_id}/canary")
     async def canary(station_id: str, request: Request) -> dict[str, Any]:

@@ -78,6 +78,10 @@ HANG_CODES = {"console_went_silent"}
 CONFIRM_CODES = BOOT_FAILURE_CODES | HANG_CODES
 
 
+# tests that run where their build did, when it ran on a build agent (they use its work dir)
+REMOTE_RUNNERS = ("ptest", "oeqa")
+
+
 class RunError(Exception):
     pass
 
@@ -119,6 +123,7 @@ class JobState:
     station_id: str | None = None
     artifact: str | None = None
     build_dir: str | None = None
+    agent: str | None = None  # the build agent it ran on (its build_dir is there)
     first_seen_fail: bool = False
     queued_at: float = field(default_factory=time.time)
     waiting_since: float | None = None
@@ -160,7 +165,11 @@ class Engine:
         listener: Listener | None = None,
         stations: StationBook | None = None,
         health: HealthKeeper | None = None,
+        build_agents: Callable[[], list[Any]] | None = None,
     ):
+        # the build agents connected now (remote/buildclient.BuildAgent; the daemon's)
+        self.build_agents = build_agents or (lambda: [])
+        self._sources: dict[str, tuple[bytes, str]] = {}  # run id -> its packed plan dir
         self.home = home.ensure()
         self.config = config or Config()
         self.inventory = inventory
@@ -957,6 +966,10 @@ class Engine:
         build = p.plan.build_by_id(js.job.build_id or "")
         assert build is not None and js.job.target is not None
         n = len(js.attempts) + 1
+        agent = self._build_agent_for(p, build, js.job.target)
+        if agent is not None:
+            self._run_build_remote(p, js, build, agent, n)
+            return
         self.listener("job_started", {"job": js.job.key, "attempt": n})
         ctx = BuildContext(
             plan=p.plan,
@@ -992,6 +1005,148 @@ class Engine:
             js.summary.artifact = record.artifact
             self._finish(p, js, record.status, record=record)
         prune_build_dirs(self.home.work, self.config.build_cache_size)
+
+    # build agents (decision 0011, section 4) ---------------------------------------------------
+    def _source_name(self, p: PreparedRun) -> str:
+        """What names this plan to an agent's work dirs: its repo, or this host and path."""
+        import socket
+
+        return p.request.repo or f"{socket.gethostname()}:{p.loaded.root.resolve()}"
+
+    def _build_agent_for(self, p: PreparedRun, build: Build, target: str) -> Any:
+        """A connected agent that builds this build's system, preferring one that holds its
+        work dir; None to build here."""
+        if build.command is not None:
+            return None
+        offering = [a for a in self.build_agents() if build.system in a.builds]
+        if not offering:
+            return None
+        from jigworks.build import yocto
+
+        wd = yocto.work_dir(Path("/"), p.loaded.root, build.id, target, self._source_name(p))
+        return sorted(offering, key=lambda a: (wd.name not in a.holds, a.name))[0]
+
+    def _packed_source(self, p: PreparedRun) -> tuple[bytes, str]:
+        with self._cv:
+            if p.run.run_id not in self._sources:
+                from jigworks.remote.sources import pack
+
+                self._sources[p.run.run_id] = pack(p.loaded.root)
+            return self._sources[p.run.run_id]
+
+    def _remote(
+        self, p: PreparedRun, js: JobState, agent: Any, body: dict[str, Any], n: int
+    ) -> TestRecord | str:
+        """Run a job on ``agent``: its record (with attachments and artifacts fetched), or why
+        it couldn't."""
+        from jigworks.remote.buildclient import (
+            RemoteJobFailed,
+            fetch_artifact,
+            fetch_attachments,
+            run_job,
+            send_source,
+        )
+        from jigworks.remote.protocol import AgentUnreachable
+        from jigworks.remote.sources import SourceTooLarge
+        from jigworks.station.drivers.base import DriverError
+
+        try:
+            blob, digest = self._packed_source(p)
+            send_source(agent, blob, digest)
+            body = {
+                **body,
+                "run_id": p.run.run_id,
+                "job_id": js.job_id,
+                "attempt": n,
+                "source": digest,
+                "plan": p.loaded.path.name,
+            }
+            raw = run_job(
+                agent, body, time.monotonic() + js.job.timeout_s + 900, cancelled=self._cancel
+            )
+            record = TestRecord.model_validate(raw)
+            got = fetch_attachments(
+                agent,
+                f"{js.job_id}-{n}",
+                self.results.attempt_dir(p.run.run_id, js.job_id, n) / "attachments",
+            )
+            record.attachments = sorted(set(record.attachments) | {f"attachments/{g}" for g in got})
+            if record.artifact:
+                fetch_artifact(agent, record.artifact, self.store)
+        except (RemoteJobFailed, AgentUnreachable, DriverError, SourceTooLarge, OSError) as e:
+            return f"agent {agent.name}: {e}"
+        record.environment["agent"] = agent.name
+        return record
+
+    def _agent_broken(
+        self, p: PreparedRun, js: JobState, kind: str, test_id: str, n: int, why: str
+    ) -> TestRecord:
+        return TestRecord(
+            kind=kind,  # type: ignore[arg-type]
+            test_id=test_id,
+            job_id=js.job_id,
+            attempt=n,
+            run_id=p.run.run_id,
+            target=js.job.target,
+            status="broken",
+            started_at=iso(),
+            message=why,
+            diagnoses=[DiagnosisRecord(code="agent_error", kind="station", message=why)],
+        )
+
+    def _run_build_remote(
+        self, p: PreparedRun, js: JobState, build: Build, agent: Any, n: int
+    ) -> None:
+        self.listener("job_started", {"job": js.job.key, "attempt": n, "agent": agent.name})
+        body = {
+            "kind": "build",
+            "system": build.system,
+            "source_name": self._source_name(p),
+            "build_id": build.id,
+            "target": js.job.target,
+            "timeout_s": js.job.timeout_s,
+            "environment": {
+                "toolchain": p.plan.defaults.toolchain or "",
+                **{f"tool.{k}": v for k, v in p.provenance.tools.items()},
+            },
+        }
+        got = self._remote(p, js, agent, body, n)
+        record = (
+            got
+            if isinstance(got, TestRecord)
+            else self._agent_broken(p, js, "build", f"{p.plan.name}/build:{build.id}", n, got)
+        )
+        self.results.write_record(record)
+        with self._cv:
+            js.attempts.append(record)
+            js.artifact = record.artifact
+            js.build_dir = record.environment.get("build_dir")
+            js.agent = agent.name
+            js.summary.artifact = record.artifact
+            self._finish(p, js, record.status, record=record)
+
+    def _run_test_remote(self, p: PreparedRun, js: JobState, agent_name: str, n: int) -> None:
+        """A test that runs where its build did (ptest, oeqa: the build's work dir is there)."""
+        agent = next((a for a in self.build_agents() if a.name == agent_name), None)
+        spec = self._spec(p, js, n)
+        self.listener("job_started", {"job": js.job.key, "attempt": n, "agent": agent_name})
+        if agent is None:
+            got: TestRecord | str = f"agent {agent_name}, which built the image, isn't connected"
+        else:
+            got = self._remote(
+                p, js, agent, {"kind": "test", "spec": spec.model_dump(mode="json")}, n
+            )
+        record = (
+            got
+            if isinstance(got, TestRecord)
+            else self._agent_broken(p, js, "test", f"{p.plan.name}/{js.job.test_id}", n, got)
+        )
+        if isinstance(got, TestRecord):
+            record.variant, record.provider = spec.variant, spec.provider
+        self.results.write_record(record)
+        with self._cv:
+            js.attempts.append(record)
+            self._after_attempt(p, js, record)
 
     # tests -------------------------------------------------------------------------------------
     def _spec(self, p: PreparedRun, js: JobState, n: int) -> AttemptSpec:
@@ -1090,6 +1245,19 @@ class Engine:
 
     def _run_test(self, p: PreparedRun, js: JobState) -> None:
         n = len(js.attempts) + 1
+        test = p.plan.test_by_id(js.job.test_id or "")
+        if test is not None and test.runner in REMOTE_RUNNERS:
+            on = next(
+                (
+                    p.jobs[k].agent
+                    for k in js.job.depends_on
+                    if p.jobs[k].job.kind == "build" and p.jobs[k].agent
+                ),
+                None,
+            )
+            if on is not None:
+                self._run_test_remote(p, js, on, n)
+                return
         spec = self._spec(p, js, n)
         if js.station_id and not js.job.target:
             js.summary.target = spec.target

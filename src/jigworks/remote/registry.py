@@ -35,6 +35,8 @@ class AgentState:
     last_seen: float = field(default_factory=time.monotonic)
     lost: bool = False
     profile: dict[str, Any] = field(default_factory=dict)  # its host (decision 0009)
+    builds: list[str] = field(default_factory=list)  # the systems it builds (decision 0011)
+    holds: list[str] = field(default_factory=list)  # its Yocto work dirs
 
     def link(self, now: float | None = None) -> str:
         age = (now or time.monotonic()) - self.last_seen
@@ -50,6 +52,7 @@ class AgentState:
             "link": self.link(),
             "last_seen_s": round(time.monotonic() - self.last_seen, 1),
             "profile": self.profile,
+            **({"builds": self.builds} if self.builds else {}),
         }
 
 

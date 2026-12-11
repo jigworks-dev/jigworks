@@ -38,8 +38,22 @@ def loopback_agent(
     name: str = "bench1",
     lost_s: float = 15.0,
     faults: bool = False,
+    builds: list[str] | None = None,
 ) -> Iterator[Loopback]:
-    agent = Agent(inventory, root / "agent-home", root / "agent-locks", name=name, lost_s=lost_s)
+    """``builds``: a build agent too, running jobs in the home ``root/agent-jigworks``."""
+    jobs = None
+    if builds:
+        from jigworks.home import Home
+        from jigworks.remote.jobs import AgentJobs
+
+        jobs = AgentJobs(
+            Home(root / "agent-jigworks").ensure(),
+            builds,
+            lambda d: agent.artifact_path(d),
+        )
+    agent = Agent(
+        inventory, root / "agent-home", root / "agent-locks", name=name, lost_s=lost_s, jobs=jobs
+    )
     app = create_agent_app(agent)
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", lifespan="off")

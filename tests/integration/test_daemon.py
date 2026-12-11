@@ -91,3 +91,31 @@ def test_poller_triggers_on_push(home, fake_lab, project, tmp_path):
         ]
     finally:
         d.stop()
+
+
+def test_a_repos_plan_runs_from_where_config_says_it_is(home, fake_lab, project, tmp_path):
+    """A plan in a subdirectory (examples/app/jigworks.yaml): the run loads that one, from
+    there (its builds' paths are relative to it)."""
+    import shutil
+
+    repo = tmp_path / "repo"
+    shutil.copytree(project, repo / "examples" / "app")
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "add", "-A")
+    git(repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "one")
+    cfg = Config(repos=[RepoConfig(url=str(repo), plan="examples/app/jigworks.yaml")])
+    d = Daemon(home, cfg, fake_lab, poll=False)
+    d.start()
+    try:
+        run_id = d.submit({"repo": str(repo), "ref": "main", "event": "manual", "tests": ["unit"]})
+        run = wait_for(
+            lambda: (
+                (r := ResultsTree(home.results).read_run(run_id)).outcome
+                in ("passed", "failed", "incomplete", "error")
+                and r
+            )
+        )
+        assert run.outcome == "passed", run.message
+        assert run.repo == str(repo) and run.commit
+    finally:
+        d.stop()

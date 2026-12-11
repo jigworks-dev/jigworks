@@ -367,7 +367,9 @@ Body: `AgentRegistration`
 
 | Field | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
+| `builds` | list of string |  | `[]` |  |
 | `busy` | list of string |  | `[]` |  |
+| `holds` | list of string |  | `[]` |  |
 | `key` | string | yes |  |  |
 | `leases` | object |  | `{}` |  |
 | `name` | string | yes |  |  |

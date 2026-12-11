@@ -53,6 +53,8 @@ class AgentRegistration(BaseModel):
     leases: dict[str, str] = {}
     busy: list[str] = []
     profile: dict[str, Any] = {}  # its host (decision 0009); older agents send none
+    builds: list[str] = []  # a build agent's systems (decision 0011)
+    holds: list[str] = []  # and the Yocto work dirs it has
 
 
 class SubmitRequest(BaseModel):

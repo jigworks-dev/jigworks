@@ -369,6 +369,10 @@ class Daemon:
                 a.profile = profile
             a.key = body["key"]
             a.version = body.get("version", "")
+            if list(body.get("builds") or []) != a.builds:
+                log.info("agent %s builds: %s", name, ", ".join(body.get("builds") or []) or "none")
+            a.builds = list(body.get("builds") or [])
+            a.holds = list(body.get("holds") or [])
             a.last_seen = now
             back = a.lost
             a.lost = False
@@ -379,6 +383,17 @@ class Daemon:
                     # suspect stations get a canary from the health loop now the agent answers
                     self.stations.record(sid, "agent_back", f"agent {name} reachable again")
         return {"ok": True, "stations": a.stations}
+
+    def build_agents(self) -> list[Any]:
+        """Connected agents that run builds, for the engine (decision 0011)."""
+        from jigworks.remote.buildclient import BuildAgent
+
+        with self._lock:
+            return [
+                BuildAgent(a.name, a.url, a.key, list(a.builds), list(a.holds))
+                for a in self.agents.values()
+                if a.builds and a.link() == "ok"
+            ]
 
     def agent_free(self, sid: str) -> bool:
         """False while something on the agent's own host holds the station's lock."""
@@ -576,7 +591,9 @@ class Daemon:
                     log.warning("run %s: %s is on no branch or tag: untrusted", run_id, sha[:10])
                     body["trust"] = "untrusted"
                 checkout = mirror.checkout(sha, self.home.work / "checkouts" / run_id)
-                plan_root = checkout
+                # the repo's plan where config.yaml says it is (examples/x/jigworks.yaml)
+                cfg = next((r for r in self.config.repos if r.url == body["repo"]), None)
+                plan_root = checkout / cfg.plan if cfg is not None else checkout
             else:
                 plan_root = Path(body["plan_root"])
             req = request_from_json(body, plan_root)
@@ -592,6 +609,7 @@ class Daemon:
                 listener=events.add,
                 stations=self.stations if inventory is self.inventory else None,
                 health=self.health if inventory is self.inventory else None,
+                build_agents=self.build_agents,
             )
             engine.publish_http = self.publish_http
             self.engines[run_id] = engine
