@@ -110,3 +110,139 @@ def test_power_wiring_check_catches_swapped_cables(tmp_path):
         Node("dut", None, {}, Switch(False), None, Console(), ActionLog()), timeout=0.5
     )
     assert bad is not None and not bad[0] and "cables swapped" in bad[1]
+
+
+IOREG = """+-o Root  <class IORegistryEntry, id 0x100000100, retain 17>
+    +-o USB2.0 Hub             @14130000  <class AppleUSBDevice, id 0x100000bbf, registered>
+        "USB Serial Number" = "hubserial"
+        +-o CP2102N USB to UART Bridge Controller@14133000  <class AppleUSBDevice, id {id}, registered>
+          {{
+            "kUSBSerialNumberString" = "08bd8600"
+            "USB Serial Number" = "08bd8600"
+          }}
+"""
+
+
+def _macos(monkeypatch, state: dict):
+    """macOS as seen on sharedmac (Dec 2026): a device stays listed, with the same IORegistry
+    id, while its hub port is off; a new id replaces it once power is back."""
+    import sys
+
+    from jigworks.station import ports
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(
+        ports,
+        "list_ports",
+        lambda: [ports.PortInfo("/dev/cu.usbserial-141330", "08bd8600")],
+    )
+    monkeypatch.setattr(ports, "ioreg_usb", lambda: IOREG.format(id=state["id"]))
+
+
+def test_usb_identity_is_the_ioregistry_id_on_macos(monkeypatch):
+    from jigworks.station import ports
+
+    _macos(monkeypatch, {"id": "0x100000cc8"})
+    assert ports.usb_identity("usb:08bd8600") == "0x100000cc8"
+    assert ports.usb_identity("/dev/cu.usbserial-141330") == "0x100000cc8"
+    assert ports.usb_identity("usb:someoneelse") is None
+
+
+def test_usb_identity_is_none_on_linux(monkeypatch):
+    import sys
+
+    from jigworks.station import ports
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert ports.usb_identity("usb:08bd8600") is None
+
+
+def test_power_wiring_on_macos_is_proved_by_a_new_device(monkeypatch):
+    """macOS keeps the port while it's off: the check can't wait for it to go, and passes when
+    the device is replaced; a switch that powers another board leaves the same device."""
+    from jigworks.station.drivers.base import ActionLog
+    from jigworks.station.handle import Node, check_power_wiring
+
+    state = {"id": "0x100000cc8"}
+    _macos(monkeypatch, state)
+
+    class Switch:
+        name = "uhubctl"
+        off_time = 0
+
+        def __init__(self, controls: bool):
+            self.controls = controls
+
+        def describe(self):
+            return "hub 20-1.3 port 3"
+
+        def off(self):
+            pass  # the device stays listed either way
+
+        def on(self):
+            if self.controls:
+                state["id"] = hex(int(state["id"], 16) + 0x26)
+
+    class Console:
+        is_open = False
+        port = "usb:08bd8600"
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    ok = check_power_wiring(Node("dut", None, {}, Switch(True), None, Console(), ActionLog()))
+    assert ok == (True, "hub 20-1.3 port 3 switches this board (its USB device was replaced)")
+    clock = iter(range(0, 1000, 5))
+    monkeypatch.setattr("time.monotonic", lambda: next(clock))
+    bad = check_power_wiring(Node("dut", None, {}, Switch(False), None, Console(), ActionLog()))
+    assert bad is not None and not bad[0] and "same USB device" in bad[1]
+
+
+def test_after_a_power_cycle_on_macos_the_console_waits_for_the_new_device(monkeypatch):
+    """Reattaching to the old device (still listed for a moment after power-on) would lose the
+    console as soon as macOS replaces it."""
+    from jigworks.station.drivers.base import ActionLog
+    from jigworks.station.handle import Node
+
+    state = {"id": "0x100000cc8"}
+    _macos(monkeypatch, state)
+    polls = {"n": 0}
+
+    class Switch:
+        name = "uhubctl"
+
+        def off(self):
+            pass
+
+        def on(self):
+            pass  # macOS replaces the device a few polls later
+
+        def cycle(self):
+            pass
+
+    class Console:
+        port = "usb:08bd8600"
+        is_open = True
+        _serial: object | None = object()
+        resumed_with: str | None = None
+
+        def pause(self):
+            self._serial = None
+
+        def resume(self):
+            Console.resumed_with = state["id"]
+            self._serial = object()
+
+    import jigworks.station.ports as ports
+
+    real = ports.usb_identity
+
+    def identity(spec):
+        polls["n"] += 1
+        if polls["n"] == 4:  # the new device appears after a few polls
+            state["id"] = "0x100000cee"
+        return real(spec)
+
+    monkeypatch.setattr(ports, "usb_identity", identity)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    node = Node("dut", None, {}, Switch(), None, Console(), ActionLog())  # type: ignore[arg-type]
+    node.power.cycle()
+    assert Console.resumed_with == "0x100000cee"

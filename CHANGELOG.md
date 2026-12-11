@@ -11,6 +11,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   build stopped by one is `broken` with `license_not_accepted`, and `jigworks check` warns about
   kas files with NXP's layers (`needs_license`).
 * Yocto builds collect i.MX's boot image (`imx-boot`) by default.
+* macOS bench hosts: after a power cycle the console reattaches only to the board's new USB
+  device (macOS keeps the old one listed until the new one replaces it), and the wiring check
+  passes when the device is replaced rather than waiting for its port to go away. Verified on
+  an Intel Mac (macOS 13) with an ESP32-S3 on a VL817 hub.
 * `examples/yocto-qemu` also builds its image for NXP's FRDM-IMX93 from NXP's BSP release
   `imx-6.18.54-2.2.0` (`kas/frdm-imx93.yml`).
 

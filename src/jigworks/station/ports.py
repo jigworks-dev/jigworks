@@ -94,6 +94,66 @@ def matches(spec: str) -> list[str]:
     return [p.device for p in sorted(found, key=_order)]
 
 
+def _serial_of(spec: str) -> str | None:
+    """The USB serial number behind a local port spec (a ``usb:`` spec, or a path pyserial lists)."""
+    if is_usb(spec):
+        return parse(spec)[0]
+    if not spec.startswith("/"):
+        return None
+    real = os.path.realpath(spec)
+    for p in list_ports():
+        if p.device in (spec, real) and p.serial_number:
+            return p.serial_number
+    return None
+
+
+def _ioreg_usb() -> str:
+    import subprocess
+
+    return subprocess.run(
+        ["ioreg", "-p", "IOUSB", "-l", "-w0"], capture_output=True, text=True, timeout=10
+    ).stdout
+
+
+# Tests replace this; production asks ioreg (macOS).
+ioreg_usb: Callable[[], str] = _ioreg_usb
+_IOREG_ENTRY = re.compile(r"\+-o .*<class \w+, id (0x[0-9a-f]+)")
+_IOREG_SERIAL = re.compile(r'"USB Serial Number" = "([^"]*)"')
+
+
+def usb_identity(spec: str) -> str | None:
+    """Which USB device answers for ``spec`` right now, as an id that changes when it
+    re-enumerates: on macOS, its IORegistry entry id. None elsewhere (or when unknown).
+
+    macOS keeps a device, and its ``/dev/cu.*``, while its hub port is switched off, and
+    replaces it only when power comes back; so on macOS "the port went away" can't tell a power
+    cycle happened, and "the port is there" can name the old device. A new id can. On Linux
+    the device goes away with the power, and presence is enough.
+    """
+    import subprocess
+    import sys
+
+    if sys.platform != "darwin":
+        return None
+    serial = _serial_of(spec)
+    if not serial:
+        return None
+    try:
+        text = ioreg_usb()
+    except (OSError, ValueError, subprocess.SubprocessError):  # no ioreg: no identity
+        return None
+    entry = None
+    for line in text.splitlines():
+        m = _IOREG_ENTRY.search(line)
+        if m:
+            entry = m[1]
+            continue
+        m = _IOREG_SERIAL.search(line)
+        if m and m[1].lower() == serial.lower():
+            return entry
+    return None
+
+
 def resolve(spec: str) -> str | None:
     """The device to open for ``spec`` now, or None if it isn't there."""
     if is_network(spec):

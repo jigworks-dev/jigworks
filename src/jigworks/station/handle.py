@@ -39,6 +39,7 @@ class _ConsoleAwarePower:
         self._power = power
         self._node = node
         self.name = getattr(power, "name", "power")
+        self._before: str | None = None  # the console's USB device before power went off (macOS)
 
     def __getattr__(self, item: str) -> Any:
         return getattr(self._power, item)
@@ -51,6 +52,7 @@ class _ConsoleAwarePower:
 
     def _release(self) -> Any:
         c = self._console()
+        self._before = ports.usb_identity(c.port) if c is not None else None
         if c is not None and c.is_open and c._serial is not None:
             c.pause()
             return c
@@ -64,7 +66,10 @@ class _ConsoleAwarePower:
             return
         deadline = time.monotonic() + self.PORT_TIMEOUT_S
         while time.monotonic() < deadline:
-            if ports.present(c.port):
+            # on macOS the old device stays listed until the new one replaces it: wait for that
+            if ports.present(c.port) and (
+                self._before is None or ports.usb_identity(c.port) not in (self._before, None)
+            ):
                 try:
                     time.sleep(0.3)  # let udev finish with the new port
                     c.resume()
@@ -419,6 +424,32 @@ def _power_up_for_console(node: Node, timeout: float = 15.0) -> None:
     time.sleep(0.3)  # let udev finish with the new port
 
 
+def _check_wiring_by_identity(power: Any, port: str, what: str, before: str) -> tuple[bool, str]:
+    """macOS: the device stays listed while its port is off, so the proof is a new device
+    (a new IORegistry id) after switching off and on (ports.usb_identity)."""
+    import time
+
+    power.off()
+    time.sleep(max(1.0, float(getattr(power, "off_time", 0) or 0)))
+    power.on()
+    deadline = time.monotonic() + 30.0
+    while True:
+        now = ports.usb_identity(port)
+        if now not in (before, None) and ports.present(port):
+            time.sleep(0.3)
+            return (True, f"{what} switches this board (its USB device was replaced)")
+        if time.monotonic() > deadline:
+            if now == before:
+                return (
+                    False,
+                    f"{port} is the same USB device after switching {what} off and on: that "
+                    "switch powers another board (cables swapped after a move?), or this board "
+                    "has another power source",
+                )
+            return (False, f"{port} did not come back after switching {what} on")
+        time.sleep(0.2)
+
+
 def check_power_wiring(node: Node, timeout: float = 10.0) -> tuple[bool, str] | None:
     """Does this node's power switch power *this* board? Off: its console port must go away;
     on: it must come back. None when it can't be told (no power control, a network console).
@@ -436,6 +467,9 @@ def check_power_wiring(node: Node, timeout: float = 10.0) -> tuple[bool, str] | 
     power = node.power._power
     where = getattr(power, "describe", None)
     what = where() if callable(where) else f"{getattr(power, 'name', 'power')}"
+    before = ports.usb_identity(port)
+    if before is not None:
+        return _check_wiring_by_identity(power, port, str(what), before)
     power.off()
     deadline = time.monotonic() + timeout
     while ports.present(port):
