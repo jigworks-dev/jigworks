@@ -30,8 +30,13 @@ class UhubctlPower:
         sudo: bool = False,
         off_time: float = 5.0,  # 2s left an nRF52840 DK's J-Link in the wrong mode in 4 of 8 cycles
         sysfs_root: str | Path = "/sys/bus/usb/devices",
+        # False when the console's USB-serial bridge has its own power (the FRDM-IMX93's debug
+        # port): its port stays while the board is off, so it's never let go of and the boot's
+        # first lines aren't missed
+        powers_console: bool = True,
         **_: object,
     ):
+        self.powers_console = bool(powers_console)
         self.hub = str(hub)
         self.port = str(port)
         self.actions = actions or ActionLog()

@@ -48,6 +48,8 @@ class _ConsoleAwarePower:
         c = self._node._console
         if c is None or not hasattr(c, "pause") or not ports.is_local(getattr(c, "port", "")):
             return None
+        if not getattr(self._power, "powers_console", True):
+            return None  # the console's port stays while the board is off: keep reading it
         return c
 
     def _release(self) -> Any:
@@ -123,6 +125,8 @@ class Node:
         has_power = power is not None and getattr(power, "name", "none") != "none"
         self.power: Any = _ConsoleAwarePower(power, self) if has_power else power
         self._flash = flash_driver
+        if hasattr(flash_driver, "bind"):
+            flash_driver.bind(self)  # drivers that reach the bootloader through the console
         self._console = console
         self.actions = actions
         self._dut_id: str | None = None
@@ -465,6 +469,8 @@ def check_power_wiring(node: Node, timeout: float = 10.0) -> tuple[bool, str] | 
     if not port or not ports.is_local(port):
         return None
     power = node.power._power
+    if not getattr(power, "powers_console", True):
+        return None  # the console's port doesn't go away with the board's power
     where = getattr(power, "describe", None)
     what = where() if callable(where) else f"{getattr(power, 'name', 'power')}"
     before = ports.usb_identity(port)

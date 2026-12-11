@@ -16,6 +16,9 @@ from jigworks.station.drivers.base import DeviceGone, DriverError, ExpectTimeout
 STATION_CODES: dict[str, tuple[str, str]] = {
     "flash_failed": ("flash_failed", "station"),
     "erase_failed": ("flash_failed", "station"),
+    # Linux boards (decision 0012): the write to the eMMC, or U-Boot before it
+    "image_write_failed": ("image_write_failed", "station"),
+    "bootloader_timeout": ("bootloader_timeout", "station"),
     "reset_failed": ("reset_failed", "station"),
     "power_failed": ("power_failed", "station"),
     "device_gone": ("device_gone", "station"),

@@ -23,6 +23,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   an Intel Mac (macOS 13) with an ESP32-S3 on a VL817 hub.
 * `examples/yocto-qemu` also builds its image for NXP's FRDM-IMX93 from NXP's BSP release
   `imx-6.18.54-2.2.0` (`kas/frdm-imx93.yml`).
+* `fastboot` flash driver (M6 step 3, D38): writes a Linux board's eMMC over USB through
+  U-Boot's fastboot with NXP's `uuu`, reaching U-Boot on the station's console. The disk image
+  goes to the user area; `bootloader: true` also writes `imx-boot` to `boot0`, as `uuu -b
+  emmc_all` does. Failures: `bootloader_timeout`, `image_write_failed`, or `device_gone` when
+  the board's fastboot device never appears on the bench host.
+* `uhubctl` power `powers_console: false`, for boards whose console bridge has its own power:
+  the console keeps reading through a power cycle, so the bootloader's first lines are seen.
 
 ## 0.11.0 (Phase 2b, M5)
 

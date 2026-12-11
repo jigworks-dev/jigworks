@@ -33,11 +33,12 @@ eFuse settings, which the flash guardrails otherwise refuse
 
 | Capability | Driver | Settings |
 | --- | --- | --- |
-| power | `uhubctl` | `hub`, `port`, `sudo` (bool), `off_time` (seconds off in a power cycle, default 5; shorter can leave on-board probes such as the nRF DK J-Link booting in the wrong mode) |
+| power | `uhubctl` | `hub`, `port`, `sudo` (bool), `off_time` (seconds off in a power cycle, default 5; shorter can leave on-board probes such as the nRF DK J-Link booting in the wrong mode), `powers_console` (default true; false when the console's USB-serial bridge has its own power, like the FRDM-IMX93's debug port: the console then keeps reading through a power cycle, so the boot's first lines aren't missed) |
 | power | `none` | No power control (station teardown resets instead) |
 | flash | `west` | `runner` (`nrfutil`, `jlink`, `nrfjprog`, `pyocd`, `openocd`), `extra_args`; `serial` from the device |
 | flash | `esptool` | `port` (see [Serial ports](#serial-ports)), `chip` (default `auto`), `baud`, `offset` (default `0x0`) |
 | flash | `pyocd` | `target`; `serial` from the device |
+| flash | `fastboot` | Linux boards whose U-Boot speaks fastboot (NXP i.MX, decision 0012): stops U-Boot's autoboot on the station's console, runs `fastboot <gadget>` and writes the eMMC with NXP's `uuu`. `usb` (uuu's USB path, from `uuu -lsusb`, to pick the board), `gadget` (U-Boot's USB controller, default 0), `mmc` (default 0), `bootloader` (default false: also write `imx-boot` to the eMMC's `boot0` and boot from it; a broken U-Boot needs serial download by hand), `timeout` (default 900), `device_timeout` (default 30). Needs `uuu` and its udev rule (`uuu -udev`) |
 | console | `serial` | `port` (see [Serial ports](#serial-ports)), `baud` |
 | gpio | `gpiod` | `chip` (default `gpiochip0`), `lines` (below). Linux, libgpiod v2 (`jigworks[hardware]` installs the bindings); the user needs access to `/dev/gpiochip*` (the `gpio` group on Raspberry Pi OS) |
 | meter (instrument) | `ppk2` | `port` (default: the first PPK2; `usb:<serial>` works), `mode` (`ampere`, in series with the board's supply, default; or `source`, the PPK2 powers the board), `voltage` (source voltage, and the VDD level in ampere mode; default `3.0V`). Needs `ppk2-api` (`jigworks[hardware]`) |

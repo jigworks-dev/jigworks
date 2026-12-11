@@ -33,8 +33,9 @@ LOGIN = "\r\nPoky (Yocto Project Reference Distro) 6.0.4 imx93-11x11-lpddr4x-frd
 
 
 class FakeBoard:
-    def __init__(self, *, fail_at: str | None = None, uboot: bool = True):
+    def __init__(self, *, fail_at: str | None = None, uboot: bool = True, usb: bool = True):
         self.fail_at = fail_at
+        self.usb = usb  # False: U-Boot can't start fastboot (the board's first U-Boot)
         self.uboot = uboot
         self.state = "off"
         self.bootdelay_s = 0.15
@@ -85,6 +86,13 @@ class FakeBoard:
         self.say(LOGIN)
         self.state = "login"
 
+    def fastboot_done(self) -> None:
+        """The host's ``FB: done``: U-Boot leaves fastboot and prints its prompt."""
+        with self._lock:
+            if self.state == "fastboot":
+                self.say("\r\nu-boot=> ")
+                self.state = "uboot"
+
     def receive(self, data: str) -> None:
         with self._lock:
             self.sent.append(data)
@@ -100,9 +108,13 @@ class FakeBoard:
             self.say(line.replace("\n", "\r\n"))
             if text == "boot":
                 self._boot_kernel()
+            elif text.startswith("fastboot") and not self.usb:
+                self.say(
+                    "Failed to configure default pinctrl\r\nFailed to initialize board for USB\r\n"
+                    "USB init failed: -19\r\nu-boot=> "
+                )
             elif text.startswith("fastboot"):
-                self.say("Starting download of 0 bytes\r\n")  # never returns by itself
-                self.state = "fastboot"
+                self.state = "fastboot"  # silent until the host sends "done"
             else:
                 self.say(f"ran {text}\r\nu-boot=> ")
         elif self.state == "login":
