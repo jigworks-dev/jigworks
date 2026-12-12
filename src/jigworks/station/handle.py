@@ -208,6 +208,32 @@ class Node:
         with self._port_handover():
             self._flash.erase()
 
+    def network_host(self) -> str:
+        """The board's address on this host's link to it (Linux boards, decision 0012)."""
+        if not hasattr(self._flash, "ssh_host"):
+            raise DriverError(
+                f"node {self.role!r} has no network link to its board (its flash driver "
+                f"{getattr(self._flash, 'name', '?')!r} doesn't give one)",
+                code="bad_config",
+            )
+        return self._flash.ssh_host()
+
+    def oeqa(
+        self, export: Path, suites: list[str], timeout: float, workdir: Path | None = None
+    ) -> dict[str, Any]:
+        """Yocto's exported runtime tests (``testexport.tar.gz``) against this board, run on
+        this host (``station/oetest.py``)."""
+        import tempfile
+
+        from jigworks.station.oetest import run_oe_test
+
+        host = self.network_host()
+        with self.actions.track("oetest", "run", " ".join(suites)):
+            if workdir is not None:
+                return run_oe_test(export, host, suites, timeout, workdir).to_wire()
+            with tempfile.TemporaryDirectory(prefix="jw-oetest-") as d:
+                return run_oe_test(export, host, suites, timeout, Path(d)).to_wire()
+
     def reset(self) -> None:
         if self._console is not None and self._console.is_open:
             self._console.mark()

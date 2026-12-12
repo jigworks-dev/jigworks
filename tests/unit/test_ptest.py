@@ -249,8 +249,8 @@ events:
 """
 
 
-@pytest.mark.parametrize(("runner", "codes"), [("ptest", []), ("oeqa", ["unsupported"])])
-def test_ptest_runs_on_a_lab_station_oeqa_not_yet(tmp_path, runner, codes):
+@pytest.mark.parametrize(("runner", "codes"), [("ptest", []), ("oeqa", [])])
+def test_ptest_and_oeqa_run_on_a_lab_station(tmp_path, runner, codes):
     from jigworks.plan.check import check_plan
     from jigworks.plan.loader import load_plan
 

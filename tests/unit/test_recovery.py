@@ -304,3 +304,69 @@ def test_ptest_on_a_board_whose_write_fails_is_broken(tmp_path):
     )
     assert rec.status == "broken"
     assert [(d.code, d.kind) for d in rec.diagnoses] == [("recovery_timeout", "station")]
+
+
+def _oeqa_spec(tmp_path: Path, files: dict[str, Path]):
+    spec = _ptest_spec(tmp_path, files)
+    spec.test = {
+        "id": "oeqa-frdm",
+        "runner": "oeqa",
+        "build": "frdm",
+        "args": ["ping", "ssh"],
+        "variants": {"hw": {"provider": "lab"}},
+    }
+    return spec
+
+
+def test_oeqa_on_a_board_writes_boots_and_runs_the_export_over_its_link(tmp_path, monkeypatch):
+    from jigworks.runners import oeqa
+    from jigworks.station import oetest
+    from jigworks.station.handle import StationHandle
+
+    seen = {}
+
+    def fake_run(export, host, suites, timeout, workdir):
+        seen.update(export=Path(export).name, host=host, suites=suites, state=board.state)
+        result = {
+            "ping.PingTest.test_ping": {"status": "PASSED", "duration": 0.1},
+            "ssh.SSHTest.test_ssh": {"status": "FAILED", "log": "Permission denied"},
+        }
+        return oetest.OeTestResult(1, {"runtime_x": {"result": result}}, "the log", 3.0)
+
+    monkeypatch.setattr(oetest, "run_oe_test", fake_run)
+    board = FakeBoard()
+    node = node_with(board, FakeSsh(board))
+    img = image(tmp_path, WIC, BMAP, "testexport.tar.gz")
+    rec_ = oeqa.run_on_board(
+        _oeqa_spec(tmp_path, dict(img.files)),
+        StationHandle("s", {"dut": node}, ActionLog()),
+        _record(),
+    )
+    # the image was written and booted, then the export ran against the board's address
+    assert seen == {
+        "export": "testexport.tar.gz",
+        "host": "fe80::4a:57ff:fe00:2%enp0s21f0u1u2i1",
+        "suites": ["ping", "ssh"],
+        "state": "shell",
+    }
+    assert rec_.status == "failed" and rec_.message == "1 failed: oeqa:ssh/SSHTest.test_ssh"
+    assert [c.name for c in rec_.cases] == ["oeqa:ping", "oeqa:ssh"]
+    assert [p.name for p in rec_.phases] == ["boot", "oe-test"]
+    assert (tmp_path / "attempt" / "attachments" / "oeqa.log").read_text() == "the log"
+
+
+def test_oeqa_on_a_board_without_an_export_is_broken_before_writing_it(tmp_path):
+    from jigworks.runners import oeqa
+    from jigworks.station.handle import StationHandle
+
+    board = FakeBoard()
+    ssh = FakeSsh(board)
+    img = image(tmp_path, WIC, BMAP)
+    rec_ = oeqa.run_on_board(
+        _oeqa_spec(tmp_path, dict(img.files)),
+        StationHandle("s", {"dut": node_with(board, ssh)}, ActionLog()),
+        _record(),
+    )
+    assert rec_.status == "broken" and "testexport" in (rec_.message or "")
+    assert [d.code for d in rec_.diagnoses] == ["bad_config"]
+    assert ssh.calls == [] and board.state == "off"

@@ -556,6 +556,15 @@ class RemoteNode:
 
         # The agent checks too (it owns the board); checking here saves the upload.
         guard(image, allow=self.allow_protection_writes, where=f"node {self.role!r}")
+        files = self._upload(image)
+        if self._console is not None and self._console.is_open:
+            self._console.mark()
+        with self.actions.track("agent:flash", "flash", image.artifact or ""):
+            self._lease.call(
+                f"nodes/{self.role}/flash", {"artifact": image.artifact, "files": files}
+            )
+
+    def _upload(self, image: FlashImage) -> dict[str, str]:
         files = {}
         with self.actions.track("agent", "upload", image.artifact or ""):
             for rel, path in image.files.items():
@@ -570,11 +579,16 @@ class RemoteNode:
                         timeout=300,
                     )
                 files[rel] = digest
-        if self._console is not None and self._console.is_open:
-            self._console.mark()
-        with self.actions.track("agent:flash", "flash", image.artifact or ""):
-            self._lease.call(
-                f"nodes/{self.role}/flash", {"artifact": image.artifact, "files": files}
+        return files
+
+    def oeqa(self, export: Path, suites: list[str], timeout: float) -> dict[str, Any]:
+        """The agent runs Yocto's exported tests against the board: its link to it is there."""
+        files = self._upload(FlashImage(None, {"testexport.tar.gz": export}))
+        with self.actions.track("agent:oetest", "run", " ".join(suites)):
+            return self._lease.call(
+                f"nodes/{self.role}/oeqa",
+                {"files": files, "suites": suites, "timeout": timeout},
+                timeout=timeout + 120,
             )
 
     def erase(self) -> None:

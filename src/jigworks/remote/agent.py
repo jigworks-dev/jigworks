@@ -315,6 +315,17 @@ class Agent:
                     return None
                 if op == "device_id":
                     return node.dut_id
+                if op == "oeqa":  # Yocto's exported tests, run here: the board's link is here
+                    image = self._image(lease, body)
+                    export = image.files.get("testexport.tar.gz")
+                    if export is None:
+                        raise AgentError(400, "oeqa needs testexport.tar.gz")
+                    return node.oeqa(
+                        export,
+                        [str(s) for s in body.get("suites") or []],
+                        float(body.get("timeout") or 1800),
+                        lease.workdir / "oetest",
+                    )
                 if op == "self_check":
                     return [list(c) for c in node.self_check()]
                 # gpio runs here, next to the board: times are this host's clock (D20)

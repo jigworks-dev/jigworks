@@ -43,6 +43,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   booted through U-Boot (stations whose flash driver is `recovery` or `fastboot`) and runs
   `ptest-runner` on its console. Such jobs run on the coordinator with the station leased,
   not on the build agent as QEMU's do. The example's `ptest-frdm` test runs on the FRDM-IMX93.
+* `oeqa` runs on lab stations too (M6 step 4): the build exports Yocto's runtime tests
+  (`IMAGE_CLASSES += "testexport"`, `<image>:do_testexport`, `TEST_EXPORT_DIR` in the deploy
+  dir; `testexport-*/testexport.tar.gz` is collected), the board is written and booted, and the
+  station's agent runs `oe-test runtime` against it through a local port forwarded to its SSH
+  on its USB network link (oeqa can't use an IPv6 link-local address; its ping test then skips,
+  as under QEMU's user-mode network). The example's `oeqa-frdm` test runs on the FRDM-IMX93.
 * The Linux boot sequence power-cycles a board with a bootloader stage (a board already running
   never shows U-Boot's banner after a plain power-on).
 * kas builds stop git at the plan's directory (`GIT_CEILING_DIRECTORIES`), so a kas file's own

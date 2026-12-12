@@ -94,7 +94,10 @@ def execute(spec: AttemptSpec, store: ArtifactStore | None = None) -> TestRecord
         elif runner == "oeqa":
             from jigworks.runners import oeqa
 
-            record = oeqa.run(spec, record)
+            if spec.provider == "lab":  # on a board: its host runs the exported tests
+                record = _run_on_node(oeqa.run_on_board, spec, record, attachments)
+            else:
+                record = oeqa.run(spec, record)
         elif runner == "ptest":
             from jigworks.runners import ptest
 

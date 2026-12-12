@@ -164,6 +164,12 @@ the station has a network (`shell: { ssh: … }`). `ptest` runs over either; `oe
   (an artifact), and the bench agent runs them against the board over SSH
   (`TEST_TARGET_IP`), with no work dir there. That keeps the build agent (homelab) and the
   bench (Beelink) separate.
+  *Built Dec 12 2026:* the agent forwards a local port to the board's SSH and `oe-test`
+  targets `127.0.0.1:<port>`. oeqa builds scp targets as `user@ip:path`, which an IPv6
+  address breaks, and ssh refuses a bracketed one; so the board's link-local address can't
+  be given directly. The cost: oeqa skips its ping test for a localhost target (as it does
+  under QEMU's user-mode network). An IPv4 address on the USB link (the board serving DHCP,
+  or a host profile) would test ping too; not needed yet.
 
 ### 7. Known-good image and lease reuse (D33)
 

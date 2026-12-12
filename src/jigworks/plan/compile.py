@@ -185,9 +185,10 @@ def job_key(kind: str, *parts: str | None) -> str:
 
 
 def _test_runtime(plan: Plan, test: Test, variant: Variant) -> ContainerRuntime | None:
-    """Where a test's job runs: its variant's runtime; an oeqa test, the runtime its Yocto
-    build ran in (it runs bitbake again in the build's work dir; decision 0011)."""
-    if test.runner == "oeqa" and variant.runtime is None:
+    """Where a test's job runs: its variant's runtime; an oeqa test in QEMU, the runtime its
+    Yocto build ran in (it runs bitbake again in the build's work dir; decision 0011). On a
+    board it runs the build's exported tests from the station's host (decision 0012)."""
+    if test.runner == "oeqa" and variant.runtime is None and variant.provider == "qemu":
         build = plan.build_by_id(test.build) if test.build else None
         if build is not None and build.system == "yocto":
             return plan.build_runtime(build)

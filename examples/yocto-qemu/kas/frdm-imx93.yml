@@ -15,6 +15,9 @@ distro: poky
 target:
   - core-image-minimal
   - jigworks-recovery # the recovery Linux that writes the eMMC (decision 0012, amendment 1)
+  # Yocto's runtime tests, exported for the bench host to run against the board (oeqa on
+  # hardware, decision 0012 section 6): testexport.tar.gz in the deploy dir
+  - core-image-minimal:do_testexport
 
 repos:
   # this example's own layer (layers/meta-jigworks): USB networking to the bench host and the
@@ -71,6 +74,10 @@ local_conf_header:
     IMAGE_INSTALL:append = " ptest-runner zlib-ptest lzo-ptest bzip2-ptest"
     EXTRA_IMAGE_FEATURES += "ssh-server-dropbear allow-empty-password empty-root-password allow-root-login"
     IMAGE_ROOTFS_EXTRA_SPACE = "524288"
+  testexport: |
+    IMAGE_CLASSES += "testexport"
+    TEST_TARGET = "simpleremote"
+    TEST_EXPORT_DIR = "${DEPLOY_DIR_IMAGE}/testexport-${PN}"
   bench: |
     # the USB link to the bench host on P2 (decision 0012): SSH for oeqa and the tests
     IMAGE_INSTALL:append = " jigworks-usbnet"

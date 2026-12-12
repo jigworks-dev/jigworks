@@ -99,8 +99,8 @@ def _check_yocto(lp: LoadedPlan, b: Build, i: int) -> None:
 
 
 def _check_yocto_test(lp: LoadedPlan, plan: Plan, t: Test, i: int) -> None:
-    """ptest and oeqa boot a Yocto image: in QEMU, and ptest on a lab station too (a Linux
-    board, decision 0012). oeqa on a board waits for testexport (0012 step 4)."""
+    """ptest and oeqa boot a Yocto image: in QEMU, or on a lab station (a Linux board,
+    decision 0012; oeqa there runs the tests the build exported)."""
     build = plan.build_by_id(t.build) if t.build else None
     if build is None or build.system != "yocto":
         lp.diag(
@@ -112,14 +112,11 @@ def _check_yocto_test(lp: LoadedPlan, plan: Plan, t: Test, i: int) -> None:
             "build",
         )
     for vname, v in t.variants.items():
-        if v.provider != "qemu" and not (t.runner == "ptest" and v.provider == "lab"):
-            where = (
-                "in QEMU or on a lab station" if t.runner == "ptest" else "in QEMU only, for now"
-            )
+        if v.provider not in ("qemu", "lab"):
             lp.diag(
                 "error",
                 "unsupported",
-                f"{t.id}:{vname}: runner {t.runner!r} runs {where}",
+                f"{t.id}:{vname}: runner {t.runner!r} runs in QEMU or on a lab station",
                 "tests",
                 i,
                 "variants",

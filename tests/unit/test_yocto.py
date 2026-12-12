@@ -83,8 +83,17 @@ def test_artifacts_are_stored_once_under_their_stable_names(tmp_path):
     (d / "Image").symlink_to("Image--6.18-r0-qemuarm64-20261211.bin")
     (d / "Image-qemuarm64.bin").symlink_to("Image--6.18-r0-qemuarm64-20261211.bin")
     (d / "img-qemuarm64.rootfs.manifest").write_text("busybox aarch64 1.37\n")  # no link
+    # oeqa's export for a board (TEST_EXPORT_DIR in the deploy dir): only its tarball
+    (d / "testexport-img" / "lib").mkdir(parents=True)
+    (d / "testexport-img" / "oe-test").write_text("#!/usr/bin/env python3\n")
+    (d / "testexport-img" / "testexport.tar.gz").write_bytes(b"tests")
     files = yocto.collect(d, list(yocto.Yocto.default_artifacts))
-    assert set(files) == {"img-qemuarm64.rootfs.ext4.zst", "Image", "img-qemuarm64.rootfs.manifest"}
+    assert set(files) == {
+        "img-qemuarm64.rootfs.ext4.zst",
+        "Image",
+        "img-qemuarm64.rootfs.manifest",
+        "testexport.tar.gz",
+    }
     assert yocto.collect(tmp_path / "missing", ["*"]) == {}
 
 

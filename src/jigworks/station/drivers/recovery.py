@@ -151,6 +151,11 @@ class RecoveryFlash(ToolFlash):
                 detail=out[-2000:],
             )
 
+    def ssh_host(self) -> str:
+        """The board's address on its USB network link, for SSH (the test image runs the same
+        ``jigworks-usbnet`` setup as the recovery Linux, at the same address)."""
+        return self._link()
+
     def _link(self) -> str:
         """The board's address on its USB network interface, once that interface is up here: it
         has appeared and this host has a link-local address on it (else: network unreachable)."""

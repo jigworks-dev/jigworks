@@ -11,6 +11,10 @@ testimage tests whatever is in the deploy dir, so the runner checks that it hold
 image before and after (a later build may have replaced it; testimage must not rebuild it).
 Results come from ``tmp/log/oeqa/testresults.json``, which keeps every run: those this run added
 become cases ``oeqa:<module>`` / ``<Class>.<method>``.
+
+On a board (a lab station, decision 0012 section 6) the image's build exported its tests
+(``testexport.tar.gz`` in the artifact): the board is written and booted as for ``ptest``, then
+the station's host runs ``oe-test`` against it over its network link (``station/oetest.py``).
 """
 
 from __future__ import annotations
@@ -212,6 +216,89 @@ def run(spec: AttemptSpec, record: TestRecord) -> TestRecord:
     if rc != 0 and status != "failed":
         status = "failed"
         record.message = f"testimage exited {rc}"
+    record.status = status  # type: ignore[assignment]
+    phase.result = "fail" if status == "failed" else "continue"
+    failed = [p for c in record.cases for p, leaf in c.leaves() if leaf.status == "failed"]
+    if failed:
+        more = "..." if len(failed) > 3 else ""
+        record.message = f"{len(failed)} failed: {', '.join(failed[:3])}{more}"
+    return record
+
+
+EXPORT = "testexport.tar.gz"
+
+
+def run_on_board(spec: AttemptSpec, station: Any, record: TestRecord) -> TestRecord:
+    """oeqa on a lab station: write and boot the image, then the exported tests over SSH."""
+    from jigworks.runners.ptest import _seconds, boot_to_shell
+    from jigworks.runners.spec import node_images
+    from jigworks.station.drivers.base import DriverError
+    from jigworks.station.linux import BootFailed
+    from jigworks.testkit.diagnosers import diagnose_exception
+
+    test = Test.model_validate(spec.test)
+    attachments = Path(spec.attempt_dir) / "attachments"
+    attachments.mkdir(parents=True, exist_ok=True)
+    role = next(iter(spec.nodes), "dut")
+    node = station.nodes[role]
+    image = node_images(spec, station)
+    boot = PhaseRecord(name="boot", kind="setup", started_at=iso())
+    record.phases.append(boot)
+    t0 = time.monotonic()
+    export = image.files.get(EXPORT) if image is not None else None
+    if export is None:
+        msg = (
+            f"the image's build has no {EXPORT}: oeqa on a board runs the tests the build "
+            'exported (IMAGE_CLASSES += "testexport" and <image>:do_testexport, '
+            "TEST_EXPORT_DIR in the deploy dir)"
+        )
+        return _broken(record, boot, "bad_config", "station", msg)
+    try:
+        node.flash(image)
+        boot_s = boot_to_shell(station, role)
+    except BootFailed as e:
+        return _broken(record, boot, e.code, "station", str(e))
+    except DriverError as e:
+        diag = diagnose_exception(e, "boot", "setup", node.console.received_any)
+        record.status = "broken"
+        record.message = boot.message = str(e)
+        record.diagnoses.append(diag)
+        boot.result = "error"
+        return record
+    finally:
+        boot.duration_ms = int((time.monotonic() - t0) * 1000)
+    boot.measurements.append(_seconds("boot_time", boot_s))
+    phase = PhaseRecord(name="oe-test", started_at=iso())
+    record.phases.append(phase)
+    t1 = time.monotonic()
+    timeout = max(60.0, spec.timeout_s - (time.monotonic() - t0) - 30)
+    try:
+        got = node.oeqa(Path(export), list(test.args), timeout)
+    except DriverError as e:
+        phase.duration_ms = int((time.monotonic() - t1) * 1000)
+        if e.code == "test_timeout":
+            record.status = "failed"
+            record.message = phase.message = str(e)
+            phase.result = "fail"
+            record.diagnoses.append(
+                DiagnosisRecord(code="timeout", kind="code", message=str(e), phase=phase.name)
+            )
+            return record
+        diag = diagnose_exception(e, phase.name, "main", True)
+        record.status = "broken"
+        record.message = phase.message = str(e)
+        record.diagnoses.append(diag)
+        phase.result = "error"
+        return record
+    phase.duration_ms = int((time.monotonic() - t1) * 1000)
+    (attachments / "oeqa.log").write_text(got.get("log") or "")
+    record.attachments.append("attachments/oeqa.log")
+    results = got.get("results") or {}
+    record.cases = parse(results, list(results))
+    if not record.cases:
+        msg = f"oe-test ran no tests (exit {got.get('rc')}): see oeqa.log"
+        return _broken(record, phase, "no_results", "station", msg)
+    status = rollup(record.cases)
     record.status = status  # type: ignore[assignment]
     phase.result = "fail" if status == "failed" else "continue"
     failed = [p for c in record.cases for p, leaf in c.leaves() if leaf.status == "failed"]

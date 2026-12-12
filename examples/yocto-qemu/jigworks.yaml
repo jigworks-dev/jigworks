@@ -39,6 +39,16 @@ tests:
     variants:
       hw: { provider: lab }
 
+  # Yocto's runtime tests on the board: the frdm build exports them (testexport), the bench
+  # host runs them against the board over its USB network link (decision 0012, section 6).
+  - id: oeqa-frdm
+    build: frdm
+    runner: oeqa
+    args: [ping, ssh, scp, date, df]
+    timeout: 20m
+    variants:
+      hw: { provider: lab }
+
   - id: oeqa # Yocto's own runtime tests (testimage), booting the image in QEMU itself
     build: image
     runner: oeqa
