@@ -391,3 +391,27 @@ def test_a_remote_board_gets_only_the_files_its_flash_driver_reads():
     assert set(flash_files("recovery", frdm)) == {WIC, BMAP}
     assert set(flash_files("fastboot", frdm)) == {WIC, "imx-boot"}
     assert flash_files("west", frdm) == frdm  # others: everything
+
+
+def test_a_linux_boards_canary_writes_and_boots_the_known_good_image(tmp_path):
+    from jigworks.station.canary import _linux_canary
+
+    board = FakeBoard()
+    ssh = FakeSsh(board)
+    img = image(tmp_path, WIC, BMAP)  # the .bmap beside the image is used to check the write
+    got = _linux_canary(node_with(board, ssh), img.files[WIC], "login:", 0.0)
+    assert got.ok, got.message
+    assert "booted to a shell" in got.message and board.state == "shell"
+    assert len(ssh.calls) == 2  # the write, then the check of the .bmap's ranges
+
+
+def test_a_linux_boards_canary_that_doesnt_boot_says_where_it_stopped(tmp_path, monkeypatch):
+    from jigworks.station.canary import _linux_canary
+
+    monkeypatch.setattr(linux, "LOGIN", linux.Stage("login", r"login: ?", 0.5, "login_timeout"))
+
+    board = FakeBoard(fail_at="login")
+    got = _linux_canary(
+        node_with(board, FakeSsh(board)), image(tmp_path, WIC).files[WIC], "login:", 0.0
+    )
+    assert not got.ok and got.code == "login_timeout"

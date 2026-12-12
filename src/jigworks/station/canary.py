@@ -44,6 +44,8 @@ def run_canary(station: Station, workdir: Path, inventory_root: Path | None = No
         return CanaryResult(False, f"open: {e}", time.monotonic() - t0, e.code)
     try:
         node = handle.dut
+        if getattr(node, "bootloader", False):  # a Linux board (decision 0012)
+            return _linux_canary(node, image_path, station.canary.expect, t0)
         node.power.cycle()
         node.flash(FlashImage.from_file(image_path))
         if node.has_console:
@@ -55,3 +57,35 @@ def run_canary(station: Station, workdir: Path, inventory_root: Path | None = No
         return CanaryResult(False, str(e), time.monotonic() - t0, e.code)
     finally:
         handle.close()
+
+
+def _linux_canary(node, image_path: Path, expect: str, t0: float) -> CanaryResult:
+    """Write the known-good disk image (and the ``.bmap`` beside it, to check the write), boot
+    it through U-Boot to a shell, and look for ``expect`` in what it printed."""
+    import re
+
+    from jigworks.station.linux import BootFailed, BootSequence
+
+    files = {image_path.name: image_path}
+    for suffix in (".wic.zst", ".wic.gz", ".wic"):
+        if image_path.name.endswith(suffix):
+            bmap = image_path.with_name(image_path.name[: -len(suffix)] + ".wic.bmap")
+            if bmap.exists():
+                files[bmap.name] = bmap
+            break
+    node.flash(FlashImage(artifact=None, files=files))
+    start = len(node.console.output)
+    try:
+        boot = BootSequence(node.console, node.power, bootloader=True).to_shell()
+    except BootFailed as e:
+        return CanaryResult(False, str(e), time.monotonic() - t0, e.code)
+    if not re.search(expect, node.console.output[start:]):
+        return CanaryResult(
+            False,
+            f"booted to a shell in {boot.total_s:.0f}s but {expect!r} never showed",
+            time.monotonic() - t0,
+            "boot_banner_missing",
+        )
+    return CanaryResult(
+        True, f"known-good image booted to a shell in {boot.total_s:.0f}s", time.monotonic() - t0
+    )

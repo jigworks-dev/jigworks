@@ -31,6 +31,22 @@ names the host when the agent's URL doesn't), since the test holds the agent's l
     python tests/bench/power_drill.py --plan examples/zephyr-hil-demo \\
         --target nrf52840dk/nrf52840 --repeat 10 -- --test stability
 
+A Linux board (decision 0012) is cut at a point of its write or boot instead, by a line on its
+console: ``--after-console`` (a regex), its ``--nth`` match, then ``--delay`` seconds. On the
+FRDM-IMX93 (the recovery driver: U-Boot, the recovery Linux, the write, a power cycle, U-Boot
+again, the test image)::
+
+    # mid-write: the write starts ~1 s after the recovery Linux is ready and takes ~11 s
+    python tests/bench/power_drill.py --plan examples/yocto-qemu \\
+        --target imx93-11x11-lpddr4x-frdm --after-console JW-RECOVERY-READY --delay 4 \\
+        --repeat 3 -- --test ptest-frdm
+    # mid-boot: the test image's kernel, after the second U-Boot
+    python tests/bench/power_drill.py --plan examples/yocto-qemu \\
+        --target imx93-11x11-lpddr4x-frdm --after-console "Starting kernel" --nth 2 \\
+        --delay 3 --repeat 3 -- --test ptest-frdm
+
+A target with one station (as the FRDM) has no sibling for the retry: that check is left out.
+
 The power stays off for ``--off`` seconds; after that the board is powered again (the health
 keeper's canary will also power it to check it). A real cable pull can't be undone by the lab,
 so pair this with a few manual pulls (tests/bench/unplug_drill.md).
@@ -137,6 +153,15 @@ def in_main_phase(attempt: Path, expects: int) -> bool:
     return sum(1 for line in log.read_text().splitlines() if ".expect ok" in line) >= expects
 
 
+def console_matched(attempt: Path, pattern: str, nth: int) -> bool:
+    """True once the attempt's console log has ``nth`` matches of ``pattern``."""
+    import re
+
+    logs = list((attempt / "attachments").glob("console-*.log"))
+    text = "".join(p.read_text(errors="replace") for p in logs if p.exists())
+    return len(re.findall(pattern, text)) >= nth
+
+
 def target_stations(inventory: Inventory, target: str) -> list[str]:
     return [
         st.qualified_id
@@ -195,7 +220,13 @@ def wait_for_main_phase(
     while time.time() < deadline and proc.poll() is None:
         run_dir = newest_run(home.results, t0)
         found = find_hw_attempt(run_dir, args.target) if run_dir else None
-        if found and in_main_phase(found[0], args.after_expects):
+        if found and (
+            console_matched(found[0], args.after_console, args.nth)
+            if args.after_console
+            else in_main_phase(found[0], args.after_expects)
+        ):
+            if args.delay:
+                time.sleep(args.delay)
             return found
         time.sleep(POLL_S)
     return None
@@ -248,6 +279,8 @@ def evaluate(
         "sibling": any(
             r.attempt >= 2 and r.station_id not in (None, out["station"]) for r in retries
         ),
+        # a one-station target (the FRDM) can only retry where it broke
+        **({} if out.get("siblings", 2) > 1 else {"sibling": True}),
         "station_suspect_or_quarantined": went_bad,
         "port_powered_off": port_off,
     }
@@ -275,7 +308,12 @@ def drill_once(args: argparse.Namespace, home: Home, inventory: Inventory) -> di
         out["finished_before_cut"] = (attempt / "record.json").exists()
         st = inventory.get(sid)
         set_power(st, False, args.ssh)
-        out.update(cut=time.time(), station=sid, attempt=str(attempt))
+        out.update(
+            cut=time.time(),
+            station=sid,
+            attempt=str(attempt),
+            siblings=len(target_stations(inventory, args.target)),
+        )
         time.sleep(args.off)
         set_power(st, True, args.ssh)
     return evaluate(args, home, proc, out_text, out)
@@ -298,6 +336,12 @@ def main() -> int:
         default=4,
         help="cut once this many console expects succeeded (stability: boot, ready, prompt, pong)",
     )
+    ap.add_argument(
+        "--after-console",
+        help="cut once the attempt's console shows this regex (a Linux board's write or boot)",
+    )
+    ap.add_argument("--nth", type=int, default=1, help="... its nth match (default 1)")
+    ap.add_argument("--delay", type=float, default=0.0, help="seconds after the trigger")
     ap.add_argument("--home", type=Path, default=None)
     ap.add_argument("extra", nargs="*", help="extra jigworks run arguments (after --)")
     args = ap.parse_args()

@@ -43,6 +43,15 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   booted through U-Boot (stations whose flash driver is `recovery` or `fastboot`) and runs
   `ptest-runner` on its console. Such jobs run on the coordinator with the station leased,
   not on the build agent as QEMU's do. The example's `ptest-frdm` test runs on the FRDM-IMX93.
+* A Linux board's canary (a station whose flash driver is `recovery` or `fastboot`) writes the
+  known-good disk image (and checks the write against the `.bmap` beside it), boots it through
+  U-Boot to a shell and looks for `expect` in the boot. With `health.reflash_after_job` that is
+  the known-good image written back after each job (decision 0012, section 7).
+* A remote Linux board is sent only the files its flash driver reads (the FRDM: ~29 of
+  ~115 MB).
+* `tests/bench/power_drill.py` cuts a Linux board at a point of its write or boot
+  (`--after-console`, `--nth`, `--delay`), and a target with one station isn't expected to
+  retry on a sibling.
 * `oeqa` runs on lab stations too (M6 step 4): the build exports Yocto's runtime tests
   (`IMAGE_CLASSES += "testexport"`, `<image>:do_testexport`, `TEST_EXPORT_DIR` in the deploy
   dir; `testexport-*/testexport.tar.gz` is collected), the board is written and booted, and the
