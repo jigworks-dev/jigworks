@@ -112,7 +112,7 @@ def _project(project, variant="{ provider: bsim, sim_length: 5s }"):
         "  - id: ble\n"
         "    topology: link\n"
         "    entry: tests/ble.py:test\n"
-        "    timeout: 60s\n"
+        "    timeout: 30s\n"
         "    variants:\n"
         f"      sim: {variant}\n"
     )

@@ -97,7 +97,9 @@ def _setup(provider, project, monkeypatch):
         test_native_sim._project(project)
         roles, test_file = ("client", "server"), "pair.py"
     (project / "tests" / test_file).write_text(ENDING.format(roles=roles))
-    plan = (project / "jigworks.yaml").read_text().replace("timeout: 30s", "timeout: 3s")
+    plan = (project / "jigworks.yaml").read_text()
+    assert "timeout: 30s" in plan  # the test's own; shortened here so the endings come quickly
+    plan = plan.replace("timeout: 30s", "timeout: 3s")
     (project / "jigworks.yaml").write_text(plan)
     return test_file.removesuffix(".py")
 
