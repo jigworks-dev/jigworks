@@ -91,6 +91,7 @@ def test_writes_the_image_from_the_recovery_linux_and_checks_it(tmp_path):
     cmd = write[2]
     assert "root@fe80::4a:57ff:fe00:2%enp0s21f0u1u2i1" in cmd
     assert "zstd -dc | dd of=/dev/mmcblk0 bs=4M conv=fsync" in cmd
+    assert "ServerAliveInterval=5" in cmd  # a board that loses power is noticed in ~15 s
     assert cmd.endswith(f"< {tmp_path / WIC}")
     assert "skip=0 count=5 2>/dev/null | head -c 20480 |" in verify[-1]
     assert "skip=8 count=549 2>/dev/null | head -c 2248704 |" in verify[-1]

@@ -297,6 +297,10 @@ SSH_OPTIONS = (
     "-o", "UserKnownHostsFile=/dev/null",
     "-o", "LogLevel=ERROR",
     "-o", "ConnectTimeout=5",
+    # a board that loses power mid-transfer never closes the connection: without these ssh
+    # waits on it until the caller's timeout (15 min in the power-cut drill, M6 step 5)
+    "-o", "ServerAliveInterval=5",
+    "-o", "ServerAliveCountMax=3",
 )  # fmt: skip
 
 
