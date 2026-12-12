@@ -2,9 +2,14 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased
+## 0.12.0 (Phase 2b, M6 steps 1–4)
 
-### Linux stations ([decision 0012](https://jigworks-dev.github.io/jigworks/decisions/0012-linux-stations/), M6)
+### Linux stations: write, boot and test a Linux board ([decision 0012](https://jigworks-dev.github.io/jigworks/decisions/0012-linux-stations/), M6)
+
+M6 so far: a Yocto image built for NXP's FRDM-IMX93, written to its eMMC, booted through U-Boot,
+and its `ptest` and `oeqa` run on the board in the nightly. Still to come in M6: the bench
+drills (power cut mid-write and mid-boot, a broken root filesystem, the network pulled) and
+lease reuse (`share_lease`, still ignored).
 
 * `config.yaml` `builds.accept_licenses: [fsl-eula]`: licenses this machine's owner accepts for
   its builds (NXP's EULA for i.MX firmware, `ACCEPT_FSL_EULA`); a plan can't accept one. A
