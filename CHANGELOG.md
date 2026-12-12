@@ -12,6 +12,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * `unexpected_reset` (station): U-Boot's banner again after the kernel started, while a board
   boots. A board that lost power mid-boot came back, and its second boot's login prompt was
   taken for the first's: the test went on and passed (found by the power-cut drill).
+* A board's USB network link missing once its test image has booted is
+  `network_setup_failed` (station), not `recovery_timeout`: the recovery Linux was fine.
 * The `recovery` driver says when its SSH connection failed or was lost (ssh's exit 255), not
   the recovery Linux's last words (`Failed chdir '/home/root'`).
 

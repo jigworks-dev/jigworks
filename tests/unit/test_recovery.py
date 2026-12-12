@@ -425,3 +425,28 @@ def test_a_linux_boards_canary_that_doesnt_boot_says_where_it_stopped(tmp_path, 
         node_with(board, FakeSsh(board)), image(tmp_path, WIC).files[WIC], "login:", 0.0
     )
     assert not got.ok and got.code == "login_timeout"
+
+
+def test_oeqa_on_a_board_whose_link_is_gone_after_boot_is_a_network_setup_failure(
+    tmp_path, monkeypatch
+):
+    # the USB cable pulled once the test image is up: the lab, not the code, and not the
+    # recovery Linux either (that one was fine)
+    from jigworks.runners import oeqa
+    from jigworks.station.handle import StationHandle
+
+    board = FakeBoard()
+    monkeypatch.setattr(
+        rec, "find_interface", lambda usb: None if board.state == "shell" else "enp0s21f0u1u2i1"
+    )
+    monkeypatch.setattr(rec.RecoveryFlash, "LINK_TIMEOUT_S", 0.3)
+    node = node_with(board, FakeSsh(board))
+    img = image(tmp_path, WIC, BMAP, "testexport.tar.gz")
+    rec_ = oeqa.run_on_board(
+        _oeqa_spec(tmp_path, dict(img.files)),
+        StationHandle("s", {"dut": node}, ActionLog()),
+        _record(),
+    )
+    assert rec_.status == "broken"
+    assert [(d.code, d.kind) for d in rec_.diagnoses] == [("network_setup_failed", "station")]
+    assert "didn't appear on USB port 1-1.2" in rec_.message

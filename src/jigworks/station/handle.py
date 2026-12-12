@@ -216,7 +216,13 @@ class Node:
                 f"{getattr(self._flash, 'name', '?')!r} doesn't give one)",
                 code="bad_config",
             )
-        return self._flash.ssh_host()
+        try:
+            return self._flash.ssh_host()
+        except DriverError as e:
+            # the booted image's link, not the recovery Linux's (same wait, other step)
+            if e.code != "recovery_timeout":
+                raise
+            raise DriverError(str(e), code="network_setup_failed", detail=e.detail) from e
 
     def oeqa(
         self, export: Path, suites: list[str], timeout: float, workdir: Path | None = None
