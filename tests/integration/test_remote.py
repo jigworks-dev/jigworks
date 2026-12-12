@@ -191,6 +191,31 @@ def test_canary_runs_on_the_agent(local_lab, tmp_path):
         assert "fake.flash ok" in (tmp_path / "c" / "driver-actions.log").read_text()
 
 
+def test_lab_check_runs_a_remote_stations_canary(local_lab, tmp_path):
+    # The check's own lease ends before the canary: the agent runs the canary under a lease of
+    # its own, and used to find the station locked by the check's.
+    from typer.testing import CliRunner
+
+    from jigworks.cli import app
+
+    with loopback_agent(local_lab, tmp_path / "lb") as lb:
+        r = CliRunner().invoke(
+            app,
+            [
+                "lab",
+                "check",
+                "fake-bench/nrf-a",
+                "--no-wiring",
+                "-i",
+                str(lb.inventory_dir),
+                "--home",
+                str(tmp_path / "home"),
+            ],
+        )
+        assert r.exit_code == 0, r.output
+        assert "canary:" in r.output and "lock" not in r.output
+
+
 # ------------------------------------------------------------------------ network faults (criterion 5)
 def test_network_cut_mid_test_is_broken_never_failed(
     project, home, local_lab, tmp_path, short_lost, monkeypatch

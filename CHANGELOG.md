@@ -2,6 +2,11 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
+## Unreleased
+
+* `jigworks lab check` runs a remote station's canary: the check's own lease ended only after
+  the canary, so the agent found the station locked (`station lock ... is held`).
+
 ## 0.12.0 (Phase 2b, M6 steps 1–4)
 
 ### Linux stations: write, boot and test a Linux board ([decision 0012](https://jigworks-dev.github.io/jigworks/decisions/0012-linux-stations/), M6)

@@ -177,19 +177,21 @@ def lab_check(
                                         "message": wired[1],
                                     }
                                 )
-                    if canary and st.canary:
-                        out = run_canary(
-                            st,
-                            h.work / "lab-check" / st.qualified_id.replace("/", "__"),
-                            inventory_root=st.source_dir,
-                        )
-                        res["canary"] = {
-                            "ok": out.ok,
-                            "message": out.message,
-                            "duration_s": out.duration_s,
-                        }
                 finally:
+                    # before the canary: a remote station's handle holds a lease, and the
+                    # agent runs the canary under its own (it would find the station locked)
                     handle.close()
+                if canary and st.canary:
+                    out = run_canary(
+                        st,
+                        h.work / "lab-check" / st.qualified_id.replace("/", "__"),
+                        inventory_root=st.source_dir,
+                    )
+                    res["canary"] = {
+                        "ok": out.ok,
+                        "message": out.message,
+                        "duration_s": out.duration_s,
+                    }
         except StationBusy as e:
             res["checks"].append(
                 {"node": "-", "capability": "lock", "ok": False, "message": str(e)}
