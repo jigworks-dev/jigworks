@@ -143,8 +143,9 @@ One state machine for Linux stations, recorded as phases (as `ptest`'s boot is):
 | off → bootloader | U-Boot's banner, then `=> ` | `bootloader_timeout` |
 | bootloader → kernel | `Linux version` | `bootloader_timeout` (`kernel_timeout` without a bootloader stage: QEMU) |
 | kernel → login | `login:`; `Kernel panic` at any point | `login_timeout`, `kernel_panic` |
+| (any, after the kernel) | U-Boot's banner again: the board restarted | `unexpected_reset` |
 | login → shell | a prompt after `root` | `shell_timeout` (as `ptest` already named it) |
-| shell → network | SSH answering | `ssh_unreachable` |
+| shell → network | SSH answering | `ssh_unreachable` (a board's link missing: `network_setup_failed`) |
 
 All are station kind: `broken`, never `failed` (criterion 6). The canary runs the sequence on a
 known-good image. `ptest`'s QEMU boot (0011) becomes this machine's first user, so both boot
@@ -207,6 +208,22 @@ counted in the record (criterion 7).
 5. **Known-good image, lease reuse, drills**: power cut mid-write, mid-boot; a broken root
    filesystem; the network unplugged. Done when each ends `broken` with its diagnosis and the
    station returns to ready.
+   *Drills done Dec 11 2026* (on the FRDM through the Beelink; the cuts by uhubctl, P1 for
+   power and P2's VBUS for the link; `oeqa-frdm` as the test). Each ended with attempt 1
+   `broken` and a station diagnosis; the station went suspect or, cut again, quarantined, and
+   requalified to ready (3 canary cycles):
+
+   | Drill | Diagnosis | Found and fixed |
+   | --- | --- | --- |
+   | Power cut 4 s into the write (×4) | `image_write_failed` within 25 s; retried and passed | `ssh` waited 15 min on the dead connection (keepalives); the error quoted the board's last words, not the lost connection |
+   | Power cut 3 s into the test image's kernel (×2) | `unexpected_reset` | The second boot's login prompt was taken for the first's, and the test **passed**. Then, the fix's own bug: a remote board's console still held the write's U-Boot and kernel, so every write read as a reset; a boot now reads only what follows its power-on |
+   | Root filesystem's superblock zeroed | `kernel_panic` (VFS: unable to mount root fs) | — |
+   | USB link off right after login, 2 min | `network_setup_failed` | Named `recovery_timeout` (the write's link wait) |
+
+   Not reproduced: once, a requalify right after a quarantine found the board's serial port
+   busy on the Beelink; a second's-resolution log of the port's holders on the next drill
+   showed only the agent, released before the lease ended. Lease reuse (`share_lease`) is not
+   built yet: step 5 is done but for it.
 
 ## Open questions
 
