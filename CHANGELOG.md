@@ -9,6 +9,8 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 * SSH to a Linux board (the `recovery` driver's write and check, the SSH shell) sends keepalives
   (`ServerAliveInterval=5`, `ServerAliveCountMax=3`): a board that loses power mid-write is
   `image_write_failed` within ~15 s, not at the driver's timeout (found by the power-cut drill).
+* The `recovery` driver says when its SSH connection failed or was lost (ssh's exit 255), not
+  the recovery Linux's last words (`Failed chdir '/home/root'`).
 
 ## 0.12.0 (Phase 2b, M6 steps 1–4)
 

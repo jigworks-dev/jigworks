@@ -187,7 +187,22 @@ class RecoveryFlash(ToolFlash):
     def _write(self, host: str, disk: Path, decompress: str) -> None:
         remote = f"{decompress} | dd of={self.device} bs=4M conv=fsync 2>&1 && sync"
         ssh = shlex.join([*self._ssh(host), remote])
-        self.run("write", ["sh", "-c", f"{ssh} < {shlex.quote(str(disk))}"], "image_write_failed")
+        self._over_ssh("write", ["sh", "-c", f"{ssh} < {shlex.quote(str(disk))}"])
+
+    def _over_ssh(self, action: str, argv: list[str]) -> str:
+        """``run``, saying what ssh's exit 255 means: the connection, not the command, failed
+        (its own words are hidden by LogLevel=ERROR; what's left is the recovery Linux's)."""
+        try:
+            return self.run(action, argv, "image_write_failed")
+        except DriverError as e:
+            if "exit 255" not in str(e):
+                raise
+            raise DriverError(
+                f"recovery {action}: the SSH connection to the board's recovery Linux failed or "
+                "was lost (ssh exit 255): the board lost power, reset, or its USB link went",
+                code="image_write_failed",
+                detail=e.detail,
+            ) from e
 
     def _verify(self, host: str, ranges: list[tuple[int, int, str]], block: int, size: int) -> None:
         """Hash each mapped range of the eMMC on the board; compare with the ``.bmap``'s. A
@@ -198,7 +213,7 @@ class RecoveryFlash(ToolFlash):
             " | sha256sum | cut -d' ' -f1"
             for first, last, _ in ranges
         )
-        out = self.run("verify", [*self._ssh(host), script], "image_write_failed")
+        out = self._over_ssh("verify", [*self._ssh(host), script])
         got = re.findall(r"^[0-9a-f]{64}$", out, re.M)
         bad = [f"{a}-{b}" for (a, b, want), have in zip(ranges, got, strict=False) if want != have]
         if len(got) != len(ranges) or bad:

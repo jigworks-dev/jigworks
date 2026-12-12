@@ -104,6 +104,15 @@ def test_a_differing_range_is_image_write_failed(tmp_path):
     assert e.value.code == "image_write_failed" and "8-556" in str(e.value)
 
 
+def test_a_lost_connection_mid_write_says_so(tmp_path):
+    board = FakeBoard()
+    ssh = FakeSsh(board, write_rc=255)
+    with pytest.raises(DriverError) as e:
+        node_with(board, ssh).flash(image(tmp_path, WIC, BMAP))
+    assert e.value.code == "image_write_failed"
+    assert "connection to the board's recovery Linux failed or was lost" in str(e.value)
+
+
 def test_a_failed_write_is_image_write_failed(tmp_path):
     board = FakeBoard()
     with pytest.raises(DriverError) as e:
