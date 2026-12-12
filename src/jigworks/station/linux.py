@@ -116,6 +116,10 @@ class BootSequence:
     def _start(self) -> None:
         if self._t0 is None:
             self._t0 = time.monotonic()
+            # only what this power-on brings: a remote board's console here may still hold the
+            # write's U-Boot and recovery kernel, unread (the agent read them), which would be
+            # taken for this boot's, and this boot's U-Boot for a reset
+            self.console.mark()
             if self.power is not None:
                 # a board may already be running (at U-Boot's prompt, in a recovery Linux): only
                 # a power cycle brings U-Boot's banner. QEMU (no bootloader stage) is started.

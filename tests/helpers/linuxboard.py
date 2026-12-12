@@ -133,7 +133,10 @@ class FakeBoard:
                         "Wrong Image Format for bootm command\r\nERROR: can't get kernel image!\r\nu-boot=> "
                     )
                 else:
+                    # as the real one: its kernel's banner too (a later boot must not take it
+                    # for its own)
                     self.say("## Loading kernel from FIT Image\r\nStarting kernel ...\r\n")
+                    self.say(KERNEL)
                     if self.recovery == "no-usbnet":
                         self.say("JW-RECOVERY-FAILED: usbnet\r\nJW-RECOVERY-READY 6.18.54\r\n")
                     if self.recovery == "ready":

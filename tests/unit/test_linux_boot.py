@@ -134,3 +134,15 @@ def test_qemu_has_no_bootloader_banner_to_take_for_a_reset():
     b = FakeBoard(fail_at="reset", uboot=False)  # the kernel twice, no U-Boot
     BootSequence(b.console, b.power, bootloader=False).to_shell()
     assert b.state == "shell"
+
+
+def test_a_boot_only_reads_what_came_after_its_power_on():
+    # A remote board's console on the coordinator: the write ran on the agent (U-Boot, the
+    # recovery Linux's kernel) and nothing here read past it. Those lines must not be taken
+    # for this boot's, nor this boot's U-Boot for a reset.
+    from tests.helpers.linuxboard import KERNEL, UBOOT
+
+    b = FakeBoard()
+    b.say(UBOOT + "\r\nStarting kernel ...\r\n" + KERNEL + "JW-RECOVERY-READY\r\n")
+    r = BootSequence(b.console, b.power, bootloader=True).to_shell()
+    assert b.state == "shell" and set(r.reached) >= {"bootloader", "kernel", "login"}
