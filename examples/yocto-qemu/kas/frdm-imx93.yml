@@ -78,6 +78,9 @@ local_conf_header:
     IMAGE_CLASSES += "testexport"
     TEST_TARGET = "simpleremote"
     TEST_EXPORT_DIR = "${DEPLOY_DIR_IMAGE}/testexport-${PN}"
+    # testexport reads the image's testdata.json, but the class doesn't order the task after
+    # the image: without this it can run while the image is still being made
+    do_testexport[depends] += "${PN}:do_image_complete"
   bench: |
     # the USB link to the bench host on P2 (decision 0012): SSH for oeqa and the tests
     IMAGE_INSTALL:append = " jigworks-usbnet"
