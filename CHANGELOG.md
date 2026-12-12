@@ -2,7 +2,12 @@
 
 Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
-## Unreleased
+## 0.12.1 (M6 step 5: the bench drills)
+
+The FRDM-IMX93's power and link drills ([decision 0012](https://jigworks-dev.github.io/jigworks/decisions/0012-linux-stations/),
+step 5): a power cut mid-write and mid-boot, a broken root filesystem, the USB link pulled.
+Each now ends `broken` with a station diagnosis, and the station goes suspect or quarantined,
+then requalifies; what they found is fixed below. Lease reuse (`share_lease`) is still to come.
 
 * `jigworks lab check` runs a remote station's canary: the check's own lease ended only after
   the canary, so the agent found the station locked (`station lock ... is held`).
