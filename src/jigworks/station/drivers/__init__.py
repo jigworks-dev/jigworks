@@ -75,6 +75,27 @@ def make_flash(
     raise DriverError(f"unknown flash driver {cfg.driver!r}", code="unknown_driver")
 
 
+def flash_files(driver: str | None, files: dict[str, Any]) -> dict[str, Any]:
+    """The image files a flash driver reads: what a remote station's agent needs uploaded.
+    Linux boards' artifacts carry kernels, device trees and FIT images their driver never
+    reads (the FRDM's: ~115 MB, of which the disk image and its .bmap are ~29 MB). Other
+    drivers get every file."""
+    if driver == "recovery":
+        from jigworks.station.drivers.recovery import DISK_SUFFIXES as disks
+
+        wanted = (*disks, ".wic.bmap")
+        return {k: v for k, v in files.items() if str(k).endswith(wanted)}
+    if driver == "fastboot":
+        from jigworks.station.drivers.fastboot import BOOTLOADER_NAMES, DISK_SUFFIXES
+
+        return {
+            k: v
+            for k, v in files.items()
+            if str(k).endswith(DISK_SUFFIXES) or Path(str(k)).name.startswith(BOOTLOADER_NAMES)
+        }
+    return files
+
+
 def make_gpio(cfg: DriverConfig | None, device: Device, actions: ActionLog) -> Any:
     if cfg is None or cfg.driver == "none":
         return None

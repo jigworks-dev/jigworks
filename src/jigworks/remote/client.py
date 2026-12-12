@@ -515,7 +515,8 @@ class RemoteNode:
         self.allow_protection_writes = device.allow_protection_writes
         from jigworks.station.linux import BOOTLOADER_FLASH
 
-        self.bootloader = device.flash is not None and device.flash.driver in BOOTLOADER_FLASH
+        self.flash_driver = device.flash.driver if device.flash is not None else None
+        self.bootloader = self.flash_driver in BOOTLOADER_FLASH
         driver = device.power.driver if device.power else "none"
         self.power: Any = _RemotePower(self, driver)
         self._console = (
@@ -556,7 +557,12 @@ class RemoteNode:
 
         # The agent checks too (it owns the board); checking here saves the upload.
         guard(image, allow=self.allow_protection_writes, where=f"node {self.role!r}")
-        files = self._upload(image)
+        from jigworks.station.drivers import flash_files
+
+        # only what the board's flash driver reads (a Linux artifact's kernels and FITs: no)
+        files = self._upload(
+            FlashImage(image.artifact, flash_files(self.flash_driver, dict(image.files)))
+        )
         if self._console is not None and self._console.is_open:
             self._console.mark()
         with self.actions.track("agent:flash", "flash", image.artifact or ""):

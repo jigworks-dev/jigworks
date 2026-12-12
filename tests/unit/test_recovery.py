@@ -370,3 +370,24 @@ def test_oeqa_on_a_board_without_an_export_is_broken_before_writing_it(tmp_path)
     assert rec_.status == "broken" and "testexport" in (rec_.message or "")
     assert [d.code for d in rec_.diagnoses] == ["bad_config"]
     assert ssh.calls == [] and board.state == "off"
+
+
+def test_a_remote_board_gets_only_the_files_its_flash_driver_reads():
+    from jigworks.station.drivers import flash_files
+
+    frdm = {
+        n: Path(n)
+        for n in (
+            WIC,
+            BMAP,
+            "Image",
+            "imx-boot",
+            "jigworks-recovery-imx93-11x11-lpddr4x-frdm.itb",
+            "imx93-11x11-frdm-imx93-11x11-lpddr4x-frdm.dtb",
+            "testexport.tar.gz",
+            "core-image-minimal-imx93-11x11-lpddr4x-frdm.rootfs.manifest",
+        )
+    }
+    assert set(flash_files("recovery", frdm)) == {WIC, BMAP}
+    assert set(flash_files("fastboot", frdm)) == {WIC, "imx-boot"}
+    assert flash_files("west", frdm) == frdm  # others: everything
