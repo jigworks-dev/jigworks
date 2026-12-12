@@ -69,8 +69,9 @@ def start(t):
 def connected(t):
     for i, role in enumerate(("central", "peripheral")):
         con = t.node(role).console
-        con.expect(rf"{role} up rs={t.seed + i + 1}\\b", timeout="5s")
-        con.expect(rf"{role} connected", timeout="5s")
+        # generous: starting both devices' processes takes seconds on a loaded macOS runner
+        con.expect(rf"{role} up rs={t.seed + i + 1}\\b", timeout="20s")
+        con.expect(rf"{role} connected", timeout="20s")
 
 
 test = test("ble", phases=[start, connected])
@@ -111,7 +112,7 @@ def _project(project, variant="{ provider: bsim, sim_length: 5s }"):
         "  - id: ble\n"
         "    topology: link\n"
         "    entry: tests/ble.py:test\n"
-        "    timeout: 30s\n"
+        "    timeout: 60s\n"
         "    variants:\n"
         f"      sim: {variant}\n"
     )

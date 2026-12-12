@@ -236,8 +236,9 @@ def test_bsim_devices_in_a_container_runtime(project, home, fake_lab, monkeypatc
         for d in (Path("/tmp") / f"bs_{getpass.getuser()}").glob("jw_*"):
             shutil.rmtree(d, ignore_errors=True)  # the fake PHY's FIFOs: on this host, here
     by_key = {j.key: (j.status, j.reason) for j in record.jobs}
-    assert by_key["test:ble:sim:nrf52_bsim"] == ("passed", None), by_key
     (rec,) = [r for r in records(home, record.run_id) if r.test_id == "demo/ble"]
+    why = (rec.message, [(d.code, d.message) for d in rec.diagnoses])
+    assert by_key["test:ble:sim:nrf52_bsim"] == ("passed", None), (by_key, why)
     assert not [d for d in rec.diagnoses if d.code in ("sim_cleanup_failed", "orphans_killed")]
     log = calls(exe)
     makes = [c for c in log if c[:2] == ["run", "--rm"] and "make" in c]
