@@ -32,7 +32,7 @@ def test_an_edge_before_the_wait_is_still_seen():
     # over the network the response can beat the wait_edge call
     g = fake()
     g.set("button", 1)
-    time.sleep(0.1)
+    time.sleep(0.5)  # the 20 ms echo, woken up to ~100 ms late on macOS CI (0.1 s flaked)
     assert g.wait_edge("led", "rising", timeout="10ms") > 0
 
 

@@ -12,12 +12,14 @@ from tests.helpers.linuxboard import FakeBoard
 
 @pytest.fixture(autouse=True)
 def short_timeouts(monkeypatch):
-    """A stage that never comes fails in a fraction of a second, not minutes."""
+    """A stage that never comes fails in a second, not minutes. Not less: the fake board's
+    autoboot is a 0.15 s timer, and a loaded macOS runner wakes it late (0.3 s flaked)."""
+    t = 1.0
     for name in ("BOOTLOADER", "KERNEL", "KERNEL_AFTER_BOOTLOADER", "LOGIN"):
         s = getattr(linux, name)
-        monkeypatch.setattr(linux, name, Stage(s.name, s.pattern, 0.3, s.code))
-    monkeypatch.setattr(linux, "SHELL_TIMEOUT_S", 0.3)
-    monkeypatch.setattr(linux, "UBOOT_PROMPT_TIMEOUT_S", 0.3)
+        monkeypatch.setattr(linux, name, Stage(s.name, s.pattern, t, s.code))
+    monkeypatch.setattr(linux, "SHELL_TIMEOUT_S", t)
+    monkeypatch.setattr(linux, "UBOOT_PROMPT_TIMEOUT_S", t)
 
 
 def test_a_board_boots_through_uboot_to_a_root_shell():
