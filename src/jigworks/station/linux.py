@@ -12,6 +12,8 @@ names itself; every one is station-kind (a lab failure, ``broken``, never ``fail
 * ``kernel_timeout``: no kernel on a target without a bootloader stage (QEMU's ``runqemu``
   starts the kernel itself).
 * ``kernel_panic``: ``Kernel panic - not syncing`` at any point after the kernel started.
+* ``unexpected_reset``: U-Boot's banner again after the kernel started (a board that lost
+  power or reset mid-boot; its second boot's login prompt isn't taken for the first's).
 * ``login_timeout``: the kernel started, but no login prompt.
 * ``shell_timeout``: a login prompt, but ``root`` got no shell.
 * ``ssh_unreachable``: a shell on the console, but SSH doesn't answer.
@@ -131,6 +133,8 @@ class BootSequence:
         rx = f"(?P<want>{stage.pattern})"
         if self._kernel_started:
             rx += f"|(?P<panic>{PANIC_RX})"
+            if self.bootloader:
+                rx += f"|(?P<reset>{BOOTLOADER.pattern})"
         try:
             m = self.console.expect(re.compile(rx, re.M), timeout=stage.timeout_s)
         except ExpectTimeout as e:
@@ -139,6 +143,13 @@ class BootSequence:
             ) from e
         if m.groupdict().get("panic"):
             raise BootFailed("kernel_panic", m.group("panic").strip(), stage.name)
+        if m.groupdict().get("reset"):
+            raise BootFailed(
+                "unexpected_reset",
+                f"the board restarted while waiting for {stage.name} (U-Boot's banner again "
+                "after the kernel started: lost power, or reset)",
+                stage.name,
+            )
         self._reached(stage.name)
         return m
 
@@ -202,7 +213,7 @@ class BootSequence:
             c.send(f"dmesg -n 1; PS1='{PROMPT}'\n")
             self._wait(Stage("shell", re.escape(PROMPT), SHELL_TIMEOUT_S, stage.code))
         except BootFailed as e:
-            if e.code == "kernel_panic":
+            if e.code in ("kernel_panic", "unexpected_reset"):
                 raise
             raise BootFailed(
                 "shell_timeout",

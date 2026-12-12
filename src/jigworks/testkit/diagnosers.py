@@ -20,6 +20,7 @@ STATION_CODES: dict[str, tuple[str, str]] = {
     "image_write_failed": ("image_write_failed", "station"),
     "bootloader_timeout": ("bootloader_timeout", "station"),
     "recovery_timeout": ("recovery_timeout", "station"),
+    "unexpected_reset": ("unexpected_reset", "station"),
     "reset_failed": ("reset_failed", "station"),
     "power_failed": ("power_failed", "station"),
     "device_gone": ("device_gone", "station"),

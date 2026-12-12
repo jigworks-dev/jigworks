@@ -92,6 +92,9 @@ class FakeBoard:
             self.state = "dead"
             return
         self.say(KERNEL)
+        if self.fail_at == "reset":  # power lost mid-boot, back 10 s later: U-Boot boots it again
+            self.say(UBOOT if self.uboot else "")
+            self.say(KERNEL)
         if self.fail_at == "panic":
             self.say(PANIC)
             self.state = "dead"

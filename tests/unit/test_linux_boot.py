@@ -51,6 +51,8 @@ def test_stopping_in_uboot_then_booting_from_there():
         ("kernel", True, "bootloader_timeout", "kernel"),  # U-Boot ran, no kernel started
         ("kernel", False, "kernel_timeout", "kernel"),  # QEMU: no bootloader stage
         ("panic", True, "kernel_panic", "login"),
+        # power lost mid-boot: the second boot's login prompt isn't taken for the first's
+        ("reset", True, "unexpected_reset", "login"),
         ("login", True, "login_timeout", "login"),
         ("shell", True, "shell_timeout", "shell"),
     ],
@@ -126,3 +128,9 @@ def test_ssh_runs_commands_as_root_without_host_key_checks(monkeypatch):
     r = linux.SshShell("169.254.7.2").run("echo hi")
     assert (r.rc, r.output) == (0, "hi\n")
     assert "root@169.254.7.2" in seen["argv"] and "StrictHostKeyChecking=no" in seen["argv"]
+
+
+def test_qemu_has_no_bootloader_banner_to_take_for_a_reset():
+    b = FakeBoard(fail_at="reset", uboot=False)  # the kernel twice, no U-Boot
+    BootSequence(b.console, b.power, bootloader=False).to_shell()
+    assert b.state == "shell"
