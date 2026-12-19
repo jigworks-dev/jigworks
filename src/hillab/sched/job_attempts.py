@@ -253,6 +253,7 @@ def attempt_spec(eng: Engine, p: PreparedRun, js: JobState, n: int) -> AttemptSp
         # for workers older than provider settings (bsim's sim_length)
         sim_length_s=_sim_length_s(provider_settings),
         runtime_image=js.job.runtime.image if js.job.runtime else None,
+        build_system=next((b.system for b in p.plan.builds if b.id == first.build), None),
         runtime_engine=js.job.runtime.engine if js.job.runtime else None,
         environment={
             "toolchain": p.plan.defaults.toolchain or "",

@@ -2,7 +2,8 @@
 container runtimes need no engine. ``run``/``exec`` honour ``-w`` and ``-e NAME`` (the value
 from the client's environment, as the real engine takes it); ``run -d ... sleep infinity``
 starts a "container" (a sleeping process) that ``rm -f`` kills and ``ps --filter label=``
-lists. Every call is appended to ``calls.jsonl`` beside the script."""
+lists. ``build`` keeps its last Dockerfile (``Dockerfile.last``); an image's USER comes from
+``users.json``. Every call is appended to ``calls.jsonl`` beside the script."""
 
 from __future__ import annotations
 
@@ -107,9 +108,15 @@ elif cmd == "build":
     ).hexdigest()
     known[tag] = "sha256:" + digest
     images.write_text(json.dumps(known))
+    (STATE / "Dockerfile.last").write_text((Path(ctx) / "Dockerfile").read_text())
     print(known[tag])
+elif cmd == "pull":
+    pass
 elif cmd == "tag":
     pass
+elif cmd == "image" and rest[0] == "inspect" and "{{{{.Config.User}}}}" in rest:
+    users = STATE / "users.json"  # an image's USER, as a test sets it; default root ("")
+    print((json.loads(users.read_text()) if users.exists() else {{}}).get(rest[-1], ""))
 elif cmd == "image" and rest[0] == "inspect":
     images = STATE / "images.json"
     known = json.loads(images.read_text()) if images.exists() else {{}}

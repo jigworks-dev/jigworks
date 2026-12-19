@@ -587,7 +587,7 @@ class AgentJobs:
         sb = self.sandbox
         attempt = f"{spec.job_id}-{spec.attempt}"
         try:
-            prep = sb.prepare(spec.runtime_image)
+            prep = sb.prepare(spec.runtime_image, spec.build_system)
         except SandboxError as e:
             record = base_record(spec)
             record.status = "broken"

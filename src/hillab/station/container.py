@@ -76,7 +76,7 @@ class Podman:
 KINDS: dict[str, EngineKind] = {k.name: k for k in (Docker(), Podman())}
 ENGINES = tuple(KINDS)  # in the order one is looked for on PATH
 DERIVED_HOME = "/home/hillab"
-DERIVED_FORMAT = "3"  # bump when the derived image's Dockerfile changes
+DERIVED_FORMAT = "4"  # bump when the derived image's Dockerfile changes
 LABEL = "dev.hillab"  # label prefix: dev.hillab.owner, dev.hillab.attempt
 
 
@@ -288,6 +288,13 @@ class ContainerEngine:
                 if x
             ]
             lines = [f"# derived by HIL Lab: {self.image} + {' + '.join(what)}", f"FROM {base}"]
+            # an image that runs as its own user (the kas image's builder) installs as root:
+            # pip would put HIL Lab in that user's ~/.local, which a job's uid doesn't read, and
+            # couldn't remove the files COPY leaves root's. Its user is restored at the end.
+            user = self._image_user(base)
+            as_user = user not in (None, "", "root", "0", "0:0")
+            if as_user:
+                lines.append("USER root")
             if pkgs:
                 lines.append(
                     # an image tracking a suite (stable) may carry lists from before it
@@ -309,9 +316,13 @@ class ContainerEngine:
                     lines += [
                         f"COPY {wheel.name} /tmp/{wheel.name}",
                         # PEP 668 images refuse a system install without the flag; older pips
-                        # don't know it
+                        # don't know it. A dependency Debian installed (the kas image's
+                        # typing_extensions) has no pip record to uninstall: then pip installs
+                        # its own beside it, in /usr/local, which comes first.
                         f"RUN (python3 -m pip install --no-cache-dir --break-system-packages"
                         f" /tmp/{wheel.name} || python3 -m pip install --no-cache-dir"
+                        f" --break-system-packages --ignore-installed /tmp/{wheel.name}"
+                        f" || python3 -m pip install --no-cache-dir"
                         f" /tmp/{wheel.name}) && rm /tmp/{wheel.name}",
                     ]
                 # a home any user can read, with what the image registered for root (the
@@ -321,6 +332,8 @@ class ContainerEngine:
                     f" && if [ -d /root/.cmake ]; then cp -a /root/.cmake {DERIVED_HOME}/; fi"
                     f" && chmod -R a+rwX {DERIVED_HOME}"
                 )
+                if as_user:
+                    lines.append(f"USER {user}")
                 (Path(ctx) / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
                 res = subprocess.run(
                     [self.cli, "build", "-q", "-t", tag, ctx],
@@ -464,6 +477,22 @@ class ContainerEngine:
         )
         _IMAGE_SDK[key] = version
         return version
+
+    def _image_user(self, ref: str) -> str | None:
+        """The user an image runs as (``""``: root), pulling it if it isn't here; None if it
+        can't be read (the build then fails on its FROM, with the engine's reason)."""
+        for pulled in (False, True):
+            res = subprocess.run(
+                [self.cli, "image", "inspect", "--format", "{{.Config.User}}", ref],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0:
+                return res.stdout.strip()
+            if not pulled:
+                subprocess.run([self.cli, "pull", "-q", ref], capture_output=True, check=False)
+        return None
 
     def _image_id(self, ref: str) -> str | None:
         res = subprocess.run(

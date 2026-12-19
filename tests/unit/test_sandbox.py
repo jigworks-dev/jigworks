@@ -218,6 +218,30 @@ def test_untrusted_source_never_chooses_the_west_workspace(tmp_path, monkeypatch
     assert locked == [ws.resolve(), src.resolve()]
 
 
+def test_a_test_gets_its_builds_systems_image(tmp_path):
+    """A test with no runtime of its own (a Yocto ptest in QEMU) runs in the worker's image
+    for the system of the build it tests, before the default."""
+    import pytest
+
+    from hillab.service.workers.sandbox import SandboxError
+
+    seen: list[str] = []
+
+    class Backend:
+        def prepare(self, image: str, *, hillab: bool) -> str:
+            seen.append(image)
+            return image
+
+    kas = "ghcr.io/siemens/kas/kas:5.5"
+    sb = Sandbox("podman", SandboxConfig(images={"yocto": kas}), tmp_path, Backend())  # type: ignore[arg-type]
+    sb.prepare(None, "yocto")
+    sb.prepare("ghcr.io/plan/img:2", "yocto")  # the plan's own image wins
+    assert seen == [kas, "ghcr.io/plan/img:2"]
+    with pytest.raises(SandboxError) as e:  # no image for zephyr, no default
+        sb.prepare(None, "zephyr")
+    assert e.value.code == "sandbox_needs_image"
+
+
 def test_a_build_gets_its_systems_image_then_the_default(tmp_path):
     cfg = SandboxConfig(
         images={"esp-idf": "docker.io/espressif/idf:v6.1.1"}, default_image="ghcr.io/z/zephyr:1"

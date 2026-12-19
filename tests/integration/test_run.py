@@ -68,6 +68,16 @@ def test_full_run_passes(project, home, fake_lab):
     assert FakeBoard(hw.station_id.split("/")[1]).read()["powered"] is False
 
 
+def test_a_tests_attempt_spec_names_its_builds_system(project, home, fake_lab):
+    """A sandboxed worker picks the image for a test with no runtime by the system of the build
+    it tests (sandbox.images): the attempt spec carries it."""
+    import json
+
+    run(project, home, fake_lab, filters=Filters(kinds=["hardware"]))
+    (spec,) = home.results.glob("runs/*/jobs/*/attempts/1/attempt-spec.json")
+    assert json.loads(spec.read_text())["build_system"] == "zephyr"
+
+
 def test_unplugged_board_is_broken_then_retried_on_sibling(project, home, fake_lab):
     FakeBoard("nrf-a").update(plugged=False)
     record, engine, events = run(

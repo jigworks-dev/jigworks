@@ -42,6 +42,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ### Fixed
 
+- Yocto's QEMU tests (ptest, oeqa) run on a sandboxed worker. A test with no runtime of its own
+  runs in the worker's `sandbox.images` entry for the system of the build it tests (the kas
+  image for Yocto), before `sandbox.default_image`; only builds used that entry before. HIL Lab
+  goes into an image that runs as its own user (the kas image's `builder`) as root, and the
+  image's user is restored after; before, pip installed it where a job couldn't import it, and
+  the step failed. A dependency the distribution installed no longer stops that install.
+
 - `hillab agent` no longer stops with a PermissionError when it starts in a directory it can't
   read (a container's working directory owned by another user). It looks for `./lab` there
   only when it can.

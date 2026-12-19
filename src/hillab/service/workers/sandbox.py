@@ -362,9 +362,10 @@ class Sandbox:
             )
         return image
 
-    def prepare(self, runtime_image: str | None) -> Prepared:
-        """A test attempt's root: the image, with this HIL Lab in it."""
-        return self.backend.prepare(self.image_for(runtime_image), hillab=True)
+    def prepare(self, runtime_image: str | None, system: str | None = None) -> Prepared:
+        """A test attempt's root: the image (the plan's runtime, else this worker's for the
+        system of the build it tests, else its default), with this HIL Lab in it."""
+        return self.backend.prepare(self.image_for(runtime_image, system), hillab=True)
 
     def argv(self, prep: Prepared, name: str, inner: list[str], **kw: Any) -> list[str]:
         return self.backend.command(prep, name, inner, **kw)

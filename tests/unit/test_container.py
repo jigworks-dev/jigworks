@@ -104,6 +104,31 @@ def test_a_workspaces_requirements_make_a_derived_image_once(tmp_path):
     assert len([c for c in calls(exe) if c[0] == "build"]) == 2
 
 
+def test_an_image_with_its_own_user_is_derived_as_root(tmp_path):
+    """The kas image runs as builder: HIL Lab and requirements are installed as root (not in
+    builder's ~/.local, which a job's uid can't read), and the image's user is restored."""
+    import json
+
+    exe = install(tmp_path / "bin")
+    state = exe.parent / f"{exe.name}-state"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "users.json").write_text(json.dumps({IMAGE: "builder"}))
+    req = tmp_path / "requirements.txt"
+    req.write_text("pyelftools>=0.29\n")
+    ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get).derive(
+        requirements=req
+    )
+    lines = (state / "Dockerfile.last").read_text().splitlines()
+    assert lines[1:3] == [f"FROM {IMAGE}", "USER root"] and lines[-1] == "USER builder"
+
+    (state / "users.json").write_text(json.dumps({IMAGE: ""}))  # root: nothing to switch
+    req.write_text("PyYAML>=6\n")
+    ContainerEngine(ContainerRuntime(image=IMAGE), which={"docker": str(exe)}.get).derive(
+        requirements=req
+    )
+    assert "USER" not in (state / "Dockerfile.last").read_text()
+
+
 def test_user_mapping_only_on_a_rootful_linux_engine(tmp_path, monkeypatch):
     """Rootful Docker on Linux runs containers as root: --user keeps mounted files the
     user's. Rootless engines already map root to the user, and Docker Desktop maps ownership."""

@@ -66,6 +66,9 @@ class AttemptSpec(BaseModel):
     # A container runtime (decision 0008): the simulated nodes run in one container of this
     # image, through this engine (None: the host).
     runtime_image: str | None = None
+    # the system of the build the test runs (zephyr, yocto, ...): a sandboxed worker's image
+    # for a test with no runtime of its own is its sandbox.images entry for it
+    build_system: str | None = None
     runtime_engine: str | None = None
     work_dir: str | None = None
     # lease reuse (D33, decision 0012 section 7): the board already holds this image, written
