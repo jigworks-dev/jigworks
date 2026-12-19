@@ -1,0 +1,120 @@
+name: windows
+
+# HIL Lab on Windows (docs/windows.md): the agent and the CLI's client commands. The daemon,
+# workers and simulation run on Linux and macOS, so this runs ruff, an import smoke test and the
+# agent-side suite (drivers, ports, placement, station locks and held leases, the CLI's client
+# commands, the Shelly plug-in). Tests that need Linux or macOS are marked posix_only and skip
+# here.
+#
+# Windows runners come quickly, so unlike macos.yml this runs on every push and pull request that
+# changes the code, as well as nightly when main changed in the last day and on demand. It never
+# blocks a merge: a release, or `ci` run by hand, calls it through ci.yml with always: true, and
+# there it must pass.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      always:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # github.workflow is the caller's name when ci.yml calls this, so a release's run never waits
+  # behind main's run of the same commit.
+  group: ${{ github.workflow }}-windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  wanted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: (github.event_name == 'push' || github.event_name == 'pull_request') && !inputs.always
+        with:
+          filters: |
+            code:
+              - 'src/**'
+              - 'tests/**'
+              - 'examples/driver-shelly/**'
+              - '{pyproject.toml,uv.lock,.github/workflows/windows.yml}'
+      - id: decide
+        env:
+          ALWAYS: ${{ inputs.always && 'true' || 'false' }}
+          EVENT: ${{ github.event_name }}
+          CODE: ${{ steps.filter.outputs.code }}
+        run: |
+          run=false
+          if [ "$ALWAYS" = true ] || [ "$EVENT" = workflow_dispatch ]; then
+            run=true
+          elif [ "$EVENT" = schedule ]; then
+            # nightly: only if main changed since the last one
+            age=$(( $(date +%s) - $(git log -1 --format=%ct) ))
+            [ "$age" -lt 86400 ] && run=true
+          elif [ "$CODE" = true ]; then
+            run=true
+          fi
+          echo "run=$run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: wanted
+    if: needs.wanted.outputs.run == 'true'
+    runs-on: windows-latest
+    # The suite takes under a minute in parallel; a hang fails at this limit with faulthandler's
+    # stacks in the log.
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "0" # HIL Lab sets UTF-8 itself: test it without Python's UTF-8 mode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --group dev
+      - run: uv pip install -e examples/driver-shelly
+      - run: uv run ruff check .
+      # what a Windows bench host starts: the CLI, the agent and every installed driver
+      - name: import smoke test
+        run: |
+          uv run hillab --version
+          uv run hillab agent --help > /dev/null
+          uv run python -c "import hillab.cli, hillab.remote.agent"
+          uv run hillab lab drivers
+      - name: agent-side suite
+        run: >
+          uv run pytest -n auto -o faulthandler_timeout=240 --durations=10
+          tests/unit/test_hostos.py
+          tests/unit/test_drivers.py
+          tests/unit/test_driver_registry.py
+          tests/unit/test_drivers_experimental.py
+          tests/unit/test_ports.py
+          tests/unit/test_placement.py
+          tests/unit/test_station.py
+          tests/unit/test_gpio.py
+          tests/unit/test_detect.py
+          tests/unit/test_cli_common.py
+          tests/unit/test_agent_client.py
+          tests/unit/test_login.py
+          tests/unit/test_submit.py
+          tests/unit/test_cli_enqueue.py
+          tests/unit/test_history_query.py
+          examples/driver-shelly/tests

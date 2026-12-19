@@ -179,6 +179,7 @@ markers = [
   "e2e_qemu: needs a Zephyr SDK, west and QEMU",
   "bench: needs the reference bench hardware",
   "plugin(name): needs that plug-in loaded; skipped under HILLAB_PLUGINS without it (decision 0020)",
+  "posix_only: needs Linux or macOS (a pty, sysfs, a Unix socket, file modes, uhubctl); skipped on Windows",
 ]
 # Under -n, tests/conftest.py makes the distribution loadgroup (tests in one xdist_group share a
 # worker): --dist here would make pytest without xdist refuse to start, as it runs an example's

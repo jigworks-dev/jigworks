@@ -43,6 +43,11 @@ docs. Other changes also run the full suite on Linux. The macOS suite runs night
 dependencies change, and on every release. To run it on a pull request sooner, add the `macos`
 label and push again.
 
+Changes to the code also run the Windows suite, which covers what runs on Windows: the agent,
+the drivers and the CLI's client commands. It doesn't block a merge, but it must pass for a
+release. A test that needs Linux or macOS (a pty, sysfs, a Unix socket, file modes, uhubctl)
+takes `@pytest.mark.posix_only`, which skips it on Windows.
+
 You don't need any hardware to work on HIL Lab. Its tests use fake drivers (`driver: fake` in
 an inventory) that keep their state in files, so tests can inject faults such as an unplugged
 board, a failed flash or a silent console.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -159,7 +160,8 @@ def _remote_changes(item: pytest.Item, sources: dict[Path, str]) -> bool:
 
 def pytest_collection_modifyitems(config, items):
     """``@pytest.mark.plugin("audit")``: skip when that plug-in isn't loaded (the core-only CI
-    job runs with ``HILLAB_PLUGINS=none``; decision 0020).
+    job runs with ``HILLAB_PLUGINS=none``; decision 0020). ``@pytest.mark.posix_only``: skip
+    on Windows (windows.yml runs the agent-side suite there).
 
     Under HILLAB_TEST_REMOTE, only the tests the remote mode changes run; the rest already ran
     in the ordinary job and would run the same here."""
@@ -175,7 +177,10 @@ def pytest_collection_modifyitems(config, items):
     from hillab import plugins
 
     loaded = {p.name for p in plugins.installed()}
+    windows = sys.platform == "win32"
     for item in items:
+        if windows and item.get_closest_marker("posix_only"):
+            item.add_marker(pytest.mark.skip(reason="needs Linux or macOS"))
         for mark in item.iter_markers("plugin"):
             name = mark.args[0]
             if name not in loaded:

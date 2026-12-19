@@ -80,6 +80,7 @@ def test_gone_raises_device_gone():
         c.expect("x", timeout=5)
 
 
+@pytest.mark.posix_only
 def test_serial_console_over_pty(tmp_path):
     master, slave = os.openpty()
     port = os.ttyname(slave)
@@ -160,6 +161,7 @@ def test_serial_missing_port_is_device_gone(monkeypatch):
 # --- tool-wrapping drivers -----------------------------------------------------------------------
 
 
+@pytest.mark.posix_only
 def test_uhubctl_commands_and_verification():
     rec = Recorder(
         ExecResult(
@@ -181,6 +183,7 @@ def test_uhubctl_commands_and_verification():
     assert e.value.code == "power_failed"
 
 
+@pytest.mark.posix_only
 def test_uhubctl_keeps_a_port_off_for_off_time_whoever_switched_it_off(monkeypatch):
     """Found on the bench (M7): one check switched an nRF DK's port off, the next switched it on
     a second later, and its J-Link came back as 1366:0101 with no serial port."""
@@ -292,6 +295,7 @@ def test_esptool_flash_and_device_id(tmp_path):
     assert drv.device_id() == "efuse_mac:7c:df:a1:00:11:22"
 
 
+@pytest.mark.posix_only
 def test_actions_are_logged(tmp_path):
     log = ActionLog(path=tmp_path / "actions.log")
     UhubctlPower(
@@ -383,6 +387,7 @@ def test_station_lock_across_processes(tmp_path):
     StationLock(tmp_path, "x").acquire().release()
 
 
+@pytest.mark.posix_only
 def test_uhubctl_found_in_sbin(monkeypatch):
     import shutil as sh
 
@@ -404,6 +409,7 @@ def test_uhubctl_found_in_sbin(monkeypatch):
     assert UhubctlPower("1-1", 3)._argv("on")[0] == "/usr/sbin/uhubctl"
 
 
+@pytest.mark.posix_only
 def test_shared_port_is_handed_to_the_flash_tool(tmp_path):
     """ESP32: esptool and the console share a UART. The console steps aside during the flash,
     esptool doesn't reset, and the chip is reset through the console so the banner is caught."""
@@ -450,6 +456,7 @@ def test_shared_port_is_handed_to_the_flash_tool(tmp_path):
         _os.close(slave)
 
 
+@pytest.mark.posix_only
 def test_port_that_never_enumerates_is_powered_off(tmp_path):
     """A wedged USB device makes the kernel retry enumeration forever while the port is powered,
     stalling the whole hub, so a port that never appears is switched off before failing."""
@@ -486,6 +493,7 @@ def _sysfs_port(root: Path, hub: str, port: int) -> Path:
     return d / "disable"
 
 
+@pytest.mark.posix_only
 def test_uhubctl_off_disables_the_port_in_sysfs_first(tmp_path):
     disable = _sysfs_port(tmp_path, "1-1.2", 3)
     rec = Recorder(ExecResult(0, "New status\n  Port 3: 0000 off\n"))
@@ -493,6 +501,7 @@ def test_uhubctl_off_disables_the_port_in_sysfs_first(tmp_path):
     assert disable.read_text() == "1" and rec.calls[0][-2:] == ["-a", "off"]
 
 
+@pytest.mark.posix_only
 def test_uhubctl_on_that_hangs_switches_the_port_back_off(tmp_path):
     """A device that won't enumerate makes 'uhubctl on' hang; the port must not stay powered."""
     disable = _sysfs_port(tmp_path, "1-1.2", 3)
@@ -568,6 +577,7 @@ def test_nrf_device_id_from_nrfutil(monkeypatch):
     assert drv.device_id() == "probe:000683930094"
 
 
+@pytest.mark.posix_only
 def test_exec_timeout_kills_children_and_returns_promptly(tmp_path):
     import time as _time
 
@@ -623,6 +633,7 @@ def test_exec_timeout_kills_the_tools_grandchildren_on_any_os(tmp_path):
     assert not alive
 
 
+@pytest.mark.posix_only
 def test_exec_abandons_a_process_that_cannot_be_killed(monkeypatch):
     import subprocess as sp
 
@@ -648,6 +659,7 @@ def test_exec_abandons_a_process_that_cannot_be_killed(monkeypatch):
     assert e.value.code == "tool_timeout"
 
 
+@pytest.mark.posix_only
 def test_exec_kills_the_tool_when_the_attempt_is_stopped(monkeypatch):
     from hillab.station.drivers import base
 
@@ -731,6 +743,7 @@ def test_sent_at_and_matched_at_time_a_response():
     c.close()
 
 
+@pytest.mark.posix_only
 def test_serial_console_stamps_lines_when_they_arrive(tmp_path):
     master, slave = os.openpty()
     c = SerialConsole(os.ttyname(slave), 115200).open()

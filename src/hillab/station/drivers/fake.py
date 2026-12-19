@@ -25,9 +25,10 @@ import re
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from hillab.station.drivers.base import (
     ActionLog,
@@ -46,6 +47,23 @@ def state_dir(setting: str | None = None) -> Path:
         return Path(setting)
     env = os.environ.get("HILLAB_FAKE_DIR")
     return Path(env) if env else Path(tempfile.gettempdir()) / "hillab-fake"
+
+
+T = TypeVar("T")
+
+
+def _shared(op: Callable[[], T]) -> T:
+    """``op`` on the state file, retried for a moment on Windows: there a file being read
+    can't be replaced, nor read while it is (a sharing violation, ``PermissionError``), and
+    ``read()`` takes no lock."""
+    deadline = time.monotonic() + 2.0
+    while True:
+        try:
+            return op()
+        except PermissionError:
+            if not hostos.WINDOWS or time.monotonic() > deadline:
+                raise
+            time.sleep(0.005)
 
 
 class FakeBoard:
@@ -71,11 +89,11 @@ class FakeBoard:
         mid-write read as ``{}`` (a board with no state, the CI failure this fixed)."""
         tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.{threading.get_ident()}")
         tmp.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(tmp, self.path)
+        _shared(lambda: os.replace(tmp, self.path))
 
     def read(self) -> dict[str, Any]:
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            return json.loads(_shared(lambda: self.path.read_text(encoding="utf-8")))
         except (FileNotFoundError, json.JSONDecodeError):
             return {}
 
@@ -234,7 +252,7 @@ class FakeConsole(Console):
         self._thread.start()
 
     def _banner(self, state: dict[str, Any]) -> list[str]:
-        image = state.get("image") or ""
+        image = (state.get("image") or "").replace("\\", "/")  # a Windows path: one key
         for key, banner in (state.get("banners") or {}).items():
             if key in image:
                 return [banner]

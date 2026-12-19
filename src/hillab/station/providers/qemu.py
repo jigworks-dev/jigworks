@@ -17,12 +17,10 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import pty
 import shlex
 import shutil
 import signal
 import subprocess
-import termios
 import threading
 import time
 from pathlib import Path
@@ -196,6 +194,10 @@ class QemuInstance:
         argv = self.argv()
         if shutil.which(argv[0]) is None and not os.path.exists(argv[0]):
             raise DriverError(f"{argv[0]} not found on PATH", code="tool_missing")
+        # imported here: placement and plan checks import this module on Windows too
+        import pty
+        import termios
+
         master, slave = pty.openpty()
         attrs = termios.tcgetattr(slave)
         attrs[3] &= ~termios.ECHO  # no local echo of what we send

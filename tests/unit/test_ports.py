@@ -72,6 +72,7 @@ def test_absent_ambiguous_and_bad_specs(listed):
     assert not ports.is_local("rfc2217://bench:4000")
 
 
+@pytest.mark.posix_only
 def test_serial_console_opens_by_usb_serial_number(listed, tmp_path, monkeypatch):
     # macOS waits STALE_OPEN_S for a gone port to come back before DeviceGone
     monkeypatch.setattr("hillab.station.drivers.serial.STALE_OPEN_S", 0.0)
@@ -93,6 +94,7 @@ def test_serial_console_opens_by_usb_serial_number(listed, tmp_path, monkeypatch
         SerialConsole("usb:000683612121").open()
 
 
+@pytest.mark.posix_only
 def test_same_port_through_two_spellings(listed):
     master, slave = os.openpty()
     try:

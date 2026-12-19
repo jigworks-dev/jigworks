@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hillab.util import hostos
+
 if TYPE_CHECKING:
     from hillab.station.drivers.registry import UsbId
 
@@ -105,6 +107,12 @@ def detect(
 ) -> Detection:
     """``usb_ids``: what to recognize; by default every installed driver's."""
     det = Detection()
+    if hostos.WINDOWS:
+        det.notes.append(
+            "detecting boards reads Linux's /dev/serial/by-id and sysfs: on Windows, give a "
+            "station's ports by hand (COM5, or usb:<serial number>)"
+        )
+        return det
     ids = _installed_usb_ids() if usb_ids is None else usb_ids
     if uhubctl_output is None:
         uhubctl_output = _run_uhubctl()

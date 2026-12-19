@@ -73,6 +73,7 @@ def test_parse_uhubctl_keeps_switchable_hubs_and_off_ports():
     assert ("1-1.2", "1") in off
 
 
+@pytest.mark.posix_only
 def test_detect_traces_ports_to_probes_and_hub_ports(tmp_path):
     det = bench(tmp_path)
     by_serial = {p.serial: p for p in det.ports}
@@ -82,6 +83,7 @@ def test_detect_traces_ports_to_probes_and_hub_ports(tmp_path):
     assert det.ports_off == [("1-1.2", "1")]  # USB 3 halves are left out
 
 
+@pytest.mark.posix_only
 def test_init_inventory_from_detected_boards_loads(tmp_path):
     det = bench(tmp_path)
     text, msgs = render_stations("nrf52840dk/nrf52840", det)
@@ -120,6 +122,7 @@ def test_udev_rule_names_the_hub():
     assert "*-port*/disable" in rule
 
 
+@pytest.mark.posix_only
 def test_ports_switched_off_in_sysfs_without_uhubctl(tmp_path):
     """HIL Lab keeps a port off through its sysfs 'disable' file, readable by anyone: init
     reports it even where uhubctl can't list the hub (not installed, or no permission)."""
@@ -202,6 +205,7 @@ def test_the_built_in_drivers_recognize_the_boards_they_flash():
         assert by_vendor[(vendor, None)] == ("esp32", "flash.esptool")
 
 
+@pytest.mark.posix_only
 def test_an_installed_driver_adds_the_devices_detect_and_the_udev_rule_know(tmp_path, probe_driver):
     fake_board(tmp_path, "usb-Acme_probe_p1-if00", "ttyACM0", "1-4", "cafe", "p1", "00ab")
     fake_board(tmp_path, "usb-Acme_other_p2-if00", "ttyACM1", "1-5", "cafe", "p2", "0001")
@@ -221,3 +225,14 @@ def test_an_installed_driver_adds_the_devices_detect_and_the_udev_rule_know(tmp_
 def test_the_udev_rule_without_driver_devices_is_the_hubs_alone():
     rule = udev_rule({"1-1.2": "2109:2817"}, usb_ids=[])
     assert len(rule.splitlines()) == 3
+
+
+def test_detect_on_windows_says_to_give_ports_by_hand(monkeypatch, tmp_path):
+    """Detection reads Linux's /dev/serial/by-id and sysfs: on Windows it says what to do
+    instead of failing on paths Windows can't have."""
+    from hillab.util import hostos
+
+    monkeypatch.setattr(hostos, "WINDOWS", True)
+    det = detect(by_id_dir=tmp_path / "by-id", sys_root=tmp_path / "sys", uhubctl_output="")
+    assert det.ports == []
+    assert any("COM5" in n for n in det.notes)

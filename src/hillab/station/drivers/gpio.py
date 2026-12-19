@@ -105,6 +105,11 @@ class _Edges:
 
     def add(self, at: float, line: str, kind: str) -> None:
         with self._cond:
+            # a line's edges keep distinct times: Windows' monotonic clock ticks every ~16 ms,
+            # and waiting "after" an edge must still find the next one stamped in that tick
+            last = next((e[0] for e in reversed(self._events) if e[1] == line), None)
+            if last is not None and at <= last:
+                at = last + 1e-6
             self._events.append((at, line, kind))
             horizon = time.monotonic() - HISTORY_S
             if self._events and self._events[0][0] < horizon:

@@ -17,6 +17,10 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   started (`west flash` -> nrfutil -> JLink) on Windows too: it runs in a Job Object there, as it
   runs in its own process group on Linux and macOS.
 
+- CI runs the agent-side suite on Windows (`windows.yml`): ruff, an import smoke test, and the
+  tests of drivers, ports, placement, stations and the CLI's client commands. It must pass for a
+  release. Tests that need Linux or macOS are marked `posix_only`.
+
 - Stations on Windows: a console's `port` can be a COM port (`COM5`), as well as `usb:<serial
   number>`, which finds the COM port by its USB serial number. A Windows agent reports serial, USB
   and probe access. Tools are found by their Windows names, including in SEGGER's and nrfutil's own
@@ -41,6 +45,13 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
   holder, and by state; it is kept in the page's address.
 
 ### Fixed
+
+- On Windows: `hillab login` saves its credentials instead of failing (there is no
+  `os.fchmod`). `hillab check` and placement no longer fail importing `termios` through the
+  QEMU provider. `hillab lab detect` says to give ports by hand (`COM5`, `usb:<serial>`)
+  instead of failing on Linux paths. The fake drivers work: their state file is retried
+  through Windows' sharing violations, a canary banner matches a Windows image path, and
+  GPIO edges in one tick of Windows' coarse clock keep distinct times.
 
 - `hillab agent` no longer stops with a PermissionError when it starts in a directory it can't
   read (a container's working directory owned by another user). It looks for `./lab` there

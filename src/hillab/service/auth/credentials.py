@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,7 +53,8 @@ def _write(data: dict[str, Any]) -> None:
     os.chmod(p.parent, 0o700)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".credentials-", suffix=".tmp")
     try:
-        os.fchmod(fd, 0o600)
+        if sys.platform != "win32":  # Windows has no fchmod: the file is under the user's
+            os.fchmod(fd, 0o600)  # own %LOCALAPPDATA%, which other users can't read
         with os.fdopen(fd, "w") as f:
             json.dump(data, f, indent=2, sort_keys=True)
             f.flush()

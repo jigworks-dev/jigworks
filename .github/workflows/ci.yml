@@ -9,6 +9,8 @@ name: ci
 # - macOS: only on a release (release.yml calls this workflow with full: true) or a run by hand
 #   (Actions > ci > Run workflow, on any branch), and there it must pass. Otherwise macos.yml
 #   runs it, as a workflow of its own, so a macOS runner GitHub never assigns can't fail `ci`.
+# - Windows: the same, through windows.yml (the agent-side suite). windows.yml also runs by itself
+#   on pushes and pull requests that change the code, without blocking them.
 on:
   push:
     branches: [main]
@@ -16,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: "Everything, macOS included, whatever changed"
+        description: "Everything, macOS and Windows included, whatever changed"
         type: boolean
         default: true
   workflow_call:
@@ -340,6 +342,16 @@ jobs:
     # A release or a run by hand: the macOS suite must pass (macos.yml).
     if: inputs.full
     uses: ./.github/workflows/macos.yml
+    with:
+      always: true
+    permissions:
+      contents: read
+      pull-requests: read
+
+  windows:
+    # A release or a run by hand: the Windows agent-side suite must pass (windows.yml).
+    if: inputs.full
+    uses: ./.github/workflows/windows.yml
     with:
       always: true
     permissions:

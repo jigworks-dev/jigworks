@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from typer.testing import CliRunner
 
 from hillab.cli import app
@@ -73,6 +74,7 @@ def test_station_locks_are_shared_across_homes(tmp_path):
             StationLock(b.locks, "lab/x").acquire()
 
 
+@pytest.mark.posix_only
 def test_power_wiring_check_catches_swapped_cables(tmp_path):
     """After a bench move, a hub port can switch another board: this board's port stays."""
     from hillab.station.drivers.base import ActionLog
