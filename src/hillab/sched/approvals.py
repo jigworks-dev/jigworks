@@ -61,6 +61,14 @@ class PrDecision:
     why: str = ""
 
 
+# what a waiting run's message says once an approval continued it in another run
+CONTINUED = "continued in run"
+
+
+def _continued(message: str | None) -> bool:
+    return CONTINUED in (message or "")
+
+
 class ApprovalError(Exception):
     pass
 
@@ -108,9 +116,12 @@ def approve(
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
         raise ApprovalError("give a commit SHA (at least 7 hex digits)")
     with dm._approve_lock:
+        tree = ResultsTree(dm.home.results)
         rows = dm.index.awaiting_approval(commit)
         if repo is not None:  # a PR comment approves its own repo's runs, nobody else's
             rows = [r for r in rows if r["repo"] and norm_url(r["repo"]) == norm_url(repo)]
+        # a run that waited keeps its outcome once an approval continued it elsewhere
+        rows = [r for r in rows if not _continued(tree.read_run(r["id"]).message)]
         if not rows:
             raise ApprovalError(
                 f"no run is waiting for approval of commit {commit}"
@@ -124,7 +135,6 @@ def approve(
                 f"{commit} waits for approval in several repos ({', '.join(repos)}): "
                 "name the one to approve (--repo)"
             )
-        tree = ResultsTree(dm.home.results)
         run = tree.read_run(rows[0]["id"])
         assert run.commit is not None and run.repo is not None
         project = dm.config.project_of(run.repo)
@@ -155,11 +165,9 @@ def approve(
             )
             raise ApprovalForbidden(refusal)
         store = ApprovalLog(dm.home.approvals)
+        # approved before: its runs that still wait (submitted before the approval counted
+        # for them) continue on that approval, which isn't recorded twice
         done = store.get(run.repo, run.commit)
-        if done is not None:
-            raise ApprovalError(
-                f"{run.commit[:10]} was already approved by {done['by']} ({done['at']})"
-            )
         # required: if it can't be recorded, the approval isn't made (decision 0016)
         audit.emit(
             "run.approved",
@@ -172,7 +180,11 @@ def approve(
             via=via,
             approved_runs=[r["id"] for r in rows],
         )
-        entry = store.add(run.repo, run.commit, by=by, via=via, pr=run.pr, by_id=actor.id)
+        entry = done or store.add(run.repo, run.commit, by=by, via=via, pr=run.pr, by_id=actor.id)
+        approver, approver_id = (done["by"], done.get("by_id")) if done else (by, actor.id)
+        approval = {"by": approver, "at": entry["at"]}
+        if approver_id:
+            approval["by_id"] = approver_id
         rid = dm.submit(
             {
                 "repo": run.repo,
@@ -184,14 +196,14 @@ def approve(
                 "trust": "approved",
                 "pr": run.pr,
                 "author": run.author,
-                "approval": {"by": by, "by_id": actor.id, "at": entry["at"]},
+                "approval": approval,
                 "baseline_run": run.baseline_run,
                 "project": run.project,
             }
         )
         for row in rows:  # the runs that waited now point at the approved one
             waited = tree.read_run(row["id"])
-            waited.message = f"approved by {by}: continued in run {rid}"
+            waited.message = f"approved by {approver}: {CONTINUED} {rid}"
             tree.write_run(waited)
     log.info("commit %s approved by %s (%s) -> run %s", run.commit[:10], by, via, rid)
     return {"run_id": rid, "commit": run.commit, "approved_runs": [r["id"] for r in rows]}

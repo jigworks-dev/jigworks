@@ -42,6 +42,12 @@ Versions are git tags (`vX.Y.Z`); the package version comes from them.
 
 ### Fixed
 
+- A second run of an approved commit no longer waits forever. A commit that `hillab approve`
+  approved runs as approved when it is submitted again (`hillab enqueue`, the API), as the PR
+  poller's runs already did. `hillab approve` on an approved commit continues any run still
+  waiting on it under the first approval, which is not recorded twice, instead of refusing
+  with "already approved".
+
 - `hillab agent` no longer stops with a PermissionError when it starts in a directory it can't
   read (a container's working directory owned by another user). It looks for `./lab` there
   only when it can.

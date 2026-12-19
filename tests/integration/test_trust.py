@@ -377,6 +377,55 @@ def test_a_submitted_pr_head_is_not_trusted(home, fake_lab, fork_pr):
         d.stop()
 
 
+@pytest.mark.plugin("publish")
+def test_an_approved_commit_submitted_again_runs_approved(home, fake_lab, fork_pr):
+    """A second run of an approved commit runs as approved, as the PR poller's do: it must not
+    wait for an approval that can't be given twice. (Its jobs need a sandboxed worker, which
+    this daemon hasn't: the trust decision is what's checked.)"""
+    sha = pr_head(fork_pr, 9, "approved-once")
+    d = Daemon(home, Config(), fake_lab, poll=False)
+    d.start()
+    tree = ResultsTree(home.results)
+    try:
+        first = d.submit({"repo": str(fork_pr), "commit": sha, "event": "pr", "trigger": "api"})
+        wait_for(lambda: tree.read_run(first).outcome == "awaiting_approval")
+        d.approve(sha, by="maint")
+
+        again = d.submit({"repo": str(fork_pr), "commit": sha, "event": "pr", "trigger": "api"})
+        run = wait_for(lambda: (r := tree.read_run(again)).outcome == "running" and r)
+        assert run.trust == "approved" and run.approval and run.approval["by"] == "maint"
+        with pytest.raises(ApprovalError, match="no run is waiting"):
+            d.approve(sha, by="maint")  # nothing waits: the continued run isn't approved twice
+    finally:
+        d.stop()
+
+
+@pytest.mark.plugin("publish")
+def test_approving_an_approved_commit_continues_its_waiting_runs(home, fake_lab, fork_pr):
+    """A run left waiting on a commit approved meanwhile isn't stuck: approve continues it on
+    the first approval, which isn't recorded twice."""
+    from hillab.sched.approvals import ApprovalLog
+
+    sha = pr_head(fork_pr, 9, "waits")
+    d = Daemon(home, Config(), fake_lab, poll=False)
+    d.start()
+    tree = ResultsTree(home.results)
+    try:
+        rid = d.submit({"repo": str(fork_pr), "commit": sha, "event": "pr", "trigger": "api"})
+        wait_for(lambda: tree.read_run(rid).outcome == "awaiting_approval")
+        log = ApprovalLog(home.approvals)
+        log.add(str(fork_pr), sha, by="maint", via="cli", pr=None)
+        before = log.load()
+
+        cont = d.approve(sha, by="other")["run_id"]
+        run = wait_for(lambda: (r := tree.read_run(cont)).outcome == "running" and r)
+        assert run.trust == "approved" and run.approval and run.approval["by"] == "maint"
+        assert "continued in run" in (tree.read_run(rid).message or "")
+        assert log.load() == before
+    finally:
+        d.stop()
+
+
 def test_an_untrusted_only_worker_never_gets_trusted_work(project, home, fake_lab):
     """``--untrusted-only``: trusted runs keep running where they did, whatever it offers."""
     from hillab.remote.workerclient import WorkerClient

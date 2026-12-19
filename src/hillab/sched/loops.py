@@ -18,6 +18,7 @@ from hillab.records.models import RunRecord
 from hillab.records.writer import ResultsTree
 from hillab.remote.client import unix_url
 from hillab.sched import agents, approvals
+from hillab.sched.approvals import ApprovalLog
 from hillab.sched.engine import Engine, RunError
 from hillab.sched.runstate import EventLog, request_from_json
 from hillab.station.inventory import Inventory
@@ -73,6 +74,16 @@ def run_one(dm: Daemon, run_id: str, body: dict[str, Any]) -> None:
                 # Only a PR head (or unknown): a submit token mustn't make fork code trusted.
                 log.warning("run %s: %s is on no branch or tag: untrusted", run_id, sha[:10])
                 body["trust"] = "untrusted"
+            if body.get("trust") == "untrusted":
+                # a commit approved before runs approved, as the PR poller's do (D17): a second
+                # run of it must not wait for an approval that `hillab approve` can't repeat
+                approved = ApprovalLog(dm.home.approvals).get(body["repo"], sha)
+                if approved is not None:
+                    log.info("run %s: %s was approved by %s", run_id, sha[:10], approved["by"])
+                    body["trust"] = "approved"
+                    body["approval"] = {
+                        k: approved[k] for k in ("by", "by_id", "at") if k in approved
+                    }
             checkout = mirror.checkout(sha, dm.home.work / "checkouts" / run_id)
             # the repo's plan where config.yaml says it is (examples/x/hillab.yaml)
             cfg = next((r for r in dm.config.repos if r.url == body["repo"]), None)
